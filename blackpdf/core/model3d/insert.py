@@ -16,7 +16,7 @@ from pathlib import Path
 import pymupdf
 
 from ..errors import Model3DError
-from .meshes import CAD_EXTENSIONS, MESH_EXTENSIONS, parts_scene, read_parts
+from .meshes import CAD_EXTENSIONS, MESH_EXTENSIONS, model_unit_mm, parts_scene, read_parts
 from .prc_writer import write_prc
 from .scene import Scene, transform_point
 
@@ -204,7 +204,7 @@ def prepare(path: str, aspect: float = 4 / 3, background=(1.0, 1.0, 1.0), progre
         scene = load_file(path)
     elif extension in MESH_EXTENSIONS + CAD_EXTENSIONS:
         parts = read_parts(path, progress)
-        data = write_prc(parts, Path(path).stem)
+        data = write_prc(parts, Path(path).stem, unit_mm=model_unit_mm(path))
         fmt = "PRC"
         scene = parts_scene(parts, "PRC")
     else:

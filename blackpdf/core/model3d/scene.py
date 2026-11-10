@@ -94,6 +94,9 @@ class Scene:
     warnings: list[str] = field(default_factory=list)
     unit_mm: float | None = None
     """Milímetros por unidad del modelo, si el archivo lo dice (para medir)."""
+    file_unit_mm: float | None = None
+    """La unidad en que se diseñó la pieza, si el archivo la dice: las medidas se muestran en ella. Puede no
+    ser la del modelo: un STEP en pulgadas llega convertido a milímetros."""
 
     @property
     def triangle_count(self) -> int:

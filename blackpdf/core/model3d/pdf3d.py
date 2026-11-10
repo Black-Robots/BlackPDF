@@ -420,6 +420,23 @@ class EmbeddedData:
     format: str
     views: list[dict]
     selectors: list
+    unit_mm: float | None = None
+    """Lo que dice el diccionario de unidades de la anotación (PDF 2.0), si lo tiene."""
+
+
+def _units_mm(annot) -> float | None:
+    """Unidades del diccionario /3DU (PDF 2.0): una unidad del modelo son TSm veces la unidad TSn."""
+    from .units import name_mm
+
+    units = _get(annot, "3DU")
+    if units is None or not mupdf.pdf_is_dict(units):
+        return None
+    base = name_mm(_text(_get(units, "TSn")))
+    if base is None:
+        return None
+    scale = _get(units, "TSm")
+    factor = mupdf.pdf_to_real(scale) if scale is not None and mupdf.pdf_is_number(scale) else 1.0
+    return base * factor if factor > 0 else base
 
 
 def extract(doc: pymupdf.Document, xref: int) -> EmbeddedData:
@@ -433,7 +450,7 @@ def extract(doc: pymupdf.Document, xref: int) -> EmbeddedData:
         fmt = _name(_get(stream, "Subtype")).upper()
         views = [spec for spec in map(_view_spec, _items(_get(stream, "VA"))) if spec]
         selectors = [_selector_spec(_get(stream, "DV")), _selector_spec(_get(annot, "3DV"))]
-        return EmbeddedData(_stream_bytes(stream), fmt, views, selectors)
+        return EmbeddedData(_stream_bytes(stream), fmt, views, selectors, _units_mm(annot))
     if subtype == "RichMedia":
         found = _rich_media_asset(annot)
         if found is None:
@@ -453,7 +470,13 @@ def decode(data: bytes, fmt: str, progress=None) -> Scene:
         from .u3d import decode as decode_u3d
 
         return decode_u3d(data, progress)
-    return decode_prc(data, progress)
+    from .prc import model_unit_mm
+
+    scene = decode_prc(data, progress)
+    unit = model_unit_mm(data)
+    if unit is not None:
+        scene.unit_mm = scene.file_unit_mm = unit
+    return scene
 
 
 def decode_prc(data: bytes, progress=None) -> Scene:
@@ -482,5 +505,8 @@ def decode_prc(data: bytes, progress=None) -> Scene:
 
 def decode_embedded(embedded: EmbeddedData, progress=None) -> Scene:
     scene = decode(embedded.data, embedded.format, progress)
+    if embedded.unit_mm is not None:
+        # Lo que dice el PDF manda sobre lo que diga el modelo.
+        scene.unit_mm = scene.file_unit_mm = embedded.unit_mm
     apply_views(scene, embedded.views, embedded.selectors)
     return scene

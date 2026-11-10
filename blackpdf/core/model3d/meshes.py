@@ -539,7 +539,30 @@ def unit_mm(path: str) -> float | None:
     return UNIT_MM_BY_EXTENSION.get(extension)
 
 
+def file_unit_mm(path: str) -> float | None:
+    """La unidad en que se diseñó la pieza, según el propio archivo (None si no lo dice)."""
+    from . import units
+
+    extension = Path(path).suffix.lower()
+    if extension in (".step", ".stp"):
+        return units.step_unit_mm(path)
+    if extension in (".iges", ".igs"):
+        return units.iges_unit_mm(path)
+    if extension in (".stl", ".obj"):
+        return units.mesh_header_unit_mm(path)
+    return unit_mm(path)
+
+
+def model_unit_mm(path: str) -> float | None:
+    """Milímetros por unidad de las coordenadas ya leídas: STEP e IGES llegan en milímetros (OpenCASCADE
+    convierte), glTF en metros, 3MF en la suya y STL y OBJ en la que digan, si la dicen."""
+    if Path(path).suffix.lower() in (".stl", ".obj"):
+        return file_unit_mm(path)
+    return unit_mm(path)
+
+
 def load_mesh_file(path: str, progress=None) -> Scene:
     scene = parts_scene(read_parts(path, progress), Path(path).suffix.lstrip(".").upper())
-    scene.unit_mm = unit_mm(path)
+    scene.unit_mm = model_unit_mm(path)
+    scene.file_unit_mm = file_unit_mm(path)
     return scene

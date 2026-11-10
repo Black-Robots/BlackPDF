@@ -1493,6 +1493,7 @@ def test_measure_in_3d_viewer(qapp, monkeypatch):
     win.measure_button.setChecked(True)
     assert win.viewer.measure_tool is win.measure and win.measure_bar.isVisibleTo(win)
     assert "no dice en qué unidades" in win.measure_bar.unit.toolTip(), "un STL no trae unidades"
+    assert "no dice en qué unidades" in win.measure_bar.unit_note.text()
 
     def click(point, part=0, side=False):
         aim(point, part, side)
@@ -1559,8 +1560,14 @@ def test_measure_in_3d_viewer(qapp, monkeypatch):
     scene.unit_mm = 25.4
     win.set_scene(scene)
     assert win.measure.unit == "in" and "no dice" not in win.measure_bar.unit.toolTip()
+    assert win.measure_bar.unit_note.text() == "La pieza está en pulgadas, según el archivo."
     assert not win.measure._gl_cache and win.measure.hover is None, "lo de la escena anterior no se reutiliza"
     win.measure_bar.unit.setCurrentIndex(win.measure_bar.unit.findData("mm"))
     assert win.measure.length_text(10) == f"{QLocale().toString(254.0, 'f', 2)} mm", "con unidades, se convierte"
+    # Un STEP en pulgadas llega en milímetros, pero se mide en pulgadas, como se diseñó.
+    scene.unit_mm, scene.file_unit_mm = 1.0, 25.4
+    win.set_scene(scene)
+    assert win.measure.unit == "in" and win.measure.model_unit_mm == 1.0
+    assert win.measure.length_text(25.4) == f"{QLocale().toString(1.0, 'f', 3)} in"
     win.close()
     pump(qapp, 0.05)

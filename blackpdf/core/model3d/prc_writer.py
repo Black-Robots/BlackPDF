@@ -183,7 +183,7 @@ def _globals(colors: list[tuple[float, float, float]]) -> BitWriter:
     return g
 
 
-def _tree(names: list[str], title: str, bounds) -> BitWriter:
+def _tree(names: list[str], title: str, bounds, unit_mm: float | None = None) -> BitWriter:
     """Árbol: una definición de pieza con un cuerpo por malla, dentro de una ocurrencia."""
     t = BitWriter()
     t.uint(304)
@@ -216,8 +216,7 @@ def _tree(names: list[str], title: str, bounds) -> BitWriter:
     t.uint(0)
     t.uint(0)  # hijos
     t.char(0)
-    t.bit(1)
-    t.double(1.0)  # unidades: milímetros
+    _unit(t, unit_mm)
     t.char(0)
     t.int(0)
     t.bit(0)  # sin ubicación
@@ -298,13 +297,18 @@ def _empty_geometry() -> tuple[BitWriter, BitWriter]:
     return geo, extra
 
 
-def _assemble(globals_section, tree, tessellation, geometry, extra) -> bytes:
+def _unit(writer: BitWriter, unit_mm: float | None) -> None:
+    """Unidad del modelo: milímetros por unidad y si es la del archivo de origen. Si no se sabe, se dice."""
+    writer.bit(1 if unit_mm else 0)
+    writer.double(unit_mm or 1.0)
+
+
+def _assemble(globals_section, tree, tessellation, geometry, extra, unit_mm: float | None = None) -> bytes:
     m = BitWriter()
     m.uint(0)
     m.uint(301)
     m.content("PRC")
-    m.bit(1)
-    m.double(1.0)
+    _unit(m, unit_mm)
     m.uint(1)
     for value in UUID:
         m.uint(value)
@@ -352,9 +356,12 @@ def bounds(parts: list[MeshPart]):
     return tuple(lo), tuple(hi)
 
 
-def write_prc(parts: list[MeshPart], title: str = "Modelo", progress=None) -> bytes:
-    """Archivo PRC con una pieza por malla (nombre y color de cada una)."""
+def write_prc(parts: list[MeshPart], title: str = "Modelo", progress=None, unit_mm: float | None = None) -> bytes:
+    """Archivo PRC con una pieza por malla (nombre y color de cada una).
+
+    ``unit_mm``: milímetros por unidad de las coordenadas, si se saben (para que se mida bien).
+    """
     colors = [tuple(float(c) for c in (part.color or DEFAULT_COLOR)) for part in parts]
     geometry, extra = _empty_geometry()
-    return _assemble(_globals(colors), _tree([p.name for p in parts], title, bounds(parts)),
-                     _tessellations(parts, progress), geometry, extra)
+    return _assemble(_globals(colors), _tree([p.name for p in parts], title, bounds(parts), unit_mm),
+                     _tessellations(parts, progress), geometry, extra, unit_mm)

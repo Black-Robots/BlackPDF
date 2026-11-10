@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP, QEvent, QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QEvent, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QActionGroup, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -249,6 +249,26 @@ class PartsPanel(QFrame):
             self.focusRequested.emit(row)
 
 
+UNIT_NAMES = (
+    (0.001, QT_TRANSLATE_NOOP("Model3DWindow", "micras")),
+    (0.0254, QT_TRANSLATE_NOOP("Model3DWindow", "milésimas de pulgada")),
+    (1.0, QT_TRANSLATE_NOOP("Model3DWindow", "milímetros")),
+    (10.0, QT_TRANSLATE_NOOP("Model3DWindow", "centímetros")),
+    (25.4, QT_TRANSLATE_NOOP("Model3DWindow", "pulgadas")),
+    (100.0, QT_TRANSLATE_NOOP("Model3DWindow", "decímetros")),
+    (304.8, QT_TRANSLATE_NOOP("Model3DWindow", "pies")),
+    (1000.0, QT_TRANSLATE_NOOP("Model3DWindow", "metros")),
+)
+
+
+def unit_long_name(unit_mm: float) -> str:
+    """«pulgadas», «milímetros»...; si no es ninguna conocida, cuántos milímetros es."""
+    for value, name in UNIT_NAMES:
+        if abs(value - unit_mm) <= value * 1e-6:
+            return QCoreApplication.translate("Model3DWindow", name)
+    return QCoreApplication.translate("Model3DWindow", "unidades de {0} mm").format(formatting.number(unit_mm))
+
+
 class _MeasurePanel(FloatingPanel):
     """Cuadro de medir, como el de los programas de CAD: lo elegido, sus datos y lo que hay entre ambos."""
 
@@ -280,6 +300,8 @@ class _MeasurePanel(FloatingPanel):
         layout.addWidget(self.body)
         self.hint = label("", "muted", wrap=True)
         layout.addWidget(self.hint)
+        self.unit_note = label("", "caption", wrap=True)
+        layout.addWidget(self.unit_note)
         footer = QHBoxLayout()
         self.unit = QComboBox(self)
         for name in core_measure3d.UNITS_MM:
@@ -292,12 +314,19 @@ class _MeasurePanel(FloatingPanel):
         footer.addWidget(self.clear_button)
         layout.addLayout(footer)
 
-    def set_unit(self, unit: str, known: bool) -> None:
+    def set_unit(self, unit: str, known: bool, file_unit_mm: float | None = None) -> None:
+        """``file_unit_mm``: la unidad en que está la pieza según el archivo (None si no lo dice)."""
         self.unit.blockSignals(True)
         self.unit.setCurrentIndex(max(0, self.unit.findData(unit)))
         self.unit.blockSignals(False)
         self.unit.setToolTip(self.tr("Unidad en la que se muestran las medidas") if known else self.tr(
             "El archivo no dice en qué unidades está el modelo: elige la suya"))
+        if file_unit_mm:
+            self.unit_note.setText(self.tr("La pieza está en {0}, según el archivo.").format(unit_long_name(file_unit_mm)))
+        elif known:
+            self.unit_note.setText(self.tr("Las unidades salen del archivo."))
+        else:
+            self.unit_note.setText(self.tr("El archivo no dice en qué unidades está la pieza: elige la suya."))
 
     def show_content(self, sections: list[tuple[str, list[tuple[str, str]]]], hint: str) -> None:
         """Cada sección: un título («1 · Circunferencia») y sus filas (nombre, valor)."""
@@ -634,9 +663,11 @@ class Model3DWindow(QWidget):
         self._fill_views()
         self.measure.clear()
         self.measure.invalidate()
-        unit = core_measure3d.unit_name(scene.unit_mm) or "mm"
+        # Las medidas, en la unidad en que se diseñó la pieza (un STEP en pulgadas, en pulgadas).
+        file_unit = scene.file_unit_mm or scene.unit_mm
+        unit = core_measure3d.unit_name(file_unit) or core_measure3d.unit_name(scene.unit_mm) or "mm"
         self.measure.unit = unit
-        self.measure_bar.set_unit(unit, scene.unit_mm is not None)
+        self.measure_bar.set_unit(unit, scene.unit_mm is not None, file_unit)
         triangles = scene.triangle_count
         parts = len(scene.parts)
         info = [scene.format]

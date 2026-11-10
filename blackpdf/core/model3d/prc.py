@@ -1478,6 +1478,45 @@ def _inflate(data: bytes, offset: int) -> bytes:
         raise PRCError(f"sección dañada ({error})") from error
 
 
+def _header(data: bytes) -> tuple[list[tuple[tuple, tuple]], int]:
+    """Las estructuras del archivo (identificador y dónde empieza cada sección) y dónde está el modelo."""
+    try:
+        count = struct.unpack_from("<I", data, 43)[0]
+        if count > 10_000:
+            raise PRCError("demasiadas estructuras")
+        offset = 47
+        infos = []
+        for _ in range(count):
+            uuid = struct.unpack_from("<4I", data, offset)
+            offset += 16
+            offset += 4  # reservado
+            sections = struct.unpack_from("<I", data, offset)[0]
+            offset += 4
+            offsets = struct.unpack_from(f"<{sections}I", data, offset)
+            offset += 4 * sections
+            infos.append((uuid, offsets))
+        model_offset = struct.unpack_from("<I", data, offset)[0]
+    except struct.error as error:
+        raise PRCError("cabecera dañada") from error
+    return infos, model_offset
+
+
+def model_unit_mm(data: bytes) -> float | None:
+    """Milímetros por unidad del modelo, si el PRC dice que la unidad es la del programa de CAD."""
+    if data[:3] != b"PRC":
+        return None
+    try:
+        _infos, model_offset = _header(data)
+        r = BitReader(_inflate(data, model_offset))
+        r.schema = _schema(r)
+        _expect(r, ASM_MODEL_FILE)
+        _content_base(r, ASM_MODEL_FILE)
+        from_cad, unit = r.boolean(), r.double()
+    except (PRCError, IndexError, ValueError, OverflowError):
+        return None
+    return unit if from_cad and 0 < unit < 1e9 else None
+
+
 class PRCFile:
     def __init__(self, data: bytes, progress: ProgressCallback | None = None, tessellations: bool = True):
         if data[:3] != b"PRC":
@@ -1492,24 +1531,7 @@ class PRCFile:
 
     def _parse(self) -> None:
         data = self.data
-        try:
-            count = struct.unpack_from("<I", data, 43)[0]
-            if count > 10_000:
-                raise PRCError("demasiadas estructuras")
-            offset = 47
-            infos = []
-            for _ in range(count):
-                uuid = struct.unpack_from("<4I", data, offset)
-                offset += 16
-                offset += 4  # reservado
-                sections = struct.unpack_from("<I", data, offset)[0]
-                offset += 4
-                offsets = struct.unpack_from(f"<{sections}I", data, offset)
-                offset += 4 * sections
-                infos.append((uuid, offsets))
-            model_offset = struct.unpack_from("<I", data, offset)[0]
-        except struct.error as error:
-            raise PRCError("cabecera dañada") from error
+        infos, model_offset = _header(data)
 
         for uuid, offsets in infos:
             fs = FileStructure(uuid)
@@ -1539,7 +1561,7 @@ class PRCFile:
             r.schema = _schema(r)
             _expect(r, ASM_MODEL_FILE)
             _content_base(r, ASM_MODEL_FILE)
-            r.boolean()
+            r.boolean()  # La unidad (ver model_unit_mm).
             r.double()
             for _ in range(r.count()):
                 uid = _compressed_uid(r)

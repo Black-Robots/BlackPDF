@@ -494,13 +494,13 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/dialogs/certificate.py" line="138" />
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="303" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="308" />
             <source>Contraseña del certificado</source>
             <translation>Certificate password</translation>
         </message>
         <message>
             <location filename="../blackpdf/ui/dialogs/certificate.py" line="139" />
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="303" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="308" />
             <source>Contraseña</source>
             <translation>Password</translation>
         </message>
@@ -580,132 +580,132 @@
             <translation>Looking for your certificates...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="263" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="268" />
             <source>No hay certificados en este equipo</source>
             <translation>No certificates on this computer</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="265" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="270" />
             <source>Buscar un archivo .pfx o .p12...</source>
             <translation>Browse for a .pfx or .p12 file...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="288" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="293" />
             <source>Elige tu certificado</source>
             <translation>Choose your certificate</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="304" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="309" />
             <source>Contraseña principal</source>
             <translation>Primary password</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="304" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="309" />
             <source>La que protege los certificados del navegador</source>
             <translation>The one that protects the browser's certificates</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="305" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="310" />
             <source>PIN</source>
             <translation>PIN</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="305" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="310" />
             <source>PIN de la tarjeta</source>
             <translation>Card PIN</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="323" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="328" />
             <source>No hemos encontrado certificados en este equipo. Si tienes uno en un archivo .pfx o .p12, elige «Buscar un archivo .pfx o .p12».</source>
             <translation>We found no certificates on this computer. If you have one in a .pfx or .p12 file, choose “Browse for a .pfx or .p12 file”.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="336" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="341" />
             <source>El archivo ya no está en su sitio.</source>
             <translation>The file is no longer where it was.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="340" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="345" />
             <source>Escribe la contraseña del certificado.</source>
             <translation>Enter the certificate password.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="346" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="351" />
             <source>La contraseña no es correcta o el archivo no es un certificado.</source>
             <translation>The password is incorrect or the file is not a certificate.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="350" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="355" />
             <source>El archivo no contiene un certificado con clave privada.</source>
             <translation>The file does not contain a certificate with a private key.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="354" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="359" />
             <source>No se ha podido leer el certificado.</source>
             <translation>The certificate could not be read.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="363" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="368" />
             <source>En tu tarjeta, a través de Windows: te pedirá el PIN al firmar.</source>
             <translation>On your card, through Windows: it will ask for the PIN when you sign.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="364" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="369" />
             <source>Instalado en Windows.</source>
             <translation>Installed in Windows.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="366" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="371" />
             <source>Guardado en {0}.</source>
             <translation>Stored in {0}.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="368" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="373" />
             <source>En la tarjeta «{0}».</source>
             <translation>On the card “{0}”.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="369" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="374" />
             <source>Archivo «{0}» en {1}.</source>
             <translation>File “{0}” in {1}.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="373" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="378" />
             <source>Emitido por {0}</source>
             <translation>Issued by {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="375" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="380" />
             <source>Caducó el {0}: no se puede usar para firmar.</source>
             <translation>Expired on {0}: it cannot be used to sign.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="378" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="383" />
             <source>Válido hasta el {0}</source>
             <translation>Valid until {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="424" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="429" />
             <source>Nombre del titular</source>
             <translation>Holder's name</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="446" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="451" />
             <source>Elige tu certificado.</source>
             <translation>Choose your certificate.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="448" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="453" />
             <source>Escribe la contraseña o el PIN.</source>
             <translation>Type the password or the PIN.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="488" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="507" />
             <source>Documento firmado</source>
             <translation>Document signed</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="488" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="507" />
             <source>Se ha guardado «{0}». Cualquier cambio posterior en ese archivo invalidará la firma.</source>
             <translation>“{0}” has been saved. Any later change to that file will invalidate the signature.</translation>
         </message>
@@ -3522,217 +3522,262 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
             <translation>Isometric</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="354" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="253" />
+            <source>micras</source>
+            <translation>microns</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="254" />
+            <source>milésimas de pulgada</source>
+            <translation>thousandths of an inch</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="255" />
+            <source>milímetros</source>
+            <translation>millimeters</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="256" />
+            <source>centímetros</source>
+            <translation>centimeters</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="257" />
+            <source>pulgadas</source>
+            <translation>inches</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="258" />
+            <source>decímetros</source>
+            <translation>decimeters</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="259" />
+            <source>pies</source>
+            <translation>feet</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="260" />
+            <source>metros</source>
+            <translation>meters</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="269" />
+            <source>unidades de {0} mm</source>
+            <translation>units of {0} mm</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="383" />
             <source>{0} - Visor 3D - BlackPDF</source>
             <translation>{0} - 3D Viewer - BlackPDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="435" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="464" />
             <source>Vistas guardadas y estándar</source>
             <translation>Saved and standard views</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="438" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="467" />
             <source>Vista inicial (Inicio)</source>
             <translation>Initial view (Home)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="441" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="470" />
             <source>Encuadrar todo (F)</source>
             <translation>Fit all (F)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="451" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="480" />
             <source>Sólido</source>
             <translation>Solid</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="452" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="481" />
             <source>Sólido con contornos</source>
             <translation>Solid with outlines</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="453" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="482" />
             <source>Alámbrico</source>
             <translation>Wireframe</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="454" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="483" />
             <source>Transparente</source>
             <translation>Transparent</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="461" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="490" />
             <source>Proyección ortográfica (O)</source>
             <translation>Orthographic projection (O)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="464" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="493" />
             <source>Plano de sección (S)</source>
             <translation>Section plane (S)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="467" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="496" />
             <source>Medir distancias, ángulos y radios (M)</source>
             <translation>Measure distances, angles and radii (M)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="470" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="499" />
             <source>Girar automáticamente (Espacio)</source>
             <translation>Rotate automatically (Space)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="473" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="502" />
             <source>Iluminación y fondo</source>
             <translation>Lighting and background</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="479" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="508" />
             <source>Guardar imagen (Ctrl+S)</source>
             <translation>Save image (Ctrl+S)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="482" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="511" />
             <source>Piezas (P)</source>
             <translation>Parts (P)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="484" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="513" />
             <source>Pantalla completa (F11)</source>
             <translation>Full screen (F11)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="491" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="520" />
             <source>Iluminación</source>
             <translation>Lighting</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="493" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="522" />
             <source>Estudio</source>
             <translation>Studio</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="493" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="522" />
             <source>Linterna</source>
             <translation>Headlight</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="493" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="522" />
             <source>Sin sombras</source>
             <translation>No shading</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="500" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="529" />
             <source>Fondo</source>
             <translation>Background</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="503" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="532" />
             <source>Degradado</source>
             <translation>Gradient</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="504" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="533" />
             <source>El del documento</source>
             <translation>From the document</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="505" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="534" />
             <source>Blanco</source>
             <translation>White</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="506" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="535" />
             <source>Oscuro</source>
             <translation>Dark</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="526" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="555" />
             <source>Arrastrar: girar · Mayús o botón derecho: desplazar · Rueda: acercar · Doble clic: encuadrar</source>
             <translation>Drag: rotate · Shift or right button: pan · Wheel: zoom · Double-click: fit</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="560" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="589" />
             <source>Cargando el modelo 3D</source>
             <translation>Loading the 3D model</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="560" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="589" />
             <source>Esto puede tardar con modelos grandes.</source>
             <translation>This may take a while with large models.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="561" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="590" />
             <source>Cancelar</source>
             <translation>Cancel</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="592" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="621" />
             <source>Cerrar</source>
             <translation>Close</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="599" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="628" />
             <source>No se puede mostrar en 3D</source>
             <translation>Cannot be shown in 3D</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="600" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="629" />
             <source>Este equipo no ofrece OpenGL 2.1, que hace falta para dibujar modelos 3D. Actualizar el controlador de la tarjeta gráfica suele resolverlo.</source>
             <translation>This computer does not provide OpenGL 2.1, which is needed to draw 3D models. Updating the graphics card driver usually fixes it.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="643" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="674" />
             <source>{0} triángulos</source>
             <translation>{0} triangles</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="644" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="675" />
             <source>{0} piezas</source>
             <translation>{0} parts</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="644" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="675" />
             <source>1 pieza</source>
             <translation>1 part</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="656" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="687" />
             <source>Vista {0}</source>
             <translation>View {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="732" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="763" />
             <source>Entre las dos</source>
             <translation>Between selections</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="734" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="765" />
             <source>Pasa el ratón por una esquina, una arista o una cara y haz clic. Después elige otra para medir entre las dos.</source>
             <translation>Hover over a vertex, an edge or a face and click. Then choose another one to measure between the two.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="737" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="768" />
             <source>Elige otra esquina, arista o cara para medir entre las dos.</source>
             <translation>Choose another vertex, edge or face to measure between the two.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="760" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="791" />
             <source>Seleccionada: {0}</source>
             <translation>Selected: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="767" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="798" />
             <source>modelo</source>
             <translation>model</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="769" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="800" />
             <source>Guardar imagen</source>
             <translation>Save image</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="769" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="800" />
             <source>Imagen PNG (*.png)</source>
             <translation>PNG image (*.png)</translation>
         </message>
@@ -5177,117 +5222,117 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
             <translation>I agree with the content</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="498" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="517" />
             <source>Firmado digitalmente por</source>
             <translation>Digitally signed by</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="499" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="518" />
             <source>Fecha: {0}</source>
             <translation>Date: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="500" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="519" />
             <source>Motivo: {0}</source>
             <translation>Reason: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="501" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="520" />
             <source>Lugar: {0}</source>
             <translation>Location: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="508" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="527" />
             <source>Nombre</source>
             <translation>Name</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="509" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="528" />
             <source>Nombre de pila</source>
             <translation>Given name</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="510" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="529" />
             <source>Apellidos</source>
             <translation>Surname</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="511" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="530" />
             <source>Número de serie</source>
             <translation>Serial number</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="512" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="531" />
             <source>Organización</source>
             <translation>Organization</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="513" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="532" />
             <source>Unidad</source>
             <translation>Unit</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="514" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="533" />
             <source>Identificador de la organización</source>
             <translation>Organization identifier</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="515" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="534" />
             <source>Cargo</source>
             <translation>Title</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="516" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="535" />
             <source>Correo</source>
             <translation>Email</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="517" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="536" />
             <source>Localidad</source>
             <translation>Locality</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="518" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="537" />
             <source>Provincia</source>
             <translation>State or province</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="519" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="538" />
             <source>País</source>
             <translation>Country</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="535" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="554" />
             <source>firmante desconocido</source>
             <translation>unknown signer</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="537" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="556" />
             <source>La firma de {0} no es válida: el documento se ha modificado después de firmarse.</source>
             <translation>The signature of {0} is not valid: the document has been modified after it was signed.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="539" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="558" />
             <source>Firmado por {0}, pero se hicieron cambios después de la firma.</source>
             <translation>Signed by {0}, but changes were made after signing.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="542" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="561" />
             <source>Firmado por {0}. Después se han añadido comentarios (permitido), pero el certificado no procede de una entidad de confianza reconocida.</source>
             <translation>Signed by {0}. Comments were added afterwards (allowed), but the certificate doesn't come from a recognized trusted authority.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="545" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="564" />
             <source>Firmado por {0}. El documento no se ha modificado, pero el certificado no procede de una entidad de confianza reconocida.</source>
             <translation>Signed by {0}. The document has not been modified, but the certificate does not come from a recognized trusted authority.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="549" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="568" />
             <source>Firmado por {0}. La firma es válida; después se han añadido comentarios.</source>
             <translation>Signed by {0}. The signature is valid; comments were added afterwards.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="550" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="569" />
             <source>Firmado por {0}. La firma es válida y el documento no se ha modificado.</source>
             <translation>Signed by {0}. The signature is valid and the document has not been modified.</translation>
         </message>
@@ -5295,73 +5340,73 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>SignaturesDialog</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="561" />
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="566" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="580" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="585" />
             <source>Firmas del documento</source>
             <translation>Document signatures</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="579" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="598" />
             <source>La comprobación se hace sin conexión: no se consulta si el certificado ha sido revocado.</source>
             <translation>The check is done offline: it does not verify whether the certificate has been revoked.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="584" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="603" />
             <source>Cerrar</source>
             <translation>Close</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="603" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="622" />
             <source>Firmante</source>
             <translation>Signer</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="604" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="623" />
             <source>Emisor del certificado</source>
             <translation>Certificate issuer</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="605" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="624" />
             <source>Fecha de la firma</source>
             <translation>Signing date</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="609" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="628" />
             <source>Motivo</source>
             <translation>Reason</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="611" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="630" />
             <source>Lugar</source>
             <translation>Location</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="621" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="640" />
             <source>Comprobaciones</source>
             <translation>Checks</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="623" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="642" />
             <source>El contenido firmado no ha cambiado</source>
             <translation>The signed content has not changed</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="624" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="643" />
             <source>La firma criptográfica es correcta</source>
             <translation>The cryptographic signature is correct</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="625" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="644" />
             <source>Certificado de una entidad de confianza</source>
             <translation>Certificate from a trusted authority</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="626" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="645" />
             <source>Sin cambios no permitidos después de firmar</source>
             <translation>No disallowed changes after signing</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/certificate.py" line="637" />
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="656" />
             <source>Ir a la firma</source>
             <translation>Go to signature</translation>
         </message>
@@ -6465,29 +6510,44 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>_MeasurePanel</name>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="270" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="290" />
             <source>Medir</source>
             <translation>Measure</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="271" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="291" />
             <source>Dejar de medir (Esc)</source>
             <translation>Stop measuring (Esc)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="290" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="312" />
             <source>Borrar medidas</source>
             <translation>Clear measurements</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="299" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="322" />
             <source>Unidad en la que se muestran las medidas</source>
             <translation>Unit in which measurements are shown</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/model3d_window.py" line="299" />
+            <location filename="../blackpdf/ui/model3d_window.py" line="322" />
             <source>El archivo no dice en qué unidades está el modelo: elige la suya</source>
             <translation>The file doesn't say which units the model uses: choose yours</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="325" />
+            <source>La pieza está en {0}, según el archivo.</source>
+            <translation>The part is in {0}, according to the file.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="327" />
+            <source>Las unidades salen del archivo.</source>
+            <translation>The units come from the file.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/model3d_window.py" line="329" />
+            <source>El archivo no dice en qué unidades está la pieza: elige la suya.</source>
+            <translation>The file does not say what units the part is in: choose them.</translation>
         </message>
     </context>
     <context>
