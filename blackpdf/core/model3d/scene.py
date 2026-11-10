@@ -56,6 +56,48 @@ class Primitive:
 
 
 @dataclass
+class ExactFace:
+    """Una cara tal como la diseñó el programa de CAD (STEP, IGES), con sus medidas exactas."""
+
+    kind: str
+    """«plane», «cylinder», «cone», «sphere», «torus» o «face» (cualquier otra superficie)."""
+    area: float
+    normal: tuple[float, float, float] | None = None
+    """Plano: su normal."""
+    point: tuple[float, float, float] | None = None
+    """Plano: un punto suyo. Cilindro y cono: un punto del eje. Esfera: el centro."""
+    axis: tuple[float, float, float] | None = None
+    radius: float | None = None
+    """Cilindro y esfera: su radio. Toro (un redondeo): el radio del redondeo."""
+    angle: float | None = None
+    """Cono: el ángulo de la punta, en grados (90° en un avellanado de 90°)."""
+
+
+@dataclass
+class ExactCurve:
+    """Una arista tal como la diseñó el programa de CAD."""
+
+    kind: str
+    """«line», «circle», «arc», «ellipse» o «curve»."""
+    points: list[tuple[float, float, float]]
+    """Los vértices de la malla a lo largo de la arista, en orden (cerrada: sin repetir el primero)."""
+    closed: bool
+    length: float
+    center: tuple[float, float, float] | None = None
+    normal: tuple[float, float, float] | None = None
+    radius: float | None = None
+    sweep: float | None = None
+
+
+@dataclass
+class ExactTopology:
+    faces: list[ExactFace]
+    face_of: bytes
+    """La cara (int32) de cada triángulo de la pieza, en el orden de sus lotes."""
+    curves: list[ExactCurve]
+
+
+@dataclass
 class Part:
     """Pieza visible del modelo: unos lotes colocados con una matriz."""
 
@@ -64,6 +106,8 @@ class Part:
     primitives: list[int]
     visible: bool = True
     opacity: float = 1.0
+    exact: ExactTopology | None = None
+    """Caras y aristas del modelo de CAD, si se conocen: se mide con ellas en vez de reconstruirlas."""
 
 
 @dataclass

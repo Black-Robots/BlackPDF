@@ -14,7 +14,7 @@ import math
 from array import array
 from dataclasses import dataclass, field
 
-from .scene import IDENTITY, Scene, transform_point
+from .scene import IDENTITY, ExactTopology, Scene, transform_point
 
 Vec = tuple[float, float, float]
 
@@ -132,13 +132,16 @@ class Curve:
 class Face:
     triangles: list[tuple[Vec, Vec, Vec]]
     kind: str = "face"
-    """«plane», «cylinder» o «face»."""
+    """«plane», «cylinder» o «face»; con el modelo de CAD, también «cone», «sphere» y «torus»."""
     area: float = 0.0
     normal: Vec | None = None
     point: Vec | None = None
-    """Un punto del plano, o del eje del cilindro."""
+    """Un punto del plano, o del eje del cilindro o del cono; el centro de la esfera."""
     axis: Vec | None = None
     radius: float | None = None
+    """Cilindro y esfera; en un toro (un redondeo), el radio del redondeo."""
+    angle: float | None = None
+    """Cono: el ángulo de la punta, en grados."""
     outline: list[tuple[Vec, Vec]] = field(default_factory=list)
     """Aristas que la rodean, para resaltarla."""
     _tree: BoxTree | None = field(default=None, init=False, repr=False, compare=False)
@@ -526,8 +529,26 @@ class PartTopology:
         self.curves: list[Curve] = []
         self.faces: list[Face] = []
         self._segment_curve: dict[tuple[Vec, Vec], int] = {}
+        self.exact = False
+        """Las caras y aristas son las del modelo de CAD, no reconstruidas de la malla."""
+        exact = part.exact
+        if exact is not None and part.matrix == IDENTITY and self.complete and len(exact.face_of) == len(corners) // 3 * 4:
+            self._exact_curves(exact)
+            self._build_faces(points, corners, ends, exact)
+            self.exact = True
+            return
         self._build_curves(points, ends)
         self._build_faces(points, corners, ends)
+
+    def _exact_curves(self, exact: ExactTopology) -> None:
+        for item in exact.curves:
+            # Con la precisión de la malla (float32): así coinciden con las aristas que dibuja el visor.
+            points = [tuple(array("f", p).tolist()) for p in item.points]
+            curve = Curve(points, item.closed, item.kind, item.length, item.center, item.normal, item.radius, item.sweep)
+            index = len(self.curves)
+            self.curves.append(curve)
+            for a, b in curve.segments():
+                self._segment_curve[self._key(a, b)] = index
 
     # ---------- curvas ----------
     @staticmethod
@@ -636,9 +657,12 @@ class PartTopology:
         return self._segment_curve.get(self._key(a, b))
 
     # ---------- caras ----------
-    def _build_faces(self, points: list[Vec], corners: list[int], ends: list[int]) -> None:
-        triangles = [t for t in zip(corners[0::3], corners[1::3], corners[2::3])
-                     if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
+    def _build_faces(self, points: list[Vec], corners: list[int], ends: list[int],
+                     exact: ExactTopology | None = None) -> None:
+        triangles = list(zip(corners[0::3], corners[1::3], corners[2::3]))
+        exact_of = array("i", exact.face_of) if exact is not None else None
+        keep = [k for k, t in enumerate(triangles) if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
+        triangles = [triangles[k] for k in keep]
         count = len(triangles)
         if not count:
             return
@@ -656,6 +680,39 @@ class PartTopology:
                         crowded.add(key)
                     else:
                         second[key] = index
+        if exact_of is not None:
+            # Las caras del modelo de CAD: cada triángulo sabe de cuál es.
+            face_of = [exact_of[k] for k in keep]
+            members = [[] for _ in exact.faces]
+            for index, face_index in enumerate(face_of):
+                members[face_index].append(index)
+            barrier = {key for key, other in second.items() if face_of[first[key]] != face_of[other]}
+        else:
+            face_of, members = self._group_faces(count, first, second, barrier, crowded)
+        shapes = [(points[a], points[b], points[c]) for a, b, c in triangles]
+        self.faces = [Face([shapes[t] for t in group]) for group in members]
+        if exact is not None:
+            for face, item in zip(self.faces, exact.faces):
+                face.kind, face.area, face.normal, face.point = item.kind, item.area, item.normal, item.point
+                face.axis, face.radius, face.angle = item.axis, item.radius, item.angle
+        for key, owner in first.items():
+            other = second.get(key)
+            if other is not None and key not in barrier and key not in crowded:
+                continue
+            segment = (points[key >> 32], points[key & _LOW])
+            self.faces[face_of[owner]].outline.append(segment)
+            if other is not None and face_of[other] != face_of[owner]:
+                self.faces[face_of[other]].outline.append(segment)
+        if exact is None:
+            for face, group in zip(self.faces, members):
+                self._classify_face(face, [triangles[t] for t in group], points)
+        self._tree = BoxTree(shapes)
+        self._triangle_face = face_of
+
+    @staticmethod
+    def _group_faces(count: int, first: dict[int, int], second: dict[int, int], barrier: set[int],
+                     crowded: set[int]) -> tuple[list[int], list[list[int]]]:
+        """Sin modelo de CAD: los triángulos que se tocan sin una arista viva entre ellos forman una cara."""
         parent = list(range(count))
 
         def find(i: int) -> int:
@@ -680,20 +737,7 @@ class PartTopology:
                 members.append([])
             members[face_index].append(index)
             face_of[index] = face_index
-        shapes = [(points[a], points[b], points[c]) for a, b, c in triangles]
-        self.faces = [Face([shapes[t] for t in group]) for group in members]
-        for key, owner in first.items():
-            other = second.get(key)
-            if other is not None and key not in barrier and key not in crowded:
-                continue
-            segment = (points[key >> 32], points[key & _LOW])
-            self.faces[face_of[owner]].outline.append(segment)
-            if other is not None and face_of[other] != face_of[owner]:
-                self.faces[face_of[other]].outline.append(segment)
-        for face, group in zip(self.faces, members):
-            self._classify_face(face, [triangles[t] for t in group], points)
-        self._tree = BoxTree(shapes)
-        self._triangle_face = face_of
+        return face_of, members
 
     def _classify_face(self, face: Face, triangles: list[tuple[int, int, int]], points: list[Vec]) -> None:
         normals: list[Vec] = []

@@ -3358,11 +3358,16 @@ Salvar mesmo assim? Com “Salvar como” o original mantém as assinaturas.</tr
         </message>
         <message>
             <location filename="../blackpdf/ui/measure3d.py" line="37" />
+            <source>Elipse</source>
+            <translation>Elipse</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/measure3d.py" line="37" />
             <source>Arista</source>
             <translation>Aresta</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="37" />
+            <location filename="../blackpdf/ui/measure3d.py" line="38" />
             <source>Cara plana</source>
             <translation>Face plana</translation>
         </message>
@@ -3373,56 +3378,76 @@ Salvar mesmo assim? Com “Salvar como” o original mantém as assinaturas.</tr
         </message>
         <message>
             <location filename="../blackpdf/ui/measure3d.py" line="38" />
+            <source>Cara cónica</source>
+            <translation>Face cônica</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/measure3d.py" line="39" />
+            <source>Cara esférica</source>
+            <translation>Face esférica</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/measure3d.py" line="39" />
+            <source>Redondeo</source>
+            <translation>Arredondamento</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/measure3d.py" line="39" />
             <source>Cara</source>
             <translation>Face</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="301" />
+            <location filename="../blackpdf/ui/measure3d.py" line="302" />
             <source>Longitud</source>
             <translation>Comprimento</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="301" />
+            <location filename="../blackpdf/ui/measure3d.py" line="302" />
             <source>Diámetro</source>
             <translation>Diâmetro</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="301" />
+            <location filename="../blackpdf/ui/measure3d.py" line="302" />
             <source>Radio</source>
             <translation>Raio</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="304" />
+            <location filename="../blackpdf/ui/measure3d.py" line="305" />
             <source>Centro</source>
             <translation>Centro</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="306" />
+            <location filename="../blackpdf/ui/measure3d.py" line="307" />
             <source>Abarca</source>
             <translation>Ângulo do arco</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="308" />
+            <location filename="../blackpdf/ui/measure3d.py" line="309" />
+            <source>Ángulo de la punta</source>
+            <translation>Ângulo da ponta</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/measure3d.py" line="311" />
             <source>Área</source>
             <translation>Área</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="314" />
+            <location filename="../blackpdf/ui/measure3d.py" line="317" />
             <source>Entre centros</source>
             <translation>Entre centros</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="316" />
+            <location filename="../blackpdf/ui/measure3d.py" line="319" />
             <source>Distancia entre caras</source>
             <translation>Distância entre faces</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="316" />
+            <location filename="../blackpdf/ui/measure3d.py" line="319" />
             <source>Distancia mínima</source>
             <translation>Distância mínima</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/measure3d.py" line="319" />
+            <location filename="../blackpdf/ui/measure3d.py" line="322" />
             <source>Ángulo</source>
             <translation>Ângulo</translation>
         </message>

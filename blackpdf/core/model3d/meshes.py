@@ -14,12 +14,24 @@ import math
 import re
 import struct
 import zipfile
+from array import array
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
 
 from ..errors import CadUnavailableError, FileOpenError, Model3DEmptyError, Model3DError
-from .scene import IDENTITY, Material, Part, Scene, build_triangles, multiply, transform_point
+from .scene import (
+    IDENTITY,
+    ExactCurve,
+    ExactFace,
+    ExactTopology,
+    Material,
+    Part,
+    Scene,
+    build_triangles,
+    multiply,
+    transform_point,
+)
 
 MESH_EXTENSIONS = (".stl", ".obj", ".3mf", ".glb", ".gltf")
 CAD_EXTENSIONS = (".step", ".stp", ".iges", ".igs")
@@ -34,6 +46,10 @@ class MeshPart:
     positions: list[Vector] = field(default_factory=list)
     triangles: list[tuple[int, int, int]] = field(default_factory=list)
     color: Vector | None = None
+    face_of: list[int] = field(default_factory=list)
+    """STEP e IGES: la cara de CAD (índice en ``exact_faces``) de cada triángulo."""
+    exact_faces: list[ExactFace] = field(default_factory=list)
+    exact_curves: list[ExactCurve] = field(default_factory=list)
 
     def add_polygon(self, indices: list[int]) -> None:
         """Añade un polígono convexo (o casi) como abanico de triángulos."""
@@ -449,13 +465,16 @@ def read_cad(path: str, progress=None) -> list[MeshPart]:
             groups.append((Path(path).stem, loose, None))
 
         parts = []
-        for name, faces, color in groups:
+        for group_index, (name, faces, color) in enumerate(groups):
             part = MeshPart(name, color=color)
             local: dict[int, int] = {}
+            solid = group_index < len(groups) - (1 if loose else 0)
             for face in faces:
                 face_color = color_of(2, face)
                 if part.color is None and face_color is not None:
                     part.color = face_color
+                face_index = len(part.exact_faces)
+                part.exact_faces.append(_exact_face(gmsh, face))
                 types, _, node_lists = gmsh.model.mesh.getElements(2, face)
                 for element_type, nodes in zip(types, node_lists):
                     corners = {2: 3, 3: 4}.get(int(element_type))
@@ -470,12 +489,140 @@ def read_cad(path: str, progress=None) -> list[MeshPart]:
                                 part.positions.append(point_of[node])
                             indices.append(local[node])
                         part.add_polygon(indices)
+                part.face_of.extend([face_index] * (len(part.triangles) - len(part.face_of)))
+            curves = {abs(t) for d, t in gmsh.model.getBoundary([(2, f) for f in faces], combined=False,
+                                                                  oriented=False) if d == 1}
+            for curve in sorted(curves):
+                # En un sólido, una arista con una sola cara es la costura de una superficie cerrada
+                # (la de un cilindro): no es una arista de verdad y no se dibuja ni se mide.
+                if solid and len(gmsh.model.getAdjacencies(1, curve)[0]) < 2:
+                    continue
+                exact = _exact_curve(gmsh, curve, point_of)
+                if exact is not None:
+                    part.exact_curves.append(exact)
             parts.append(part)
         if progress:
             progress(3, 4)
         return parts
     finally:
         gmsh.finalize()
+
+
+def _finite(values) -> bool:
+    return all(math.isfinite(v) for v in values)
+
+
+def _thirds(start: float, end: float) -> tuple[float, float, float]:
+    """Tres valores repartidos: en una vuelta entera, el principio y el final son el mismo punto."""
+    span = end - start
+    return start, start + span / 3, start + 2 * span / 3
+
+
+def _circle(points) -> tuple[Vector, float, Vector] | None:
+    from .topology import circumcircle
+
+    found = circumcircle(*points)
+    if found is None or not _finite(found[0]) or not math.isfinite(found[1]):
+        return None
+    return found
+
+
+def _exact_face(gmsh, tag: int) -> ExactFace:
+    """Tipo y medidas exactas de una cara de CAD. Si algo no cuadra, se queda en «face» con su área."""
+    area = float(gmsh.model.occ.getMass(2, tag))
+    face = ExactFace("face", area)
+    try:
+        kind = gmsh.model.getType(2, tag)
+        (u0, v0), (u1, v1) = gmsh.model.getParametrizationBounds(2, tag)
+        um, vm = (u0 + u1) / 2, (v0 + v1) / 2
+
+        def at(u: float, v: float) -> Vector:
+            x, y, z = gmsh.model.getValue(2, tag, [u, v])
+            return float(x), float(y), float(z)
+
+        if kind == "Plane":
+            normal = tuple(float(c) for c in gmsh.model.getNormal(tag, [um, vm]))
+            return ExactFace("plane", area, normal=normal, point=at(um, vm))
+        # Las superficies de revolución de OpenCASCADE van con «u» alrededor del eje; el toro, con «v»
+        # alrededor del tubo. Tres puntos de una vuelta dan su circunferencia exacta.
+        if kind in ("Cylinder", "Cone"):
+            first = _circle([at(u, v0) for u in _thirds(u0, u1)])
+            second = _circle([at(u, v1) for u in _thirds(u0, u1)])
+            if first is None or second is None:
+                return face
+            (c1, r1, _), (c2, r2, _) = first, second
+            axis = tuple(b - a for a, b in zip(c1, c2))
+            height = math.sqrt(sum(a * a for a in axis))
+            if height <= 0:
+                return face
+            axis = tuple(a / height for a in axis)
+            if kind == "Cylinder":
+                return ExactFace("cylinder", area, point=c1, axis=axis, radius=(r1 + r2) / 2)
+            return ExactFace("cone", area, point=c1, axis=axis, angle=2 * math.degrees(math.atan2(abs(r2 - r1), height)))
+        if kind == "Sphere":
+            ring = _circle([at(u, vm) for u in _thirds(u0, u1)])
+            other = at(um, v0 + (v1 - v0) / 4)
+            if ring is None:
+                return face
+            center, radius, normal = ring
+            # El centro de la esfera está en el eje de esa vuelta, a la distancia del radio de cualquier punto.
+            offset = sum((o - c) * n for o, c, n in zip(other, center, normal))
+            flat = sum((o - c) ** 2 for o, c in zip(other, center)) - offset * offset
+            shift = (radius * radius - flat - offset * offset) / (-2 * offset) if abs(offset) > 1e-12 else 0.0
+            middle = tuple(c + n * shift for c, n in zip(center, normal))
+            size = math.dist(middle, other)
+            return ExactFace("sphere", area, point=middle, radius=size)
+        if kind == "Torus":
+            tube = _circle([at(um, v) for v in _thirds(v0, v1)])
+            return ExactFace("torus", area, radius=tube[1]) if tube is not None else face
+    except Exception:
+        return face
+    return face
+
+
+def _exact_curve(gmsh, tag: int, point_of: dict[int, Vector]) -> ExactCurve | None:
+    """Una arista de CAD: los vértices de la malla a lo largo de ella y sus medidas exactas."""
+    _, _, node_lists = gmsh.model.mesh.getElements(1, tag)
+    if not node_lists or not len(node_lists[0]):
+        return None
+    nodes = [int(n) for n in node_lists[0]]
+    pairs = [(nodes[k], nodes[k + 1]) for k in range(0, len(nodes) - 1, 2)]
+    chain = [pairs[0][0], pairs[0][1]]
+    rest = pairs[1:]
+    while rest:
+        for index, (a, b) in enumerate(rest):
+            if a == chain[-1] or b == chain[-1]:
+                chain.append(b if a == chain[-1] else a)
+                break
+            if a == chain[0] or b == chain[0]:
+                chain.insert(0, b if a == chain[0] else a)
+                break
+        else:
+            break  # Trozos sueltos: se usa la cadena más larga que se ha podido formar.
+        rest.pop(index)
+    closed = len(chain) > 2 and chain[0] == chain[-1]
+    points = [point_of[n] for n in (chain[:-1] if closed else chain) if n in point_of]
+    if len(points) < 2:
+        return None
+    length = float(gmsh.model.occ.getMass(1, tag))
+    curve = ExactCurve("curve", points, closed, length)
+    try:
+        kind = gmsh.model.getType(1, tag)
+        if kind == "Line":
+            curve.kind = "line"
+        elif kind == "Circle":
+            (u0,), (u1,) = gmsh.model.getParametrizationBounds(1, tag)
+            ring = _circle([tuple(float(c) for c in gmsh.model.getValue(1, tag, [u])) for u in _thirds(u0, u1)])
+            if ring is not None:
+                curve.center, curve.radius, curve.normal = ring
+                sweep = math.degrees(abs(u1 - u0))
+                curve.kind = "circle" if closed or sweep >= 359.99 else "arc"
+                curve.sweep = min(sweep, 360.0)
+        elif kind == "Ellipse":
+            curve.kind = "ellipse"
+    except Exception:
+        pass
+    return curve
 
 
 # -- entrada común ------------------------------------------------------------------
@@ -510,8 +657,18 @@ def parts_scene(parts: list[MeshPart], fmt: str = "MESH") -> Scene:
         scene.materials.append(Material(diffuse=part.color or DEFAULT_COLOR, vertex_colors=False))
         primitive = build_triangles(part.positions, part.triangles, oriented=False)
         primitive.material = len(scene.materials) - 1
+        exact = None
+        if part.exact_faces and len(part.face_of) == len(part.triangles):
+            exact = ExactTopology(part.exact_faces, array("i", part.face_of).tobytes(), part.exact_curves)
+            # Se dibujan las aristas del modelo de CAD, también las de los redondeos (sin arista viva).
+            edges = array("f")
+            for curve in part.exact_curves:
+                ring = curve.points + curve.points[:1] if curve.closed else curve.points
+                for a, b in zip(ring, ring[1:]):
+                    edges.extend((*a, *b))
+            primitive.edges = edges.tobytes()
         scene.primitives.append(primitive)
-        scene.parts.append(Part(part.name, IDENTITY, [len(scene.primitives) - 1]))
+        scene.parts.append(Part(part.name, IDENTITY, [len(scene.primitives) - 1], exact=exact))
     return scene
 
 

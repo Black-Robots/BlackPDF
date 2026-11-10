@@ -34,8 +34,9 @@ def _tr(text: str) -> str:
 def kind_names() -> dict[str, str]:
     return {
         "vertex": _tr("Esquina"), "point": _tr("Punto de la superficie"), "line": _tr("Arista recta"),
-        "circle": _tr("Circunferencia"), "arc": _tr("Arco"), "curve": _tr("Arista"), "plane": _tr("Cara plana"),
-        "cylinder": _tr("Cara cilíndrica"), "face": _tr("Cara"),
+        "circle": _tr("Circunferencia"), "arc": _tr("Arco"), "ellipse": _tr("Elipse"), "curve": _tr("Arista"),
+        "plane": _tr("Cara plana"), "cylinder": _tr("Cara cilíndrica"), "cone": _tr("Cara cónica"),
+        "sphere": _tr("Cara esférica"), "torus": _tr("Redondeo"), "face": _tr("Cara"),
     }
 
 
@@ -304,6 +305,8 @@ class Measure3D(QObject):
                 rows.append((_tr("Centro"), self.point_text(value)))
             elif key == "sweep":
                 rows.append((_tr("Abarca"), f"{_number(value, 1)}°"))
+            elif key == "angle":
+                rows.append((_tr("Ángulo de la punta"), f"{_number(value, 2)}°"))
             elif key == "area":
                 rows.append((_tr("Área"), self.area_text(value)))
         return rows

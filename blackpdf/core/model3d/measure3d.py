@@ -407,8 +407,8 @@ class Entity:
     """Lo que se elige al medir: una esquina, una arista (recta, circunferencia, arco...) o una cara."""
 
     kind: str
-    """«vertex», «point» (un punto de una superficie), «line», «circle», «arc», «curve», «plane»,
-    «cylinder» o «face»."""
+    """«vertex», «point» (un punto de una superficie), «line», «circle», «arc», «ellipse», «curve»,
+    «plane», «cylinder», «cone», «sphere», «torus» o «face»."""
     point: Vec
     """La esquina, o el punto donde se hizo clic."""
     curve: Curve | None = None
@@ -451,8 +451,15 @@ def describe(entity: Entity) -> dict[str, object]:
         return {"length": curve.length}
     if entity.face is not None:
         face = entity.face
-        if kind == "cylinder":
-            return {"diameter": 2 * face.radius, "radius": face.radius, "area": face.area}
+        if kind in ("cylinder", "sphere") and face.radius:
+            found = {"diameter": 2 * face.radius, "radius": face.radius}
+            if kind == "sphere" and face.point is not None:
+                found["center"] = face.point
+            return {**found, "area": face.area}
+        if kind == "cone" and face.angle is not None:
+            return {"angle": face.angle, "area": face.area}
+        if kind == "torus" and face.radius:
+            return {"radius": face.radius, "area": face.area}
         return {"area": face.area}
     return {}
 
@@ -472,12 +479,23 @@ def min_distance(a: Entity, b: Entity) -> tuple[float, Vec, Vec]:
 
 
 def _axis(entity: Entity) -> tuple[Vec, Vec] | None:
-    """Centro y dirección del eje de una circunferencia, un arco o un cilindro."""
+    """Centro y dirección del eje de una circunferencia, un arco, un cilindro o un cono."""
     if entity.curve is not None and entity.curve.center is not None:
         return entity.curve.center, entity.curve.normal
-    if entity.face is not None and entity.face.kind == "cylinder":
+    if entity.face is not None and entity.face.kind in ("cylinder", "cone") and entity.face.axis is not None:
         return entity.face.point, entity.face.axis
     return None
+
+
+def _anchor(entity: Entity) -> tuple[Vec, Vec | None] | None:
+    """Para medir entre centros: un centro (circunferencia, arco, esfera; sin dirección) o un eje
+    (cilindro, cono; con su dirección)."""
+    if entity.curve is not None and entity.curve.center is not None:
+        return entity.curve.center, None
+    if entity.face is not None and entity.face.kind == "sphere" and entity.face.point is not None:
+        return entity.face.point, None
+    axis = _axis(entity)
+    return (axis[0], axis[1]) if axis else None
 
 
 def _direction(entity: Entity) -> tuple[Vec, str] | None:
@@ -548,29 +566,30 @@ def relate(a: Entity, b: Entity) -> Relation:
         dist, pa, pb = min_distance(a, b)
         relation.distance, relation.anchors = dist, (pa, pb)
 
-    # Entre centros: circunferencias, arcos y cilindros (por su eje), o una esquina y un centro.
-    axis_a, axis_b = _axis(a), _axis(b)
+    # Entre centros: circunferencias, arcos y esferas (su centro), cilindros y conos (su eje), o una
+    # esquina y un centro.
+    anchor_a, anchor_b = _anchor(a), _anchor(b)
     is_point = ("vertex", "point")
-    if axis_a and axis_b:
-        a_is_circle, b_is_circle = a.curve is not None, b.curve is not None
-        if a_is_circle and b_is_circle:
-            ca, cb = axis_a[0], axis_b[0]
-        elif a_is_circle:
-            ca = axis_a[0]
-            cb = _point_on_line(ca, *axis_b)
-        elif b_is_circle:
-            cb = axis_b[0]
-            ca = _point_on_line(cb, *axis_a)
+    if anchor_a and anchor_b:
+        (pa, da), (pb, db) = anchor_a, anchor_b
+        if da is None and db is None:
+            ca, cb = pa, pb
+        elif da is None:
+            ca, cb = pa, _point_on_line(pa, pb, db)
+        elif db is None:
+            ca, cb = _point_on_line(pb, pa, da), pb
         else:
-            ca, cb = _lines_closest(axis_a[0], axis_a[1], axis_b[0], axis_b[1], a.point)
+            ca, cb = _lines_closest(pa, da, pb, db, a.point)
         relation.center_distance = distance(ca, cb)
         relation.anchors, relation.delta = (ca, cb), deltas(ca, cb)
-    elif axis_a and b.kind in is_point:
-        ca = axis_a[0] if a.curve is not None else _point_on_line(b.point, *axis_a)
+    elif anchor_a and b.kind in is_point:
+        pa, da = anchor_a
+        ca = pa if da is None else _point_on_line(b.point, pa, da)
         relation.center_distance = distance(ca, b.point)
         relation.anchors, relation.delta = (ca, b.point), deltas(ca, b.point)
-    elif axis_b and a.kind in is_point:
-        cb = axis_b[0] if b.curve is not None else _point_on_line(a.point, *axis_b)
+    elif anchor_b and a.kind in is_point:
+        pb, db = anchor_b
+        cb = pb if db is None else _point_on_line(a.point, pb, db)
         relation.center_distance = distance(a.point, cb)
         relation.anchors, relation.delta = (a.point, cb), deltas(a.point, cb)
     else:
