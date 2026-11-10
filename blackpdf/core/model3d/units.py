@@ -23,6 +23,7 @@ NAMES_MM = {
     "ft": 304.8, "foot": 304.8, "feet": 304.8,
     "um": 0.001, "µm": 0.001, "micron": 0.001, "microns": 0.001, "micrometer": 0.001, "micrometre": 0.001,
     "mil": 0.0254, "thou": 0.0254, "km": 1_000_000.0, "dm": 100.0, "yard": 914.4, "yd": 914.4,
+    "mi": 1_609_344.0, "mile": 1_609_344.0, "miles": 1_609_344.0,
 }
 IGES_UNITS = {1: 25.4, 2: 1.0, 4: 304.8, 5: 1_609_344.0, 6: 1000.0, 7: 1_000_000.0, 8: 0.0254, 9: 0.001,
               10: 10.0, 11: 0.0000254}
@@ -37,15 +38,25 @@ def name_mm(name: str) -> float | None:
 
 
 # ---------- STEP ----------
-_STEP_ENTITY = re.compile(r"#\d+\s*=\s*\(([^;]*?\bLENGTH_UNIT\s*\(\s*\)[^;]*)\)\s*;")
+_STEP_ENTITY = re.compile(r"#(\d+)\s*=\s*\(([^;]*?\bLENGTH_UNIT\s*\(\s*\)[^;]*)\)\s*;")
 _STEP_SI = re.compile(r"\bSI_UNIT\s*\(\s*(?:\.(\w+)\.|\$)\s*,\s*\.METRE\.\s*\)")
 _STEP_CONVERTED = re.compile(r"\bCONVERSION_BASED_UNIT\s*\(\s*'([^']*)'")
+_STEP_CONTEXT = re.compile(r"\bGLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)\)")
+_STEP_MEASURE = re.compile(r"\bLENGTH_MEASURE_WITH_UNIT\s*\([^;]*?,\s*#(\d+)\s*\)")
 
 
 def step_unit_mm(path: str) -> float | None:
     """La unidad de longitud de un STEP, por ejemplo ``( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) )``
-    o una unidad convertida (``CONVERSION_BASED_UNIT('INCH', ...)``)."""
+    o una unidad convertida (``CONVERSION_BASED_UNIT('INCH', ...)``).
+
+    Manda la que usa el contexto de la geometría (GLOBAL_UNIT_ASSIGNED_CONTEXT). Una pulgada se define
+    con otra unidad de longitud (los milímetros de 25,4 mm), que no es la de la pieza.
+    """
     tail = ""
+    units: dict[str, float] = {}
+    """Cada unidad de longitud, por su número de entidad, en el orden del archivo."""
+    used: list[str] = []
+    bases: set[str] = set()
     fallback = None
     try:
         with open(path, "rb") as handle:
@@ -54,19 +65,32 @@ def step_unit_mm(path: str) -> float | None:
                 if not block:
                     break
                 # Las entidades pueden partirse en varias líneas: los saltos no cuentan en STEP.
-                text = tail + block.decode("latin-1").replace("\r", "").replace("\n", "")
-                for match in _STEP_ENTITY.finditer(text.upper()):
-                    found = _step_entity_mm(match.group(1))
+                text = (tail + block.decode("latin-1").replace("\r", "").replace("\n", "")).upper()
+                # Solo lo que está entero: lo del final, cortado, se mira con el trozo siguiente.
+                cut = text.rfind(";") + 1
+                whole, tail = text[:cut], text[cut:]
+                for match in _STEP_ENTITY.finditer(whole):
+                    found = _step_entity_mm(match.group(2))
                     if found is not None:
-                        return found
+                        units.setdefault(match.group(1), found)
+                for match in _STEP_CONTEXT.finditer(whole):
+                    used += [item.strip().lstrip("#") for item in match.group(1).split(",")]
+                bases.update(match.group(1) for match in _STEP_MEASURE.finditer(whole))
                 if fallback is None:
-                    si = _STEP_SI.search(text.upper())
+                    si = _STEP_SI.search(whole)
                     if si is not None:
                         fallback = SI_PREFIXES.get(si.group(1) or "")
-                tail = text[-4096:]
+                if len(tail) > CHUNK:
+                    tail = tail[-4096:]
     except OSError:
         return None
-    return fallback
+    for number in used:
+        if number in units:
+            return units[number]
+    for number, value in units.items():
+        if number not in bases:
+            return value
+    return next(iter(units.values()), fallback)
 
 
 def _step_entity_mm(body: str) -> float | None:
@@ -140,7 +164,8 @@ def iges_unit_mm(path: str) -> float | None:
 
 
 # ---------- STL y OBJ ----------
-_TEXT_UNIT = re.compile(r"\bunits?\s*[=:]?\s*\"?([a-zµ\"]+)", re.IGNORECASE)
+_TEXT_UNIT = re.compile(r"\bunits?\s*[=:]\s*\"?([a-zµ\"]+)", re.IGNORECASE)
+"""«units=mm» o «Units: inch»: hace falta el «=» o los dos puntos (si no, «units in the file» serían pulgadas)."""
 
 
 def text_unit_mm(text: str) -> float | None:

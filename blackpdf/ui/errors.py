@@ -60,6 +60,9 @@ def user_message(exc: BaseException) -> tuple[str, str]:
         return _tr("No se puede abrir el archivo"), _tr(
             "No se ha podido leer «{0}». Comprueba que existe y que tienes permiso para abrirlo."
         ).format(_name(path))
+    if isinstance(exc, core_errors.DocumentTooLargeError):
+        return _tr("Archivo demasiado grande"), _tr(
+            "«{0}» es demasiado grande para abrirlo como documento.").format(_name(path))
     if isinstance(exc, core_errors.NotPdfError):
         return _tr("Formato no compatible"), _tr(
             "«{0}» no es un PDF válido o está dañado y no se puede recuperar."

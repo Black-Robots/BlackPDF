@@ -24,6 +24,10 @@ class NotPdfError(BlackPdfError):
     """El archivo no es un PDF ni un formato convertible (params: path)."""
 
 
+class DocumentTooLargeError(BlackPdfError):
+    """El archivo es demasiado grande para convertirlo en documento (params: path)."""
+
+
 class PasswordRequiredError(BlackPdfError):
     """El documento está cifrado y hace falta contraseña (params: path)."""
 

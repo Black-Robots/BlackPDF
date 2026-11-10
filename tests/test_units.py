@@ -33,6 +33,14 @@ def test_step_units(tmp_path):
     assert units.step_unit_mm(str(_step(tmp_path, inch, "in.step"))) == 25.4, "aunque la entidad ocupe dos líneas"
     assert units.step_unit_mm(str(_step(tmp_path, MM.replace(".MILLI.", ".CENTI."), "cm.step"))) == 10.0
     assert units.step_unit_mm(str(_step(tmp_path, MM.replace(".MILLI.", "$"), "m.step"))) == 1000.0
+    # La pulgada se define con milímetros: aunque esa base vaya antes en el archivo, la pieza está en pulgadas.
+    base_first = ("#9432 = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n"
+                  "#9430 = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9432);\n"
+                  "#430 = ( CONVERSION_BASED_UNIT('INCH',#9430) LENGTH_UNIT() NAMED_UNIT(#9431) );")
+    assert units.step_unit_mm(str(_step(tmp_path, base_first, "base.step"))) == 25.4
+    no_context = _step(tmp_path, base_first, "sin_contexto.step")
+    no_context.write_text(no_context.read_text().replace("GLOBAL_UNIT_ASSIGNED_CONTEXT", "OTRO_CONTEXTO"))
+    assert units.step_unit_mm(str(no_context)) == 25.4, "sin contexto, la que no es base de otra"
     nothing = tmp_path / "sin.step"
     nothing.write_text("ISO-10303-21;\nDATA;\n#1=CARTESIAN_POINT('',(0.,0.,0.));\nENDSEC;\n")
     assert units.step_unit_mm(str(nothing)) is None
@@ -68,6 +76,7 @@ def test_units_written_in_mesh_headers(tmp_path):
     assert units.text_unit_mm("solid pieza UNITS=INCH") == 25.4
     assert units.text_unit_mm("# Units: cm") == 10.0
     assert units.text_unit_mm("solid pieza de 10 mm") is None, "solo cuando dice que es la unidad"
+    assert units.text_unit_mm("# units in the file are unknown") is None, "hace falta «=» o «:»"
     stl = _stl(tmp_path / "cubo.stl")
     data = bytearray(stl.read_bytes())
     data[:24] = b"Exported units=mm      ."[:24]

@@ -74,3 +74,40 @@ def test_open_markdown_like_any_document(tmp_path):
     empty = tmp_path / "vacio.md"
     empty.write_text("")
     assert open_pdf(str(empty)).page_count == 1, "un archivo vacío también se abre"
+
+
+def test_links_and_anchors_never_break_the_document(tmp_path):
+    source = tmp_path / "indice.md"
+    source.write_text(
+        "# Cómo empezar\n\n## **Negrita** y `código`\n\n"
+        "[a](#cómo-empezar) [b](#C%C3%B3mo-Empezar) [c](#negrita-y-código) [rota](#no-existe) "
+        "[archivo](otro.md) [js](javascript:alert(1)) [web](https://blackrobots.org)\n\n"
+        '<a href="#tampoco-existe">HTML con un ancla rota</a>\n', encoding="utf-8")
+    html, title = to_html(source.read_text(encoding="utf-8"))
+    assert title == "Cómo empezar"
+    assert '<h2 id="negrita-y-código">' in html, "el ancla sale del texto, sin el formato"
+    assert html.count('href="#cómo-empezar"') == 2 and 'href="#negrita-y-código"' in html
+    assert 'href="#no-existe"' not in html and 'href="otro.md"' not in html, "quedan como texto"
+    assert 'href="javascript' not in html and ">rota<" not in html and " rota " in html
+    doc = pymupdf.open("pdf", markdown_to_pdf(source))
+    assert "HTML con un ancla rota" in doc[0].get_text(), "se abre aunque el HTML enlace a algo que no existe"
+
+
+def test_what_does_not_fit_is_refused_instead_of_hanging(tmp_path):
+    import pytest
+
+    from blackpdf.core.errors import DocumentTooLargeError
+    from blackpdf.core.markdown import MAX_BYTES
+
+    for number, html in enumerate(("<p style='font-size:5000pt'>hola</p>", "<p style='margin-top:5000pt'>hola</p>")):
+        source = tmp_path / f"enorme{number}.md"
+        source.write_text(html)
+        with pytest.raises(DocumentTooLargeError):
+            markdown_to_pdf(source)
+    big = tmp_path / "grande.md"
+    big.write_bytes(b"a" * (MAX_BYTES + 1))
+    with pytest.raises(DocumentTooLargeError):
+        open_pdf(str(big))
+    wide = tmp_path / "utf16.md"
+    wide.write_bytes("# Título en UTF-16\n".encode("utf-16"))
+    assert "Título en UTF-16" in pymupdf.open("pdf", markdown_to_pdf(wide))[0].get_text()

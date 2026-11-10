@@ -529,7 +529,10 @@ def _circle(points) -> tuple[Vector, float, Vector] | None:
 
 def _exact_face(gmsh, tag: int) -> ExactFace:
     """Tipo y medidas exactas de una cara de CAD. Si algo no cuadra, se queda en «face» con su área."""
-    area = float(gmsh.model.occ.getMass(2, tag))
+    try:
+        area = float(gmsh.model.occ.getMass(2, tag))
+    except Exception:
+        area = 0.0  # Una superficie que OpenCASCADE no sabe medir: se queda sin área, pero se ve.
     face = ExactFace("face", area)
     try:
         kind = gmsh.model.getType(2, tag)
@@ -604,7 +607,10 @@ def _exact_curve(gmsh, tag: int, point_of: dict[int, Vector]) -> ExactCurve | No
     points = [point_of[n] for n in (chain[:-1] if closed else chain) if n in point_of]
     if len(points) < 2:
         return None
-    length = float(gmsh.model.occ.getMass(1, tag))
+    try:
+        length = float(gmsh.model.occ.getMass(1, tag))
+    except Exception:
+        length = sum(math.dist(a, b) for a, b in zip(points, points[1:] + (points[:1] if closed else [])))
     curve = ExactCurve("curve", points, closed, length)
     try:
         kind = gmsh.model.getType(1, tag)
