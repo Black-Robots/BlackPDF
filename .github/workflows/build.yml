@@ -108,7 +108,7 @@ jobs:
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libfontconfig1 libdbus-1-3 dpkg-dev \
             libglu1-mesa libxcursor1 libxft2 libxinerama1
           python -m venv .venv
-          .venv/bin/python -m pip install PySide6-Essentials pymupdf pyhanko gmsh pyinstaller
+          .venv/bin/python -m pip install PySide6-Essentials pymupdf pyhanko gmsh markdown-it-py pyinstaller
       - name: Compilar AppImage y .deb
         env:
           QT_QPA_PLATFORM: offscreen

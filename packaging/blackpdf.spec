@@ -23,6 +23,7 @@ hiddenimports = (
     collect_submodules("blackpdf")
     + collect_submodules("pyhanko")
     + collect_submodules("pyhanko_certvalidator")
+    + collect_submodules("markdown_it")
 )
 
 # Biblioteca nativa para PRC (nanoPRC), compilada con native/prc/build.py.

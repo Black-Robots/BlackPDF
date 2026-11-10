@@ -19,13 +19,14 @@ from .errors import (
     WriteError,
 )
 from .files import atomic_write
+from .markdown import MARKDOWN_EXTENSIONS, markdown_to_pdf
 
 PdfSource = Union[str, os.PathLike, bytes, pymupdf.Document]
 """Ruta a un archivo, contenido en memoria o documento ya abierto."""
 
 PDF_EXTENSIONS = (".pdf",)
 CONVERTIBLE_EXTENSIONS = (
-    ".xps", ".oxps", ".epub", ".cbz", ".fb2", ".mobi",
+    ".xps", ".oxps", ".epub", ".cbz", ".fb2", ".mobi", ".md", ".markdown",
     ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
     ".pnm", ".pgm", ".ppm", ".pbm", ".jxr", ".psd", ".webp",
 )
@@ -53,7 +54,7 @@ def open_pdf(source: PdfSource, password: str | None = None) -> pymupdf.Document
     - Las rutas se leen completas a memoria: el archivo no queda bloqueado
       y se puede sobrescribir al guardar (importante en Windows).
     - Un `pymupdf.Document` se copia, así el original nunca se modifica.
-    - Los formatos convertibles (imágenes, XPS, EPUB...) se pasan a PDF.
+    - Los formatos convertibles (imágenes, XPS, EPUB, Markdown...) se pasan a PDF.
     """
     label = "documento"
     if isinstance(source, pymupdf.Document):
@@ -65,8 +66,11 @@ def open_pdf(source: PdfSource, password: str | None = None) -> pymupdf.Document
     else:
         path = Path(source)
         label = str(path)
-        data = read_file(path)
-        filetype = _filetype_for(path)
+        if path.suffix.lower() in MARKDOWN_EXTENSIONS:
+            data, filetype = markdown_to_pdf(path), "pdf"
+        else:
+            data = read_file(path)
+            filetype = _filetype_for(path)
 
     try:
         doc = pymupdf.open(stream=data, filetype=filetype)
@@ -98,6 +102,8 @@ def open_pdf(source: PdfSource, password: str | None = None) -> pymupdf.Document
 
 def needs_password(path: str | os.PathLike) -> bool:
     """Indica si el archivo pide contraseña para abrirse."""
+    if Path(path).suffix.lower() in MARKDOWN_EXTENSIONS:
+        return False
     try:
         with pymupdf.open(stream=read_file(path), filetype=_filetype_for(Path(path))) as doc:
             return bool(doc.needs_pass)

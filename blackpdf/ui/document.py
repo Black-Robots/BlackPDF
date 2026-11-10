@@ -13,6 +13,7 @@ from ..core import layers as core_layers
 from ..core import page_labels as core_page_labels
 from ..core.errors import IncrementalSaveError
 from ..core.history import History
+from ..core.markdown import MARKDOWN_EXTENSIONS
 
 
 class PdfDocument(QObject):
@@ -78,7 +79,8 @@ class PdfDocument(QObject):
         if not is_pdf:
             model._untitled_name = Path(path).stem + ".pdf"
             model._source_suffix = Path(path).suffix.lower()
-            model._modified = True
+            # Un Markdown se abre para leerlo: al cerrarlo no se pregunta si guardar un PDF que nadie pidió.
+            model._modified = model._source_suffix not in MARKDOWN_EXTENSIONS
         return model
 
     @classmethod

@@ -465,6 +465,20 @@ def test_reading_position_is_restored(qapp, window, tmp_path):
     assert settings().reading_position(str(path))["page"] == 2
 
 
+def test_markdown_opens_for_reading(qapp, window, tmp_path):
+    path = tmp_path / "LEEME.md"
+    path.write_text("# Léeme\n\nUn [enlace](https://blackrobots.org).\n", encoding="utf-8")
+    tabs = len(window.document_tabs())
+    window.open_files([str(path)])
+    assert wait_until(qapp, lambda: len(window.document_tabs()) == tabs + 1, 30)
+    tab = window.current_tab()
+    assert tab.document.format_suffix == ".md" and tab.document.suggested_path == "LEEME.pdf"
+    assert not tab.document.is_modified, "se abre para leer: al cerrar no pregunta si guardar"
+    assert "Léeme" in tab.document.doc[0].get_text()
+    window.close_current_tab()
+    assert len(window.document_tabs()) == tabs
+
+
 def test_comments_panel_flow(qapp, opened):
     from blackpdf.core.comments import list_comments
 

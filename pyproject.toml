@@ -17,6 +17,8 @@ dependencies = [
     "pyhanko>=0.38",
     # STEP e IGES: OpenCASCADE a través de gmsh (GPL-2.0 o posterior, compatible con la AGPL).
     "gmsh>=4.13",
+    # Markdown (.md) a PDF (MIT).
+    "markdown-it-py>=3.0",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",

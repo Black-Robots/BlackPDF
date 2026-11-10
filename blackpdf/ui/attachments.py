@@ -31,7 +31,7 @@ from .errors import show_error
 from .settings import settings
 from .widgets import Button, Toast, dropped_paths, label
 
-OPEN_IN_BLACKPDF = (".pdf", ".xps", ".oxps", ".epub") + MODEL_EXTENSIONS
+OPEN_IN_BLACKPDF = (".pdf", ".xps", ".oxps", ".epub", ".md", ".markdown") + MODEL_EXTENSIONS
 """Se abren en una pestaña de BlackPDF (los modelos 3D, en su visor)."""
 
 TYPE_ICONS = {
@@ -116,7 +116,7 @@ class AttachmentsPanel(QWidget):
 
     countChanged = Signal(int)
     openFiles = Signal(list)
-    """Adjuntos que se abren en BlackPDF (PDF, XPS, EPUB o modelos 3D)."""
+    """Adjuntos que se abren en BlackPDF (PDF, XPS, EPUB, Markdown o modelos 3D)."""
     locate = Signal(int, QRectF)
     insert3dRequested = Signal(str)
     """Ruta temporal de un adjunto 3D para meterlo como vista 3D."""

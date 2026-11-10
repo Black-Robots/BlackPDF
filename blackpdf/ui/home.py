@@ -270,7 +270,7 @@ class HomePage(QScrollArea):
         row.addWidget(open_button)
         row.addStretch(1)
         drop_layout.addLayout(row)
-        hint = label(self.tr("PDF, imágenes, XPS o EPUB  ·  Ctrl+O"), "caption")
+        hint = label(self.tr("PDF, imágenes, XPS, EPUB o Markdown  ·  Ctrl+O"), "caption")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         drop_layout.addWidget(hint)
         drop_layout.addStretch(1)

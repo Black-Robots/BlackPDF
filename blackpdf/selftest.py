@@ -96,6 +96,20 @@ def _cad_check(resources: Path) -> bool | None:
     return len(parts) == 1 and len(parts[0].triangles) > 20 and len(found) == 1 and prepared.format == "PRC"
 
 
+def _markdown_check(folder: Path) -> bool:
+    """Un .md se abre como PDF, con su título, sus cursivas y sus enlaces."""
+    from .core.document import open_pdf
+
+    source = folder / "prueba.md"
+    source.write_text("# Prueba\n\nTexto en *cursiva* y un [enlace](https://blackrobots.org).\n", encoding="utf-8")
+    doc = open_pdf(str(source))
+    try:
+        fonts = {font[3] for font in doc[0].get_fonts()}
+        return "Prueba" in doc[0].get_text() and "Inter Italic" in fonts and bool(doc[0].get_links())
+    finally:
+        doc.close()
+
+
 def _translations_check() -> bool:
     """Las traducciones compiladas viajan con la aplicación y se pueden leer."""
     from PySide6.QtCore import QTranslator
@@ -214,6 +228,7 @@ def run(target: str | None = None) -> int:
             attempt("modelos 3D", lambda: _model3d_check(resources))
             attempt("modelos PRC nativos", lambda: _prc_check(resources), "biblioteca sin compilar")
             attempt("CAD STEP y piezas 3D en PDF", lambda: _cad_check(resources), "gmsh no instalado")
+            attempt("Markdown", lambda: _markdown_check(Path(folder)))
     except Exception as exc:  # cualquier fallo debe quedar en el informe
         check("ejecución", False, repr(exc))
     if skip_qt:

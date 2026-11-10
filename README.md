@@ -23,7 +23,7 @@ Available for **Windows 10/11** and **Linux**, in English, Spanish, Portuguese a
 - Night mode that keeps colors, full screen, thumbnails, outline and search with highlighting.
 - Navigation history (Alt+Left or the mouse Back button) and internal and external links.
 - Split view (Ctrl+\\): the same document at two places, another open PDF or any PDF on disk, with optional synchronized scrolling to compare versions.
-- Also opens images, XPS and EPUB by converting them to PDF.
+- Also opens images, XPS, EPUB and Markdown (.md) by converting them to PDF: Markdown with headings, tables, code, images and clickable links.
 - Layers panel for drawings: show or hide each layer and choose which ones are visible when the PDF opens.
 - Page labels (i, ii, iii or A-101...) in the page box and the thumbnails, with an editor and live preview.
 
@@ -139,4 +139,4 @@ The tests fail if any text is left untranslated or if a translation loses a plac
 
 BlackPDF is free software under the [GNU Affero General Public License v3.0](LICENSE), the same license as PyMuPDF and MuPDF. It is developed by [The Black Robots Foundation](https://blackrobots.org).
 
-Third-party components: PyMuPDF and MuPDF (AGPL-3.0), Qt and PySide6 (LGPL-3.0), pyHanko (MIT), gmsh (GPL-2.0-or-later) with Open CASCADE Technology (LGPL-2.1 with exception) to read STEP and IGES, nanoPRC by CascadiaVoxel LLC (AGPL-3.0) and zlib (zlib license) in the native PRC library, Inter typeface (SIL Open Font License), Lucide icons (ISC) and Tesseract language data (Apache 2.0). The table of frequent values for PRC numbers comes from Asymptote (LGPL-3.0) and the `cubo.u3d` model from the U3D reference implementation (Apache 2.0).
+Third-party components: PyMuPDF and MuPDF (AGPL-3.0), Qt and PySide6 (LGPL-3.0), pyHanko (MIT), markdown-it-py (MIT), gmsh (GPL-2.0-or-later) with Open CASCADE Technology (LGPL-2.1 with exception) to read STEP and IGES, nanoPRC by CascadiaVoxel LLC (AGPL-3.0) and zlib (zlib license) in the native PRC library, Inter typeface (SIL Open Font License), Lucide icons (ISC) and Tesseract language data (Apache 2.0). The table of frequent values for PRC numbers comes from Asymptote (LGPL-3.0) and the `cubo.u3d` model from the U3D reference implementation (Apache 2.0).

@@ -56,15 +56,17 @@ def pdf_filter() -> str:
 
 
 def open_filter() -> str:
-    return tr("Documentos compatibles (*.pdf *.xps *.oxps *.epub *.cbz *.fb2 *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif *.webp)")
+    return tr("Documentos compatibles (*.pdf *.xps *.oxps *.epub *.cbz *.fb2 *.md *.markdown *.png *.jpg *.jpeg *.tif *.tiff "
+              "*.bmp *.gif *.webp)")
 
 
 def open_any_filter() -> str:
     """Filtro de «Abrir»: documentos y modelos 3D sueltos."""
     return ";;".join((
-        tr("Todos los compatibles (*.pdf *.xps *.oxps *.epub *.cbz *.fb2 *.png *.jpg *.jpeg *.tif *.tiff *.bmp *.gif "
-           "*.webp *.u3d *.prc *.step *.stp *.iges *.igs *.stl *.obj *.3mf *.glb *.gltf)"),
+        tr("Todos los compatibles (*.pdf *.xps *.oxps *.epub *.cbz *.fb2 *.md *.markdown *.png *.jpg *.jpeg *.tif "
+           "*.tiff *.bmp *.gif *.webp *.u3d *.prc *.step *.stp *.iges *.igs *.stl *.obj *.3mf *.glb *.gltf)"),
         tr("Documentos PDF (*.pdf)"),
+        tr("Markdown (*.md *.markdown)"),
         tr("Modelos 3D (*.step *.stp *.iges *.igs *.stl *.obj *.3mf *.glb *.gltf *.u3d *.prc)"),
     ))
 
@@ -993,7 +995,7 @@ FORMAT_ICONS = {
     ".pnm": "file-image", ".pgm": "file-image", ".ppm": "file-image", ".pbm": "file-image",
     ".jxr": "file-image", ".psd": "file-image",
     ".epub": "book-open", ".fb2": "book-open", ".mobi": "book-open",
-    ".xps": "file-type", ".oxps": "file-type",
+    ".xps": "file-type", ".oxps": "file-type", ".md": "file-text", ".markdown": "file-text",
     ".cbz": "images",
 }
 
