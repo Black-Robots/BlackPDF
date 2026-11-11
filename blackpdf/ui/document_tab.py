@@ -1274,8 +1274,9 @@ class DocumentTab(QWidget):
         self.leave_organize()
         if self.viewer.tool is not None:
             self.viewer.tool.cancel()
-        tool = LIVE_TOOLS[tool_id]((preset or {}).get("pages", ""), self)
+        tool = LIVE_TOOLS[tool_id](preset or {}, self)
         tool.form.set_page_count(self.document.page_count)
+        tool.toolRequested.connect(self._live_tool_link)
         panel = LiveToolPanel(tool, self.live_frame)
         panel.applyRequested.connect(self.apply_live_tool)
         panel.cancelRequested.connect(self.cancel_live_tool)
@@ -1327,6 +1328,12 @@ class DocumentTab(QWidget):
     def cancel_live_tool(self, animate: bool = True) -> None:
         if self.live_panel is not None:
             self._close_live_panel(animate)
+
+    def _live_tool_link(self, tool_id: str, preset: dict) -> None:
+        """El enlace del panel: otra herramienta en el mismo panel o, para varios archivos, su diálogo."""
+        if preset.get("batch"):
+            self.cancel_live_tool()
+        self.toolRequested.emit(tool_id, preset)
 
     def _discard_live_panel(self) -> None:
         self._live_timer.stop()

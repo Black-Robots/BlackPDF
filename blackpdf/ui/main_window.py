@@ -551,8 +551,9 @@ class MainWindow(QMainWindow):
         if item.editor:
             self._launch_editor_tool(tool_id, tab)
             return
-        if tab is not None and tool_id in LIVE_TOOLS:
+        if tab is not None and tool_id in LIVE_TOOLS and not (preset or {}).get("batch"):
             # Sobre el documento abierto: ajustes en un panel y las páginas ya con el cambio, en directo.
+            # («batch»: varios archivos a la vez, en el diálogo de la herramienta.)
             self.tab_bar.setCurrentIndex(self._tabs.index(tab))
             tab.start_live_tool(tool_id, preset)
             return

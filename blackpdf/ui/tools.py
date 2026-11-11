@@ -52,6 +52,8 @@ def tool_specs() -> list[ToolSpec]:
         ToolSpec("forms", _tr("Rellenar formulario"), _tr("Completa formularios PDF y, si quieres, aplánalos."), "text-cursor-input", "edit", True),
         ToolSpec("watermark", _tr("Marca de agua"), _tr("Estampa texto o una imagen con opacidad y giro."), "stamp", "edit"),
         ToolSpec("page_numbers", _tr("Números de página"), _tr("Numera las páginas con el formato que elijas."), "hash", "edit"),
+        ToolSpec("header_footer", _tr("Encabezado y pie de página"), _tr("Texto arriba y abajo: número, fecha, nombre del archivo..."), "file-type", "edit"),
+        ToolSpec("bates", _tr("Numeración Bates"), _tr("Un código en cada página (EXP-000001) que sigue de un archivo a otro."), "file-stack", "edit"),
         ToolSpec("crop", _tr("Recortar márgenes"), _tr("Elimina márgenes blancos de forma automática o manual."), "crop", "edit"),
         ToolSpec("resize", _tr("Cambiar tamaño"), _tr("Ajusta las páginas a A4, Carta y otros tamaños."), "scaling", "edit"),
         ToolSpec("flatten", _tr("Aplanar PDF"), _tr("Fija anotaciones y formularios en el contenido."), "layers", "edit"),
@@ -82,6 +84,8 @@ def dialog_class(tool_id: str):
         "from_images": convert.ImagesToPdfDialog,
         "watermark": edit.WatermarkDialog,
         "page_numbers": edit.PageNumbersDialog,
+        "header_footer": edit.HeaderFooterDialog,
+        "bates": edit.BatesDialog,
         "crop": edit.CropDialog,
         "resize": edit.ResizeDialog,
         "flatten": edit.FlattenDialog,
@@ -95,7 +99,7 @@ def dialog_class(tool_id: str):
 
 def document_menu_entries() -> list[tuple[str, str, str]]:
     """Herramientas aplicables al documento abierto, para su menú."""
-    order = ["compress", "ocr", "-", "insert3d", "watermark", "page_numbers", "crop", "resize", "flatten", "forms", "-",
+    order = ["compress", "ocr", "-", "insert3d", "watermark", "page_numbers", "header_footer", "bates", "crop", "resize", "flatten", "forms", "-",
              "split", "extract", "rotate", "merge", "alternate", "-", "to_images", "extract_images", "tables", "-", "sign_certificate", "protect", "unlock", "clean"]
     specs = {t.id: t for t in tool_specs()}
     entries = []

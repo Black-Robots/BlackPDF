@@ -68,3 +68,8 @@ Términos de la interfaz tal como ya están traducidos. Si un texto nuevo usa un
 | ppp (resolución) | dpi | dpi | ppp |
 | Presentación (modo) | Presentation | Apresentação | Présentation |
 | Girar la vista (sin cambiar el archivo) | Rotate view | Girar a visualização | Faire pivoter l'affichage |
+| Encabezado / Pie de página | Header / Footer | Cabeçalho / Rodapé | En-tête / Pied de page |
+| Numeración Bates | Bates numbering | Numeração Bates | Numérotation Bates |
+| Cifras (dígitos de un código) | Digits | Dígitos | Chiffres |
+| Pares / Impares (páginas) | Even / Odd | Pares / Ímpares | Paires / Impaires |
+| {fecha} y {archivo} (nombres de variable, sin espacios) | date / file | data / arquivo | date / fichier |

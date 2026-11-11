@@ -2173,6 +2173,186 @@ def test_saving_with_the_live_panel_open_asks_first(qapp, window, tmp_path, monk
     window.close_current_tab()
 
 
+def test_header_and_footer_preview_live_on_the_open_document(qapp, window, tmp_path):
+    from blackpdf.ui.live_tools import HeaderFooterTool
+
+    path = tmp_path / "Contrato.pdf"
+    build_pdf(4).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    window.launch_tool("header_footer")
+    pump(qapp, 0.5)
+    panel = tab.live_panel
+    assert isinstance(panel.tool, HeaderFooterTool) and tab.splitter.sizes()[3] > 300
+    form = panel.tool.form
+    assert form.width() <= panel.width(), "el formulario cabe sin recortarse"
+
+    # De entrada ya enseña algo útil: el nombre del archivo, la fecha y «Página n de total».
+    text = tab.renderer._preview(1)[0].get_text()
+    assert "Contrato" in text and "Página 2 de 4" in text and form._date_text() in text
+    assert form.date_block.isVisible()
+    assert form.texts["top-left"].text() == "{archivo}", "las variables, en el idioma de la interfaz"
+    assert form.options().texts["top-left"] == "{file}"
+
+    # El + mete la variable donde está el cursor, separada del texto.
+    edit = form.texts["bottom-right"]
+    edit.setText("Hoja")
+    form._insert(edit, "{n}")
+    assert edit.text() == "Hoja {n}"
+    form.texts["top-right"].clear()
+    assert not form.date_block.isVisible(), "sin fecha, sin su formato"
+
+    # Solo en las pares: las impares no cambian y cada par lleva su número de verdad.
+    form.parity.set_value("even")
+    pump(qapp, 0.3)
+    assert tab.renderer._preview(0) is None and "Hoja 4" in tab.renderer._preview(3)[0].get_text()
+    form.ranges.setText("3")
+    assert not panel.apply_button.isEnabled() and "par" in panel.status.text()
+    form.ranges.setText("")
+    for edit in form.texts.values():
+        edit.clear()
+    assert not panel.apply_button.isEnabled() and panel.status.text()
+    form.texts["top-center"].setText("CONFIDENCIAL")
+    pump(qapp, 0.3)
+    assert panel.apply_button.isEnabled()
+
+    panel.apply_button.click()
+    pump(qapp, 0.5)
+    doc = tab.document.doc
+    assert tab.live_panel is None and "CONFIDENCIAL" in doc[1].get_text() and "CONFIDENCIAL" not in doc[0].get_text()
+    tab.undo()
+    assert "CONFIDENCIAL" not in tab.document.doc[1].get_text()
+    tab.document._modified = False
+    window.close_current_tab()
+
+
+def test_page_numbers_lead_to_header_and_footer_keeping_the_number(qapp, window, tmp_path):
+    from blackpdf.ui.live_tools import HeaderFooterTool
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(3).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    window.launch_tool("page_numbers")
+    pump(qapp, 0.5)
+    form = tab.live_panel.tool.form
+    form.position.set_value("top-right")
+    form.format.setCurrentIndex(form.format.findData("number-total"))
+    form.skip_first.setChecked(True)
+    tab.live_panel.link_button.click()
+    widths = []
+    deadline = time.time() + 0.4
+    while time.time() < deadline:
+        qapp.processEvents()
+        widths.append(tab.splitter.sizes()[3])
+        time.sleep(0.005)
+    assert min(widths) > 200, "cambia de herramienta sin cerrar el panel"
+    tool = tab.live_panel.tool
+    assert isinstance(tool, HeaderFooterTool)
+    texts = {key: edit.text() for key, edit in tool.form.texts.items() if edit.text()}
+    assert texts == {"top-right": "{n}/{total}"} and tool.form.ranges.text() == "2-3"
+    pump(qapp, 0.3)
+    assert tab.renderer._preview(0) is None and "1/2" in tab.renderer._preview(1)[0].get_text()
+    tab.cancel_live_tool()
+    pump(qapp, 0.4)
+    window.close_current_tab()
+
+
+def test_bates_live_on_the_open_document_and_on_several_files(qapp, window, tmp_path, monkeypatch):
+    from blackpdf.ui.dialogs.edit import BatesDialog
+    from blackpdf.ui.live_tools import BatesTool
+
+    path = tmp_path / "demanda.pdf"
+    build_pdf(4).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    window.launch_tool("bates")
+    pump(qapp, 0.5)
+    panel = tab.live_panel
+    assert isinstance(panel.tool, BatesTool)
+    form = panel.tool.form
+    form.prefix.setText("EXP-")
+    form.start.setValue(41)
+    pump(qapp, 0.3)
+    assert form.summary.text() == "Del EXP-000041 al EXP-000044"
+    assert "EXP-000042" in tab.renderer._preview(1)[0].get_text()
+    assert "EXP" not in tab.document.doc[1].get_text()
+    panel.apply_button.click()
+    pump(qapp, 0.5)
+    assert "EXP-000044" in tab.document.doc[3].get_text()
+    tab.undo()
+    assert "EXP" not in tab.document.doc[3].get_text()
+
+    # «Varios archivos seguidos»: el diálogo, con este documento y los mismos ajustes; el panel se cierra.
+    window.launch_tool("bates")
+    pump(qapp, 0.5)
+    tab.live_panel.tool.form.prefix.setText("ABC")
+    opened = []
+    monkeypatch.setattr(BatesDialog, "exec", lambda dialog: opened.append(dialog) or 0)
+    tab.live_panel.link_button.click()
+    pump(qapp, 0.5)
+    assert tab.live_panel is None and tab.renderer._preview is None
+    (dialog,) = opened
+    assert dialog.files.files() == [str(path)] and dialog.fields.prefix.text() == "ABC"
+    assert dialog.note.isVisibleTo(dialog) == tab.document.is_modified, "con cambios sin guardar, se avisa"
+    dialog.close()
+    tab.document._modified = False
+    window.close_current_tab()
+
+
+def test_bates_dialog_continues_the_numbering_from_file_to_file(qapp, tmp_path):
+    from blackpdf.ui import tools
+
+    first, second = tmp_path / "demanda.pdf", tmp_path / "pruebas.pdf"
+    build_pdf(2).save(first)
+    build_pdf(3).save(second)
+    dialog = tools.dialog_class("bates")(None, None, {})
+    assert not dialog.run_button.isEnabled(), "sin archivos no hay nada que numerar"
+    dialog.files.add_files([str(first), str(second)])
+    dialog.fields.prefix.setText("EXP-")
+    dialog.fields.digits.setValue(4)
+    items = [dialog.files.list.item(i).text() for i in range(2)]
+    assert "EXP-0001 – EXP-0002" in items[0] and "EXP-0003 – EXP-0005" in items[1], items
+    assert dialog.fields.summary.text() == "Del EXP-0001 al EXP-0005"
+    assert dialog.output.path() == str(tmp_path)
+    # Uno que no se puede abrir se avisa antes de empezar: no quedan numerados solo los de delante.
+    broken = tmp_path / "roto.pdf"
+    broken.write_bytes(b"no es un PDF")
+    dialog.files.add_files([str(broken)])
+    assert dialog.fields.summary.text().startswith("Primer código")
+    dialog.run()
+    assert "roto.pdf" in dialog.status.text() and dialog._task is None
+    assert not (tmp_path / "demanda_bates.pdf").exists()
+    dialog.files.list.item(2).setSelected(True)
+    dialog.files._remove()
+    dialog.run()
+    assert wait_until(qapp, lambda: dialog.pages.currentWidget() is dialog.result_panel, 60)
+    with pymupdf.open(tmp_path / "pruebas_bates.pdf") as doc:
+        assert "EXP-0005" in doc[2].get_text()
+    assert "EXP" not in pymupdf.open(first)[0].get_text(), "los originales no cambian"
+    assert "EXP-0005" in dialog.result_panel.detail.text() and "6" in dialog.result_panel.detail.text()
+    dialog.close()
+
+
+def test_header_footer_dialog_without_an_open_document(qapp, tmp_path):
+    from blackpdf.ui import tools
+
+    path = tmp_path / "Informe.pdf"
+    build_pdf(3).save(path)
+    dialog = tools.dialog_class("header_footer")(None, None, {})
+    dialog.source.set_file(str(path))
+    form = dialog.fields
+    form.parity.set_value("even")
+    index, doc = dialog.preview_target()
+    assert index == 1 and "Informe" in doc[0].get_text() and "Página 2 de 3" in doc[0].get_text()
+    target, args, _ = dialog.job()
+    assert target.endswith("add_header_footer") and args[2].file_name == "Informe"
+    dialog.close()
+
+
 def test_save_as_asks_before_replacing_and_refuses_a_file_open_elsewhere(qapp, window, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QFileDialog, QMessageBox
 
