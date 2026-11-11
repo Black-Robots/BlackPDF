@@ -31,13 +31,14 @@ from .errors import show_crash, show_error
 from .settings import settings
 from .widgets import Button, IconButton, Toast, label, pdf_filter
 
-COLUMN = 980
-"""Anchura máxima de la columna, en píxeles (la de GitHub): con líneas más largas cuesta seguir la lectura."""
+PADDING = 26
+"""Margen a los lados del texto, en píxeles: el de la vista previa de VS Code, que usa todo el ancho."""
 RELAYOUT_STEP = 40
 """Lo que tiene que cambiar el ancho para volver a ajustar las imágenes. Menos que eso es la barra de
 desplazamiento, que aparece o desaparece al poner el texto: volver a ponerlo la haría parpadear sin fin."""
-BASE_FONT = 15
-ZOOM_STEPS = (0.75, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0)
+BASE_FONT = 14
+"""Como la vista previa de VS Code: letra de 14 px y 22 px de línea."""
+ZOOM_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0, 2.5, 3.0)
 
 
 def read_markdown(path: str) -> str:
@@ -48,9 +49,11 @@ def read_markdown(path: str) -> str:
 
 
 class _Reader(QTextBrowser):
-    """El texto formateado, en una columna centrada."""
+    """El texto formateado, de lado a lado, como la vista previa de VS Code."""
 
     columnChanged = Signal()
+    zoomRequested = Signal(int)
+    """+1 acercar, -1 alejar, 0 volver al tamaño normal."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -86,12 +89,47 @@ class _Reader(QTextBrowser):
         return super().loadResource(kind, url)
 
     def resizeEvent(self, event) -> None:
-        side = max(theme.space(6), (self.width() - COLUMN) // 2)
-        self.setViewportMargins(side, 0, side, 0)
         super().resizeEvent(event)
         if self.viewport().width() != self._column:
             self._column = self.viewport().width()
             self.columnChanged.emit()
+
+    # El zoom propio de Qt solo cambia la letra por defecto, y aquí cada tamaño va en el estilo: el zoom
+    # lo hace la pestaña (Ctrl+rueda, Ctrl+más, Ctrl+menos y Ctrl+0).
+    def wheelEvent(self, event) -> None:
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            delta = event.angleDelta().y()
+            if delta:
+                self.zoomRequested.emit(1 if delta > 0 else -1)
+            event.accept()
+            return
+        super().wheelEvent(event)
+
+    def _zoom_key(self, event) -> int | None:
+        if event.matches(QKeySequence.StandardKey.ZoomIn) or (
+                event.modifiers() & Qt.KeyboardModifier.ControlModifier and event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal)):
+            return 1
+        if event.matches(QKeySequence.StandardKey.ZoomOut) or (
+                event.modifiers() & Qt.KeyboardModifier.ControlModifier and event.key() == Qt.Key.Key_Minus):
+            return -1
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier and event.key() == Qt.Key.Key_0:
+            return 0
+        return None
+
+    def event(self, event) -> bool:
+        # Antes que los atajos de la ventana y que el zoom propio del cuadro de texto.
+        if event.type() == event.Type.ShortcutOverride and self._zoom_key(event) is not None:
+            event.accept()
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event) -> None:
+        step = self._zoom_key(event)
+        if step is not None:
+            self.zoomRequested.emit(step)
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 class MarkdownTab(QWidget):
@@ -134,7 +172,8 @@ class MarkdownTab(QWidget):
         layout.addWidget(bar)
 
         self.browser = _Reader(self)
-        self.browser.document().setDocumentMargin(theme.space(6))
+        self.browser.document().setDocumentMargin(PADDING)
+        self.browser.zoomRequested.connect(self._zoom_step)
         self.browser.folder = Path(self.path).parent
         self.browser.anchorClicked.connect(self._follow)
         # Con otra anchura, las imágenes grandes se vuelven a ajustar a la columna.
@@ -206,11 +245,12 @@ class MarkdownTab(QWidget):
         size = BASE_FONT * ZOOM_STEPS[self._zoom]
         return f"""
             body {{ color: {p.text}; font-family: '{theme.FONT_FAMILY}'; font-size: {size:.0f}px; }}
-            p, li {{ line-height: 150%; }}
-            h1 {{ font-size: {size * 1.9:.0f}px; font-weight: 700; margin-top: {size:.0f}px; }}
-            h2 {{ font-size: {size * 1.45:.0f}px; font-weight: 700; margin-top: {size * 1.4:.0f}px; }}
-            h3 {{ font-size: {size * 1.2:.0f}px; font-weight: 600; margin-top: {size * 1.2:.0f}px; }}
-            h4, h5, h6 {{ font-size: {size:.0f}px; font-weight: 600; }}
+            p, li {{ line-height: 157%; }}
+            p {{ margin-top: 0px; margin-bottom: {size:.0f}px; }}
+            h1 {{ font-size: {size * 2:.0f}px; font-weight: 600; margin-top: {size * 1.6:.0f}px; margin-bottom: 4px; }}
+            h2 {{ font-size: {size * 1.5:.0f}px; font-weight: 600; margin-top: {size * 1.6:.0f}px; margin-bottom: 4px; }}
+            h3 {{ font-size: {size * 1.25:.0f}px; font-weight: 600; margin-top: {size * 1.4:.0f}px; margin-bottom: {size * 0.6:.0f}px; }}
+            h4, h5, h6 {{ font-size: {size:.0f}px; font-weight: 600; margin-top: {size * 1.2:.0f}px; }}
             a {{ color: {p.accent}; text-decoration: none; }}
             code {{ font-family: monospace; font-size: {size * 0.88:.0f}px; background-color: {p.surface_alt}; }}
             pre {{ font-family: monospace; font-size: {size * 0.85:.0f}px; }}
@@ -222,6 +262,10 @@ class MarkdownTab(QWidget):
         fondo y margen, tablas con bordes y casillas de tareas."""
         p = theme.current()
         body = re.sub(r'<h([1-6]) id="([^"]+)">', r'<h\1><a name="\2"></a>', body)
+        # Como en VS Code y GitHub, una línea fina bajo los títulos principales.
+        rule = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{BASE_FONT}px;">'
+                f'<tr><td height="1" style="background-color:{p.border}; font-size:1px;"></td></tr></table>')
+        body = re.sub(r"</h([12])>", lambda m: f"</h{m.group(1)}>{rule}", body)
         body = re.sub(r"<img\b[^>]*>", self._fit_image, body)
         body = re.sub(r"<pre><code[^>]*>", (
             f'<table width="100%" cellspacing="0" cellpadding="12" style="background-color:{p.surface_alt};'
@@ -312,18 +356,20 @@ class MarkdownTab(QWidget):
     def zoom_out(self) -> None:
         self._set_zoom(self._zoom - 1)
 
+    def zoom_reset(self) -> None:
+        self._set_zoom(ZOOM_STEPS.index(1.0))
+
+    def _zoom_step(self, step: int) -> None:
+        if step == 0:
+            self.zoom_reset()
+        else:
+            self._set_zoom(self._zoom + step)
+
     def _set_zoom(self, step: int) -> None:
         step = max(0, min(len(ZOOM_STEPS) - 1, step))
         if step != self._zoom:
             self._zoom = step
             self.render()
-
-    def wheelEvent(self, event) -> None:
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.zoom_in() if event.angleDelta().y() > 0 else self.zoom_out()
-            event.accept()
-            return
-        super().wheelEvent(event)
 
     def save_as(self) -> None:
         """Exportar a PDF (páginas A4), en otro proceso: un archivo largo tarda un poco."""

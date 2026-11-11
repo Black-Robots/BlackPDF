@@ -502,6 +502,20 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     before = tab._zoom
     window._on_tab("zoom_in")()
     assert tab._zoom == before + 1
+    # Como lo haría alguien: Ctrl+rueda y Ctrl+más/menos/0 sobre el texto (Qt tiene su propio zoom, que aquí no vale).
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtGui import QWheelEvent
+
+    viewport = tab.browser.viewport()
+    wheel = QWheelEvent(QPointF(50, 50), QPointF(viewport.mapToGlobal(QPoint(50, 50))), QPoint(), QPoint(0, 120),
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.ControlModifier, Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(viewport, wheel)
+    assert tab._zoom == before + 2
+    size = tab.browser.document().defaultStyleSheet()
+    for key, expected in ((Qt.Key.Key_Minus, before + 1), (Qt.Key.Key_Plus, before + 2), (Qt.Key.Key_0, before)):
+        QApplication.sendEvent(tab.browser, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.ControlModifier))
+        assert tab._zoom == expected
+    assert tab.browser.document().defaultStyleSheet() != size, "el zoom cambia de verdad el tamaño del texto"
 
     # Enlaces: a otro título (se queda), a otro .md (se abre en BlackPDF).
     opened = []
