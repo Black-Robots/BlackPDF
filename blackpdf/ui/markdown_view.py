@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import html as html_text
 import re
+import warnings
 from pathlib import Path
 
 from PySide6.QtCore import QFileSystemWatcher, QPoint, QSize, Qt, QTimer, QUrl, Signal
@@ -24,6 +25,7 @@ from PySide6.QtGui import (
     QTextOption,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
@@ -31,34 +33,64 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QSizePolicy,
+    QStyle,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
-from ..core.errors import BlackPdfError
+from ..core.errors import BlackPdfError, DocumentTooLargeError
 from ..core.files import unique_path
+from ..core.document import OPENABLE_EXTENSIONS
 from ..core.markdown import MARKDOWN_EXTENSIONS, to_html
-from . import formatting, icons, tasks, theme
+from ..core.model3d import MODEL_EXTENSIONS
+from . import formatting, icons, platform, tasks, theme
 from .errors import show_crash, show_error
 from .settings import settings
 from .keys import shortcut_text
 from .widgets import Button, IconButton, Toast, label, pdf_filter, separator
 
+SAFE_TO_OPEN = frozenset((
+    ".txt", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".log", ".ini", ".toml", ".html", ".htm",
+    ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp", ".rtf",
+    ".mp3", ".wav", ".ogg", ".mp4", ".mkv", ".webm", ".avi", ".mov", ".zip", ".7z",
+))
+"""Archivos que un enlace puede abrir con su programa habitual. Los demás (programas, scripts...), no."""
 PADDING = 26
 """Margen a los lados del texto, en píxeles: el de la vista previa de VS Code, que usa todo el ancho."""
 LIST_INDENT = 28
 """Sangría de cada nivel de lista, en píxeles."""
 WHEEL_STEP = 120
 """Un clic de la rueda. Un touchpad manda muchos movimientos pequeños: se suman hasta hacer un paso de zoom."""
-RELAYOUT_STEP = 40
-"""Lo que tiene que cambiar el ancho para volver a ajustar las imágenes. Menos que eso es la barra de
-desplazamiento, que aparece o desaparece al poner el texto: volver a ponerlo la haría parpadear sin fin."""
+RELAYOUT_STEP = 2
+"""Lo que tiene que cambiar el ancho del texto para volver a ajustar las imágenes. El ancho del texto no
+depende de que se vea la barra de desplazamiento (aparece y desaparece al poner el texto, y volver a
+ponerlo por eso lo haría parpadear sin fin): siempre se le deja su sitio."""
+MAX_IMAGE_PIXELS = 60_000_000
+"""Imágenes más grandes que esto (unos 8000 × 8000) no se cargan: Qt las rechaza y llenarían la memoria."""
 BASE_FONT = 14
 """Como la vista previa de VS Code: letra de 14 px y 22 px de línea."""
 HEADINGS = {1: 2.0, 2: 1.5, 3: 1.25, 4: 1.0, 5: 0.875, 6: 0.85}
 """Tamaño de cada nivel de título respecto al texto (los de VS Code y GitHub)."""
 ZOOM_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0, 2.5, 3.0)
+
+
+class _ThemeLink:
+    """La pestaña sigue al tema mientras exista; se suelta una sola vez, al cerrarla o al destruirse."""
+
+    def __init__(self, slot):
+        self.slot = slot
+        theme.manager().changed.connect(slot)
+
+    def release(self, *_args) -> None:
+        if self.slot is not None:
+            slot, self.slot = self.slot, None
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                try:
+                    theme.manager().changed.disconnect(slot)
+                except (RuntimeError, TypeError):
+                    pass
 
 
 def read_markdown(path: str) -> str:
@@ -83,6 +115,7 @@ class _Reader(QTextBrowser):
         self._column = 0
         self._wheel = 0
         self.image_widths: dict[str, int] = {}
+        self._originals: dict[str, tuple[int, QImage]] = {}
         """Ancho de cada imagen con el zoom actual, por su dirección (con «?zoom=» para no reusar la anterior)."""
 
     def image_path(self, source: str) -> Path | None:
@@ -90,22 +123,39 @@ class _Reader(QTextBrowser):
         url = QUrl(source)
         if url.scheme() and not url.isLocalFile():
             return None
-        path = Path(url.toLocalFile() if url.isLocalFile() else QUrl.fromPercentEncoding(url.path().encode()))
+        path = Path(url.toLocalFile() if url.isLocalFile() else url.path(QUrl.ComponentFormattingOption.FullyDecoded))
         return path if path.is_absolute() else self.folder / path
 
     def text_width(self) -> int:
-        """Lo que mide de ancho el texto: la columna menos los márgenes del documento y el sitio de la barra
-        de desplazamiento (así una imagen no se sale aunque la barra aparezca después)."""
-        bar = self.verticalScrollBar().sizeHint().width()
-        return max(80, self.viewport().width() - 2 * int(self.document().documentMargin()) - bar - 4)
+        """Lo que mide de ancho el texto: lo que queda dentro del cuadro menos los márgenes del documento y
+        el sitio de la barra de desplazamiento, se vea o no (así una imagen no se sale si la barra aparece)."""
+        inner = self.width() - 2 * self.frameWidth()
+        bar = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, self.verticalScrollBar())
+        return max(80, inner - bar - 2 * int(self.document().documentMargin()) - 4)
+
+    def original_image(self, path: Path) -> QImage | None:
+        """La imagen tal cual del archivo, guardada mientras no cambie: el zoom no la vuelve a leer."""
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError:
+            return None
+        cached = self._originals.get(str(path))
+        if cached is not None and cached[0] == stamp:
+            return cached[1]
+        size = QImageReader(str(path)).size()
+        if size.width() * size.height() > MAX_IMAGE_PIXELS:
+            return None
+        image = QImage(str(path))
+        if image.isNull():
+            return None
+        self._originals[str(path)] = (stamp, image)
+        return image
 
     def loadResource(self, kind: int, url: QUrl):
         if kind == QTextDocument.ResourceType.ImageResource.value:
             path = self.image_path(url.toString())
-            if path is None:
-                return None
-            image = QImage(str(path))
-            if image.isNull():
+            image = self.original_image(path) if path is not None else None
+            if image is None:
                 return None
             # Escalada desde el original al ancho que tendrá con el zoom: nítida también al acercar.
             width = self.image_widths.get(url.toString())
@@ -165,6 +215,8 @@ class MarkdownTab(QWidget):
     """Pestaña con un archivo Markdown para leerlo."""
 
     openRequested = Signal(list)
+    openAtRequested = Signal(str, str)
+    """Otro Markdown y un título suyo al que ir (un enlace «guía.md#instalación»)."""
 
     def __init__(self, path: str, parent=None):
         super().__init__(parent)
@@ -200,7 +252,7 @@ class MarkdownTab(QWidget):
         bar_layout.addWidget(left, 1)
         bar_layout.addSpacing(theme.space(2))
 
-        self.zoom_out_button = self._button("zoom-out", self.tr("Alejar"), self.zoom_out, "Ctrl+-")
+        self.zoom_out_button = self._button("zoom-out", self.tr("Alejar"), lambda: self._from_bar(self.zoom_out), "Ctrl+-")
         bar_layout.addWidget(self.zoom_out_button)
         self.zoom_box = QComboBox(bar)
         self.zoom_box.setEditable(True)
@@ -209,11 +261,11 @@ class MarkdownTab(QWidget):
         self.zoom_box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         for value in ZOOM_STEPS:
             self.zoom_box.addItem(formatting.percent(value * 100), value)
-        self.zoom_box.activated.connect(lambda index: self._set_zoom(index))
+        self.zoom_box.activated.connect(lambda index: self._from_bar(lambda: self._set_zoom(index)))
         self.zoom_box.lineEdit().returnPressed.connect(self._zoom_from_text)
         self.zoom_box.lineEdit().setAlignment(Qt.AlignmentFlag.AlignCenter)
         bar_layout.addWidget(self.zoom_box)
-        self.zoom_in_button = self._button("zoom-in", self.tr("Acercar"), self.zoom_in, "Ctrl++")
+        self.zoom_in_button = self._button("zoom-in", self.tr("Acercar"), lambda: self._from_bar(self.zoom_in), "Ctrl++")
         bar_layout.addWidget(self.zoom_in_button)
         self.fit_button = self._button("move-horizontal", self.tr("Ajustar al ancho de la ventana"), None, "Ctrl+1",
                                        checkable=True)
@@ -228,7 +280,9 @@ class MarkdownTab(QWidget):
         self.find_edit.setPlaceholderText(self.tr("Buscar en el texto"))
         self.find_edit.setClearButtonEnabled(True)
         self.find_edit.setFixedWidth(theme.space(52))
-        self.find_edit.returnPressed.connect(lambda: self.find_next(backwards=False))
+        # Intro, el siguiente; Mayús+Intro, el anterior.
+        self.find_edit.returnPressed.connect(lambda: self.find_next(
+            backwards=bool(QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier)))
         self.find_edit.textChanged.connect(lambda _text: self.find_next(backwards=False, restart=True))
         self.find_edit.setVisible(False)
         right_layout.addWidget(self.find_edit)
@@ -261,17 +315,24 @@ class MarkdownTab(QWidget):
         fit = QShortcut(QKeySequence("Ctrl+1"), self)
         fit.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         fit.activated.connect(self.fit_button.toggle)
-        escape = QShortcut(QKeySequence("Escape"), self.find_edit)
+        # Esc cierra la búsqueda esté el foco donde esté dentro de la pestaña.
+        escape = QShortcut(QKeySequence("Escape"), self)
+        escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         escape.activated.connect(self._close_find)
+        self._pending_anchor = ""
 
-        self._watcher = QFileSystemWatcher([self.path], self)
+        self._watcher = QFileSystemWatcher(self)
         self._watcher.fileChanged.connect(lambda _path: self._reload_timer.start())
+        self._watcher.directoryChanged.connect(self._folder_changed)
         self._reload_timer = QTimer(self)
         self._reload_timer.setSingleShot(True)
         self._reload_timer.setInterval(200)
         self._reload_timer.timeout.connect(self.reload)
-        theme.manager().changed.connect(self.render)
+        # Si la pestaña se destruye sin cerrarla (al cerrar la ventana), tampoco debe seguir el tema.
+        self._theme_link = _ThemeLink(self.render)
+        self.destroyed.connect(self._theme_link.release)
         self.text = ""
+        self._html = ""
         self.title = Path(self.path).name
         self._show_zoom()
         self.reload()
@@ -281,13 +342,30 @@ class MarkdownTab(QWidget):
         """Vuelve a leer el archivo (al abrirlo o porque ha cambiado), sin perder por dónde se iba."""
         try:
             self.text = read_markdown(self.path)
+        except DocumentTooLargeError:
+            self.text = self.tr("*Este archivo es demasiado grande para mostrarlo (más de 2 MB).*")
         except (OSError, BlackPdfError):
             if not self.text:
                 self.text = self.tr("*No se ha podido leer el archivo.*")
-        # Los editores guardan a veces escribiendo otro archivo y cambiándole el nombre: se vuelve a vigilar.
-        if self.path not in self._watcher.files() and Path(self.path).exists():
-            self._watcher.addPath(self.path)
+        # El HTML se hace una vez por cada versión del archivo: el zoom o el tema solo lo vuelven a poner.
+        self._html, title = to_html(self.text, local_links=True)
+        self.title = title or Path(self.path).name
+        self._watch()
         self.render()
+        if self.find_edit.isVisible() and self.find_edit.text():
+            self.find_next(restart=True)
+
+    def _watch(self) -> None:
+        """Vigila el archivo y su carpeta. Los editores guardan a veces escribiendo otro archivo y cambiándole
+        el nombre, y git lo borra y lo vuelve a crear: con la carpeta, la vista se entera cuando reaparece."""
+        wanted = [self.path, str(Path(self.path).parent)]
+        missing = [p for p in wanted if Path(p).exists() and p not in self._watcher.files() + self._watcher.directories()]
+        if missing:
+            self._watcher.addPaths(missing)
+
+    def _folder_changed(self, _folder: str) -> None:
+        if Path(self.path).exists() and self.path not in self._watcher.files():
+            self._reload_timer.start()
 
     def _column_changed(self) -> None:
         if not self._pending and abs(self.browser.text_width() - self._rendered_width) >= RELAYOUT_STEP:
@@ -295,8 +373,14 @@ class MarkdownTab(QWidget):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        # «Ajustar al ancho» vale para todas las pestañas: si se cambió en otra, esta lo sigue al verse.
+        if self.fit_button.isChecked() != settings().markdown_fit_width:
+            self.fit_button.setChecked(settings().markdown_fit_width)
         if self._pending:
             self.render()
+        anchor, self._pending_anchor = self._pending_anchor, ""
+        if anchor:
+            self.browser.scrollToAnchor(anchor)
 
     def _anchor(self, point: QPoint) -> tuple[int, int] | None:
         """El carácter que hay en ``point`` (coordenadas de la vista) y a qué altura está de la vista."""
@@ -326,8 +410,7 @@ class MarkdownTab(QWidget):
         self.browser.document().setDocumentMargin(round(PADDING * zoom))
         self.browser.document().setIndentWidth(round(LIST_INDENT * zoom))
         self._rendered_width = self.browser.text_width()
-        body, title = to_html(self.text, local_links=True)
-        self.title = title or Path(self.path).name
+        body = self._html
         p = theme.current()
         # Como una hoja: el fondo del texto, sin el marco ni el borde de foco de los campos de texto.
         self.browser.setStyleSheet(f"QTextBrowser {{ background: {p.surface}; border: none; }}")
@@ -384,9 +467,14 @@ class MarkdownTab(QWidget):
             """Un espacio (márgenes, rellenos, la barra de las citas) con el zoom: todo crece a la vez."""
             return max(1, round(value * ZOOM_STEPS[self._zoom]))
 
-        body = re.sub(r'<h([1-6])(?: id="([^"]*)")?>(.*?)</h\1>', self._heading, body, flags=re.DOTALL)
+        body = re.sub(r"<h([1-6])\b([^>]*)>(.*?)</h\1>", self._heading, body, flags=re.DOTALL | re.IGNORECASE)
+        body = re.sub(r"<hr\b[^>]*>", self._rule(px(16)), body, flags=re.IGNORECASE)
         self.browser.image_widths.clear()
-        body = re.sub(r"<img\b[^>]*>", self._fit_image, body)
+        body = re.sub(r"<img\b[^>]*>", self._fit_image, body, flags=re.IGNORECASE)
+        # Un párrafo que solo lleva imágenes, sin el interlineado del texto: si no, deja un hueco debajo
+        # de más de la mitad de la altura de la imagen.
+        body = re.sub(r"<p\b([^>]*)>((?:\s*<img\b[^>]*>\s*)+)</p>", r'<p\1 style="line-height:100%">\2</p>', body,
+                      flags=re.IGNORECASE)
         body = re.sub(r"<pre><code[^>]*>", (
             f'<table width="100%" cellspacing="0" cellpadding="{px(12)}" style="background-color:{p.surface_alt};'
             f' margin-top:{px(4)}px; margin-bottom:{px(12)}px;"><tr><td><pre style="margin:0">'), body)
@@ -401,6 +489,8 @@ class MarkdownTab(QWidget):
             f' border-style:solid; border-width:1px; margin-bottom:{px(12)}px;">'))
         body = re.sub(r"<li>(<p>)?\[ \] ", lambda m: f"<li>{m.group(1) or ''}☐ ", body)
         body = re.sub(r"<li>(<p>)?\[[xX]\] ", lambda m: f"<li>{m.group(1) or ''}☑ ", body)
+        # Una lista de tareas, sin viñeta delante de la casilla (como en VS Code).
+        body = re.sub(r"<ul>(?=\s*<li>(?:<p>)?[☐☑])", '<ul style="list-style-type:none; margin-left:0;">', body)
         if not body.strip():
             body = f"<p style='color:{p.text_muted}'>{html_text.escape(self.tr('El archivo está vacío.'))}</p>"
         # El estilo de «body» (letra y su tamaño, que sigue el zoom) solo se aplica si el HTML lo lleva.
@@ -408,31 +498,46 @@ class MarkdownTab(QWidget):
 
     def _heading(self, match: re.Match) -> str:
         """Un título como un párrafo con su tamaño: Qt pone a los <h1>...<h6> uno fijo, sin hacer caso al
-        estilo (y así no seguirían el zoom). Bajo los dos primeros niveles, una línea fina, como en VS Code."""
-        level, anchor, content = int(match.group(1)), match.group(2), match.group(3)
+        estilo (y así no seguirían el zoom). Bajo los dos primeros niveles, una línea fina, como en VS Code.
+        También los escritos en HTML («<h1 align="center">», habituales en los README)."""
+        level, attributes, content = int(match.group(1)), match.group(2), match.group(3)
+        anchor = re.search(r"""\bid\s*=\s*["']([^"']*)["']""", attributes, re.IGNORECASE)
+        align = re.search(r"""\balign\s*=\s*["']?(left|center|right)""", attributes, re.IGNORECASE)
         size = BASE_FONT * ZOOM_STEPS[self._zoom]
         px = size * HEADINGS[level]
-        target = f'<a name="{anchor}"></a>' if anchor else ""
+        # El código dentro de un título, a la medida del título (con el tamaño del texto se vería diminuto).
+        content = re.sub(r"<code>(.*?)</code>", lambda m: (
+            f'<span style="font-family:monospace; font-size:{px * 0.9:.0f}px; '
+            f'background-color:{theme.current().surface_alt};">{m.group(1)}</span>'), content, flags=re.DOTALL)
+        target = f'<a name="{anchor.group(1)}"></a>' if anchor else ""
+        alignment = f" text-align:{align.group(1).lower()};" if align else ""
         paragraph = (f'<p style="font-size:{px:.0f}px; font-weight:600; margin-top:{size * 1.5:.0f}px; '
-                     f'margin-bottom:{4 if level <= 2 else size * 0.6:.0f}px; line-height:125%;">{target}{content}</p>')
-        if level > 2:
-            return paragraph
-        return paragraph + (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{size:.0f}px;">'
-                            f'<tr><td height="1" style="background-color:{theme.current().border}; font-size:1px;">'
-                            f'</td></tr></table>')
+                     f'margin-bottom:{4 if level <= 2 else size * 0.6:.0f}px; line-height:125%;{alignment}">'
+                     f'{target}{content}</p>')
+        return paragraph + self._rule(round(size)) if level <= 2 else paragraph
+
+    @staticmethod
+    def _rule(space: int) -> str:
+        """Una línea fina con el color de los bordes del tema (la de Qt no lo coge: en oscuro no se ve)."""
+        return (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{space}px;">'
+                f'<tr><td height="1" style="background-color:{theme.current().border}; font-size:1px;"></td></tr>'
+                f'</table>')
 
     def _fit_image(self, match: re.Match) -> str:
         """Cada imagen, a tamaño normal como mucho del ancho del texto (Qt no entiende anchos en porcentaje como
         «49%»), y con el zoom, más grande o más pequeña, como el texto (si no cabe, se desplaza a los lados)."""
         tag = match.group(0)
-        source = re.search(r'\bsrc="([^"]*)"', tag)
+        source = re.search(r"""\bsrc\s*=\s*["']([^"']*)["']""", tag, re.IGNORECASE)
         path = self.browser.image_path(html_text.unescape(source.group(1))) if source else None
         if path is None:
-            return tag
+            # De internet no se carga nada (BlackPDF no se conecta): se deja su texto alternativo.
+            alt = re.search(r"""\balt\s*=\s*["']([^"']*)["']""", tag, re.IGNORECASE)
+            text = alt.group(1) if alt else ""
+            return f'<span style="color:{theme.current().text_muted};">{text}</span>' if text else ""
         zoom = ZOOM_STEPS[self._zoom]
         available = self.browser.text_width()
-        percent = re.search(r'\bwidth="(\d+(?:\.\d+)?)%"', tag)
-        pixels = re.search(r'\bwidth="(\d+)"', tag)
+        percent = re.search(r"""\bwidth\s*=\s*["']?(\d+(?:\.\d+)?)%""", tag, re.IGNORECASE)
+        pixels = re.search(r"""\bwidth\s*=\s*["']?(\d+)["']?(?:\s|/|>|$)""", tag, re.IGNORECASE)
         if percent:
             base = available * float(percent.group(1)) / 100 - 4
         else:
@@ -442,12 +547,14 @@ class MarkdownTab(QWidget):
         if self.fit_button.isChecked():
             # Ajustada al ancho de la ventana: con zoom crece el texto, pero nada se sale por los lados.
             width = min(width, round(available * float(percent.group(1)) / 100) - 4 if percent else available)
-        if width <= 0:
-            return tag
-        address = f"{html_text.unescape(source.group(1))}?zoom={zoom}"
+        if width <= 0 or self.browser.original_image(path) is None:
+            return ""
+        # La dirección completa del archivo, con el zoom: así no se reutiliza la imagen de otro tamaño.
+        address = f"{QUrl.fromLocalFile(str(path)).toString()}?zoom={zoom}"
         self.browser.image_widths[address] = width
-        tag = re.sub(r'\s(width|height|src)="[^"]*"', "", tag)
-        return tag.replace("<img", f'<img src="{html_text.escape(address)}" width="{width}"', 1)
+        tag = re.sub(r"""\s(width|height|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""", "", tag, flags=re.IGNORECASE)
+        return re.sub(r"<img", f'<img src="{html_text.escape(address)}" width="{width}"', tag, count=1,
+                      flags=re.IGNORECASE)
 
     # ---------- enlaces ----------
     def _follow(self, url: QUrl) -> None:
@@ -460,16 +567,38 @@ class MarkdownTab(QWidget):
             return
         if url.scheme():
             return  # «javascript:», «file:»...: no se sigue nada que no sea un archivo junto a este.
-        target = (Path(self.path).parent / QUrl.fromPercentEncoding(url.path().encode())).resolve()
-        if not target.exists():
-            Toast.show_message(self, self.tr("No se encuentra «{0}»").format(target.name), kind="warning")
+        relative = url.path(QUrl.ComponentFormattingOption.FullyDecoded)
+        if not relative:
             return
-        if target.resolve() == Path(self.path) and url.fragment():
-            self.browser.scrollToAnchor(url.fragment())
-        elif target.suffix.lower() in MARKDOWN_EXTENSIONS or target.suffix.lower() == ".pdf":
+        target = (Path(self.path).parent / relative).resolve()
+        if not target.is_file():
+            Toast.show_message(self, self.tr("No se encuentra «{0}»").format(target.name or relative), kind="warning")
+            return
+        suffix = target.suffix.lower()
+        if target == Path(self.path):
+            if url.fragment():
+                self.go_to_anchor(url.fragment())
+        elif suffix in MARKDOWN_EXTENSIONS:
+            self.openAtRequested.emit(str(target), url.fragment())
+        elif suffix in OPENABLE_EXTENSIONS or suffix in MODEL_EXTENSIONS:
             self.openRequested.emit([str(target)])
-        else:
+        elif suffix in SAFE_TO_OPEN:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(target)))
+        else:
+            # Un programa o un archivo que no se sabe qué hace (.exe, .bat, .sh...): no se ejecuta desde un enlace.
+            Toast.show_message(self, self.tr("Por seguridad, BlackPDF no abre «{0}» desde un enlace.").format(target.name),
+                               self.tr("Mostrar en la carpeta"), lambda: platform.reveal_in_folder(str(target)),
+                               kind="warning")
+
+    def go_to_anchor(self, anchor: str) -> None:
+        """Lleva a un título del documento («#instalación»), también si aún no se ha pintado."""
+        from ..core.markdown import _anchor as anchor_id
+
+        target = anchor_id(anchor)
+        if self._pending:
+            self._pending_anchor = target
+        else:
+            self.browser.scrollToAnchor(target)
 
     # ---------- acciones (las llama la ventana: Ctrl+F, zoom, guardar como) ----------
     def find(self) -> None:
@@ -527,6 +656,12 @@ class MarkdownTab(QWidget):
     def _fit_toggled(self, on: bool) -> None:
         settings().markdown_fit_width = on
         self.render()
+        self.browser.setFocus()
+
+    def _from_bar(self, action) -> None:
+        """Un botón de la barra: hace lo suyo y devuelve el foco al texto (para seguir con Av Pág, flechas...)."""
+        action()
+        self.browser.setFocus()
 
     def zoom_in(self) -> None:
         self._set_zoom(self._zoom + 1)
@@ -581,13 +716,12 @@ class MarkdownTab(QWidget):
 
     def shutdown(self) -> None:
         """La pestaña se cierra: deja de seguir el tema y el archivo (después ya no existe para pintarse)."""
-        try:
-            theme.manager().changed.disconnect(self.render)
-        except (RuntimeError, TypeError):
-            pass
+        self._theme_link.release()
         self._reload_timer.stop()
         self._relayout.stop()
-        self._watcher.removePaths(self._watcher.files())
+        paths = self._watcher.files() + self._watcher.directories()
+        if paths:
+            self._watcher.removePaths(paths)
 
     def sizeHint(self) -> QSize:
         return QSize(1000, 760)
