@@ -1768,3 +1768,20 @@ def test_measure_in_3d_viewer(qapp, monkeypatch):
     assert win.measure.length_text(25.4) == f"{QLocale().toString(1.0, 'f', 3)} in"
     win.close()
     pump(qapp, 0.05)
+
+def test_number_fields_have_the_same_inner_margin_as_text_fields(qapp):
+    """«56 pt» no va pegado al borde: el estilo no llega solo al texto de los campos numéricos."""
+    from PySide6.QtWidgets import QDoubleSpinBox, QLineEdit
+
+    from blackpdf.ui import theme
+
+    spin = QDoubleSpinBox()
+    spin.show()
+    pump(qapp, 0.05)
+    editor = spin.findChild(QLineEdit)
+    assert editor.textMargins().left() == theme.FIELD_PADDING
+    theme.manager().apply("light")
+    pump(qapp, 0.05)
+    assert editor.textMargins().left() == theme.FIELD_PADDING, "también después de cambiar de tema"
+    theme.manager().apply("dark")
+    spin.close()

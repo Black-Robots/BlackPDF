@@ -9,9 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QStandardPaths, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit
 
 RESOURCES = Path(__file__).resolve().parent.parent / "resources"
 FONTS_DIR = RESOURCES / "fonts"
@@ -566,6 +566,26 @@ def qt_palette(p: Palette) -> QPalette:
     return pal
 
 
+FIELD_PADDING = 11
+"""Margen del texto dentro de los campos numéricos: el mismo que deja el estilo en los demás campos."""
+
+
+class _SpinBoxPadding(QObject):
+    """Da a los campos numéricos el mismo margen de texto que a los demás campos.
+
+    El estilo no llega al cuadro de texto que llevan dentro: sin esto, «56 pt» sale pegado al borde. Se
+    pone cada vez que se aplica el estilo (también al cambiar de tema), cuando el estilo ya ha terminado.
+    """
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() in (QEvent.Type.Polish, QEvent.Type.StyleChange, QEvent.Type.Show) \
+                and isinstance(obj, QAbstractSpinBox):
+            editor = obj.findChild(QLineEdit)
+            if editor is not None:
+                QTimer.singleShot(0, editor, lambda: editor.setTextMargins(FIELD_PADDING, 0, 0, 0))
+        return False
+
+
 class ThemeManager(QObject):
     """Mantiene el tema activo y avisa cuando cambia."""
 
@@ -603,6 +623,9 @@ class ThemeManager(QObject):
             app.setFont(font)
             app.setPalette(qt_palette(self._palette))
             app.setStyleSheet(stylesheet(self._palette))
+            if getattr(self, "_spin_padding", None) is None:
+                self._spin_padding = _SpinBoxPadding(self)
+                app.installEventFilter(self._spin_padding)
         self.changed.emit()
 
     def toggle(self) -> None:
