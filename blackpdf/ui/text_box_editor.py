@@ -314,7 +314,9 @@ class TextBoxEditor(QTextEdit):
         viewer = self.viewer
         size = viewer.model.page_size(self.page)
         bounds = pymupdf.Rect(0, 0, size.width(), size.height())
-        rect, layout = core_annots.text_box_place(bounds, (self.anchor.x(), self.anchor.y()), self.text(),
+        # Vacío, el cuadro mide lo que el aviso «Escribe aquí»: el aviso se ve dentro del cuadro, no saliéndose.
+        shown = self.text() or self.placeholder
+        rect, layout = core_annots.text_box_place(bounds, (self.anchor.x(), self.anchor.y()), shown,
                                                   self.font_size, self.turn, self.fixed_width)
         self.box, self.text_layout = to_rect(rect), layout
         scale = viewer.scale
@@ -329,9 +331,6 @@ class TextBoxEditor(QTextEdit):
         if self._cover_area is not None:
             outer = outer.united(viewer.page_rect_to_viewport(self.page, self._cover_area))
         pad = core_annots.TEXT_PADDING_X * scale
-        if not self.toPlainText():
-            wide = QFontMetricsF(self._font).horizontalAdvance(self.placeholder)
-            outer.setRight(max(outer.right(), box.left() + pad + wide + OUTLINE_PX))
         geometry = outer.toAlignedRect()
         origin = QPointF(geometry.topLeft())
         self._box_px = box.translated(-origin)

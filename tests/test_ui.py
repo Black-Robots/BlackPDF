@@ -4964,3 +4964,20 @@ def test_background_tabs_drop_rendering_and_odd_pdfs_can_be_dropped(qapp, opened
     assert show.page == tab.document.page_count - 1 and not show._cache
     show.close()
     show.deleteLater()
+
+
+def test_empty_text_box_fits_its_hint(qapp, opened):
+    """Recién puesto, el cuadro mide lo que «Escribe aquí»: el aviso no se sale del recuadro."""
+    from PySide6.QtGui import QFontMetricsF
+    from PySide6.QtTest import QTest
+
+    _, tab, _ = opened
+    tab.set_tool("text")
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(100, 300)).toPoint())
+    editor = tab.viewer.tool._editor
+    pump(qapp, 0.05)
+    hint = QFontMetricsF(editor._font).horizontalAdvance(editor.placeholder)
+    margin = editor.document().rootFrame().frameFormat().leftMargin()
+    assert margin + hint <= editor._box_px.right() + 1, "el aviso cabe dentro del cuadro"
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
