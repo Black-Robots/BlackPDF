@@ -23,6 +23,11 @@ from .document import PdfDocument
 
 TILE = 512
 THUMB_WIDTH = 240
+"""Lado mayor de las miniaturas (píxeles lógicos), si nadie pide más."""
+MAX_THUMB_WIDTH = 960
+THUMB_STEP = 80
+"""Las miniaturas crecen de tanto en tanto: al ensanchar el panel no se rehacen a cada píxel."""
+MAX_THUMB_BYTES = 192 * 1024 * 1024
 MAX_TILE_BYTES = 320 * 1024 * 1024
 MAX_DISPLAY_LISTS = 32
 MAX_THUMBS = 600
@@ -76,6 +81,8 @@ class PageRenderer(QObject):
         self._tile_queue: list[tuple[TileKey, float]] = []
         self._thumb_queue: list[tuple[int, bool, float]] = []
         self._thumb_dpr = 1.0
+        self._thumb_width = THUMB_WIDTH
+        self._thumb_bytes = 0
         self._stale: dict[TileKey, Tile] = {}
         """Lo que se veía antes del último cambio: se pinta mientras llegan las teselas nuevas."""
         self._preview: Callable[[int], pymupdf.Document | None] | None = None
@@ -106,6 +113,7 @@ class PageRenderer(QObject):
             self._lists.clear()
             self._preview_lists.clear()
             self._thumbs.clear()
+            self._thumb_bytes = 0
         else:
             targets = set(pages)
             self._retire_tiles(targets)
@@ -113,7 +121,7 @@ class PageRenderer(QObject):
                 self._lists.pop(page, None)
                 self._preview_lists.pop(page, None)
             for key in [k for k in self._thumbs if k[0] in targets]:
-                del self._thumbs[key]
+                self._thumb_bytes -= self._thumbs.pop(key).sizeInBytes()
         self._tile_queue.clear()
         self._thumb_queue.clear()
 
@@ -196,6 +204,17 @@ class PageRenderer(QObject):
         if abs(dpr - self._thumb_dpr) > 0.01:
             self._thumb_dpr = dpr
             self._thumbs.clear()
+            self._thumb_bytes = 0
+
+    def set_thumbnail_size(self, pixels: float) -> None:
+        """Lado mayor con el que se ven las miniaturas. Si es más de lo que tienen, se vuelven a hacer;
+        mientras tanto se sigue viendo la de antes, estirada."""
+        size = min(MAX_THUMB_WIDTH, max(THUMB_WIDTH, int(-(-pixels // THUMB_STEP) * THUMB_STEP)))
+        if size > self._thumb_width:
+            self._thumb_width = size
+
+    def _thumbnail_fresh(self, image: QImage) -> bool:
+        return max(image.width(), image.height()) >= self._thumb_width * self._thumb_dpr - 2
 
     # ---------- peticiones ----------
     def request_tiles(self, keys: list[tuple[TileKey, float]]) -> None:
@@ -210,7 +229,8 @@ class PageRenderer(QObject):
         self._tile_queue.clear()
 
     def request_thumbnail(self, index: int, night: bool = False, priority: bool = False) -> None:
-        if (index, night) in self._thumbs:
+        image = self._thumbs.get((index, night))
+        if image is not None and self._thumbnail_fresh(image):
             return
         entry = (index, night, time.monotonic())
         self._thumb_queue = [e for e in self._thumb_queue if e[:2] != (index, night)]
@@ -239,7 +259,8 @@ class PageRenderer(QObject):
                     done_tiles.add(key.page)
             else:
                 index, night, _ = self._thumb_queue.pop(0)
-                if (index, night) in self._thumbs or index >= count:
+                image = self._thumbs.get((index, night))
+                if (image is not None and self._thumbnail_fresh(image)) or index >= count:
                     continue
                 self._render_thumbnail(index, night)
                 done_thumbs.add(index)
@@ -306,12 +327,18 @@ class PageRenderer(QObject):
         try:
             dl = self._display_list(index)
             rect = dl.rect
-            scale = THUMB_WIDTH * self._thumb_dpr / max(rect.width, rect.height, 1)
+            scale = self._thumb_width * self._thumb_dpr / max(rect.width, rect.height, 1)
             pix = dl.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
         except Exception:
             return
         image = self._pixmap_to_image(pix, night)
         image.setDevicePixelRatio(self._thumb_dpr)
+        old = self._thumbs.pop((index, night), None)
+        if old is not None:
+            self._thumb_bytes -= old.sizeInBytes()
         self._thumbs[(index, night)] = image
-        while len(self._thumbs) > MAX_THUMBS:
-            self._thumbs.popitem(last=False)
+        self._thumb_bytes += image.sizeInBytes()
+        # Con miniaturas grandes caben menos: lo que manda es la memoria.
+        while len(self._thumbs) > 1 and (len(self._thumbs) > MAX_THUMBS or self._thumb_bytes > MAX_THUMB_BYTES):
+            _, dropped = self._thumbs.popitem(last=False)
+            self._thumb_bytes -= dropped.sizeInBytes()

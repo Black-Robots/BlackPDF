@@ -368,6 +368,27 @@ def test_double_click_on_a_highlighted_word_still_selects_it(qapp, opened):
     assert tab.viewer.selected_text().strip() == "texto"
 
 
+def test_sidebar_thumbnails_grow_with_the_panel(qapp, opened):
+    """Al ensanchar el panel lateral, las hojas crecen (y se vuelven a dibujar nítidas)."""
+    _, tab, _ = opened
+    tab.set_sidebar_visible(True) if hasattr(tab, "set_sidebar_visible") else None
+    tab._sidebar_view_changed("pages")
+    view = tab.thumbnails
+    sizes = []
+    for width in (260, 460):
+        total = sum(tab.splitter.sizes())
+        tab.splitter.setSizes([width, total - width] + tab.splitter.sizes()[2:])
+        pump(qapp, 0.3)
+        index = view.model().index(0, 0)
+        page = view.itemDelegate()._page_rect(view.visualRect(index), index)
+        assert view.visualRect(index).width() <= view.viewport().width(), "la casilla no se sale del panel"
+        assert abs(page.left() - (view.viewport().width() - page.right())) < 1.5, "centrada"
+        sizes.append(page.width())
+    assert sizes[1] > sizes[0] + 150
+    assert wait_until(qapp, lambda: (image := tab.renderer.thumbnail(0)) is not None
+                      and image.width() / image.devicePixelRatio() >= sizes[1] - 1, 10), "nítida"
+
+
 def test_edit_a_text_box_in_place(qapp, opened):
     from PySide6.QtTest import QTest
 

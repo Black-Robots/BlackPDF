@@ -34,6 +34,9 @@ MIME_PAGES = "application/x-blackpdf-pages"
 THUMB_BOX = 132
 LABEL_HEIGHT = 22
 PADDING = 10
+SIDE_MARGIN = 14
+"""Aire a cada lado de la hoja en el panel lateral, además del de su casilla: la hoja ocupa el resto del ancho."""
+MIN_PAGE_WIDTH = 48
 
 
 class ThumbnailModel(QAbstractListModel):
@@ -61,8 +64,8 @@ class ThumbnailModel(QAbstractListModel):
             return self.document.page_label(row)
         if role == Qt.ItemDataRole.DecorationRole:
             image = self.renderer.thumbnail(row, self.night)
-            if image is None:
-                self.renderer.request_thumbnail(row, self.night)
+            # También si es más pequeña de lo que se ve ahora: mientras llega la nueva, se pinta esta.
+            self.renderer.request_thumbnail(row, self.night)
             return image
         if role == Qt.ItemDataRole.UserRole:
             return self.document.page_size(row) if row < self.document.page_count else None
@@ -159,7 +162,8 @@ class ThumbnailDelegate(QStyledItemDelegate):
         height = self.box + LABEL_HEIGHT + 2 * PADDING
         if self.grid:
             return QSize(int(self.box * 0.82) + 2 * PADDING, height)
-        return QSize(max(option.rect.width(), self.box + 2 * PADDING), height)
+        # En el panel lateral, la casilla ocupa el ancho del panel (la hoja ya se ajusta a él).
+        return QSize(max(self.view.viewport().width(), MIN_PAGE_WIDTH + 2 * PADDING), height)
 
     def _page_rect(self, rect: QRect, index: QModelIndex) -> QRectF:
         size = index.data(Qt.ItemDataRole.UserRole)
@@ -291,6 +295,52 @@ class ThumbnailView(QListView):
         self.clicked.connect(self._on_clicked)
         self.setSpacing(0)
         self.setFrameShape(QListView.Shape.NoFrame)
+
+    def setModel(self, model) -> None:
+        super().setModel(model)
+        if model is not None:
+            for signal in (model.modelReset, model.rowsInserted, model.rowsRemoved):
+                signal.connect(self._fit_box)
+        self._fit_box()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit_box()
+
+    def _page_ratio(self) -> float:
+        """Alto entre ancho de las páginas (la mediana de una muestra, como el ajuste al ancho del visor)."""
+        model = self.model()
+        count = model.rowCount() if model is not None else 0
+        ratios = []
+        for row in range(0, count, max(1, count // 64)):
+            size = model.index(row, 0).data(Qt.ItemDataRole.UserRole)
+            if size is not None and size.width() > 0 and size.height() > 0:
+                ratios.append(size.height() / size.width())
+        if not ratios:
+            return 1.414
+        ratios.sort()
+        return ratios[len(ratios) // 2]
+
+    def _fit_box(self, *_args) -> None:
+        """Las hojas llenan el ancho del panel: al ensancharlo, crecen.
+
+        Se cuenta siempre con la barra de desplazamiento: si no, al aparecer y desaparecer
+        cambiaría el ancho y con él el tamaño de las hojas, una y otra vez.
+        """
+        delegate = self.itemDelegate()
+        if not isinstance(delegate, ThumbnailDelegate) or delegate.grid:
+            return
+        width = self.contentsRect().width() - self.verticalScrollBar().sizeHint().width() - 2 * (PADDING + SIDE_MARGIN)
+        width = max(MIN_PAGE_WIDTH, width)
+        ratio = self._page_ratio()
+        box = max(MIN_PAGE_WIDTH, round(width * ratio))
+        model = self.model()
+        if model is not None and hasattr(model, "renderer"):
+            model.renderer.set_thumbnail_size(max(width, box))
+        if box != delegate.box:
+            delegate.box = box
+            self.scheduleDelayedItemsLayout()
+            self.viewport().update()
 
     def _on_clicked(self, index) -> None:
         # Ctrl+clic para quitar una página de la selección no lleva el visor a ella.
@@ -562,6 +612,9 @@ class OrganizerView(ThumbnailView):
 
     def set_box(self, box: int) -> None:
         box = max(self.MIN_BOX, min(self.MAX_BOX, box))
+        model = self.model()
+        if model is not None and hasattr(model, "renderer"):
+            model.renderer.set_thumbnail_size(box)
         if box != self.organizer_delegate.box:
             self.organizer_delegate.box = box
             self._center()
@@ -583,7 +636,7 @@ class OrganizerView(ThumbnailView):
 
     def resizeEvent(self, event) -> None:
         self._center()
-        super().resizeEvent(event)
+        QListView.resizeEvent(self, event)
 
     def wheelEvent(self, event) -> None:
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
