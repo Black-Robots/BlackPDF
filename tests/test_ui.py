@@ -4101,3 +4101,25 @@ def test_search_options_results_list_and_ocr_hint(qapp, window, tmp_path):
     assert wait_until(qapp, lambda: not tab.search_bar.ocr_hint.isHidden())
     tab.search_bar.close_bar()
     window.close_current_tab()
+
+
+def test_shapes_share_one_button_with_a_menu(qapp, opened):
+    """Rectángulo, elipse, flecha, línea y polígono: un solo botón (la última usada) y la lista en su flechita."""
+    from blackpdf.ui.annotation_bar import SHAPES
+
+    _, tab, _ = opened
+    tab.set_tool("pen")
+    bar = tab.annotation_bar
+    assert not any(name in bar._buttons for name, _icon in SHAPES), "sin un botón por forma"
+    actions = bar.shapes_menu_button.menu().actions()
+    assert [a.text() for a in actions] == ["Rectángulo", "Elipse", "Flecha", "Línea", "Polígono"]
+    actions[2].trigger()
+    pump(qapp, 0.05)
+    assert tab._tool_name == "arrow" and bar._buttons["shapes"].isChecked() and actions[2].isChecked()
+    tab.set_tool("pen")
+    assert not bar._buttons["shapes"].isChecked()
+    bar._buttons["shapes"].click()
+    pump(qapp, 0.05)
+    assert tab._tool_name == "arrow", "el botón vuelve a la última forma usada"
+    drag(tab.viewer, 0, QPointF(300, 400), QPointF(420, 480))
+    assert annots(tab) == ["Line"]

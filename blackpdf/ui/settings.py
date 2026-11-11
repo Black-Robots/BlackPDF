@@ -177,6 +177,15 @@ class Settings:
         self._qs.setValue("viewer/sidebarWidth", int(value))
 
     @property
+    def last_shape(self) -> str:
+        """La última forma dibujada (rectángulo, elipse...): la que muestra su botón en la barra."""
+        return str(self._qs.value("annotate/lastShape", "rect") or "rect")
+
+    @last_shape.setter
+    def last_shape(self, value: str) -> None:
+        self._qs.setValue("annotate/lastShape", str(value))
+
+    @property
     def thumbnail_size(self) -> int:
         """Alto de las hojas del panel lateral (se cambia con Ctrl+rueda sobre él)."""
         try:

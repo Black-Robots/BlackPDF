@@ -8,13 +8,19 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QSlider, QTool
 from . import formatting, icons, theme
 from .interaction import PRESET_COLORS, STYLED_TOOLS, WIDTH_TOOLS, ToolStyle, load_style
 from .measure import mode_names
+from .settings import settings
 from .stamps import StampChoice, StampPopup
 from .widgets import SHADOW_TOP, ColorButton, FloatingPanel, IconButton, separator
+
+SHAPES = (("rect", "square"), ("ellipse", "circle"), ("arrow", "move-up-right"), ("line", "minus"),
+          ("polygon", "pentagon"))
+"""Van juntas en un botón con desplegable: el botón es la última forma usada."""
+SHAPE_ICONS = dict(SHAPES)
 
 TOOL_GROUPS = (
     (("select", "mouse-pointer-2"), ("hand", "hand")),
     (("pen", "pencil"), ("highlight", "highlighter"), ("underline", "underline"), ("strikeout", "strikethrough")),
-    (("rect", "square"), ("ellipse", "circle"), ("arrow", "move-up-right"), ("line", "minus"), ("polygon", "pentagon")),
+    (("shapes", "square"),),
     (("text", "type"), ("stamp", "stamp"), ("signature", "signature")),
     (("measure", "ruler"),),
     (("redact", "eye-off"), ("eraser", "eraser")),
@@ -48,7 +54,7 @@ def tool_labels() -> dict[str, str]:
     }
 
 
-COMPACT_HIDDEN = ("underline", "strikeout", "ellipse", "line", "arrow", "polygon")
+COMPACT_HIDDEN = ("underline", "strikeout")
 
 TOOL_SHORTCUTS = {
     "select": "V", "hand": "H", "pen": "P", "highlight": "R", "underline": "U",
@@ -114,6 +120,9 @@ class AnnotationBar(FloatingPanel):
                 layout.addWidget(separator(vertical=True))
                 layout.addSpacing(4)
             for name, icon_name in group:
+                if name == "shapes":
+                    self._add_shapes(layout)
+                    continue
                 button = IconButton(icon_name, self._labels[name], self, checkable=True, size=34, icon_size=18)
                 button.clicked.connect(lambda _=False, n=name: self.toolSelected.emit(n))
                 layout.addWidget(button)
@@ -178,6 +187,37 @@ class AnnotationBar(FloatingPanel):
         self.set_stamp(self._stamp)
         self.set_active("select")
 
+    def _add_shapes(self, layout: QHBoxLayout) -> None:
+        """Rectángulo, elipse, flecha, línea y polígono en un solo botón, con la lista en una flechita al lado."""
+        self._shape = settings().last_shape if settings().last_shape in SHAPE_ICONS else "rect"
+        button = IconButton(SHAPE_ICONS[self._shape], self._labels[self._shape], self, checkable=True, size=34,
+                            icon_size=18)
+        button.clicked.connect(lambda: self.toolSelected.emit(self._shape))
+        layout.addWidget(button)
+        self._buttons["shapes"] = button
+        self.shapes_menu_button = IconButton("chevron-down", self.tr("Formas"), self, size=34, icon_size=14)
+        self.shapes_menu_button.setFixedWidth(18)
+        self.shapes_menu_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.shapes_menu_button)
+        self._shape_actions = {}
+        names = {"rect": self.tr("Rectángulo"), "ellipse": self.tr("Elipse"), "arrow": self.tr("Flecha"),
+                 "line": self.tr("Línea"), "polygon": self.tr("Polígono")}
+        for name, icon_name in SHAPES:
+            action = menu.addAction(icons.icon(icon_name), names[name])
+            action.setCheckable(True)
+            action.triggered.connect(lambda _=False, n=name: self.toolSelected.emit(n))
+            self._shape_actions[name] = action
+        self.shapes_menu_button.setMenu(menu)
+        layout.addWidget(self.shapes_menu_button)
+
+    def _set_shape(self, name: str) -> None:
+        if name != self._shape:
+            self._shape = name
+            settings().last_shape = name
+        button = self._buttons["shapes"]
+        button.set_icon_name(SHAPE_ICONS[name])
+        button.setToolTip(self._labels[name])
+
     def set_compact(self, compact: bool) -> None:
         """Con poco espacio, las herramientas menos usadas pasan al menú «Más»."""
         if compact == self._compact:
@@ -198,8 +238,12 @@ class AnnotationBar(FloatingPanel):
 
     def set_active(self, name: str) -> None:
         self._active = name
+        if name in SHAPE_ICONS:
+            self._set_shape(name)
         for key, button in self._buttons.items():
-            button.setChecked(key == name)
+            button.setChecked(key == name or (key == "shapes" and name in SHAPE_ICONS))
+        for key, action in self._shape_actions.items():
+            action.setChecked(key == name)
         in_menu = self._compact and name in COMPACT_HIDDEN
         self.more_button.setChecked(in_menu)
         icon_name = dict(item for group in TOOL_GROUPS for item in group).get(name, "ellipsis") if in_menu else "ellipsis"
