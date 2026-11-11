@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .document import PdfSource, open_pdf, read_file, save_pdf
+from .document import PdfSource, open_pdf, page_copy, read_file, save_pdf
 from .errors import EmptyInputError, InvalidOptionError, NotPdfError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -198,6 +198,20 @@ def apply_watermark(
                 )
     finally:
         stamp.close()
+
+
+def preview_watermark(
+    doc: pymupdf.Document, index: int, options: WatermarkOptions, targets: set[int]
+) -> pymupdf.Document | None:
+    """La página ``index`` con la marca de agua, en un documento aparte (vista previa en directo).
+
+    None si esa página no lleva marca (no está en ``targets``).
+    """
+    if index not in targets:
+        return None
+    copy = page_copy(doc, index)
+    apply_watermark(copy, options, [0])
+    return copy
 
 
 def add_watermark(

@@ -290,6 +290,32 @@ class ResultPanel(QWidget):
         self.detail.setText(detail)
 
 
+def field_block(title: str, widget: QWidget, hint: str = "") -> QWidget:
+    """Un campo con su título encima y, si hace falta, una explicación debajo."""
+    block = QWidget()
+    layout = QVBoxLayout(block)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(6)
+    caption = QLabel(title)
+    caption.setStyleSheet("font-weight: 600;")
+    layout.addWidget(caption)
+    layout.addWidget(widget)
+    if hint:
+        layout.addWidget(label(hint, "caption", wrap=True))
+    return block
+
+
+def field_row(*widgets: QWidget) -> QWidget:
+    """Varios campos en una fila, a partes iguales."""
+    holder = QWidget()
+    layout = QHBoxLayout(holder)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(16)
+    for widget in widgets:
+        layout.addWidget(widget, 1)
+    return holder
+
+
 class ToolDialog(QDialog):
     """Base de todas las herramientas tipo iLovePDF."""
 
@@ -436,27 +462,12 @@ class ToolDialog(QDialog):
         return block
 
     def add_row(self, *widgets: QWidget, stretch_last: bool = False) -> QWidget:
-        holder = QWidget()
-        layout = QHBoxLayout(holder)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
-        for widget in widgets:
-            layout.addWidget(widget, 1)
+        holder = field_row(*widgets)
         self.form.addWidget(holder)
         return holder
 
     def field_block(self, title: str, widget: QWidget, hint: str = "") -> QWidget:
-        block = QWidget()
-        layout = QVBoxLayout(block)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        caption = QLabel(title)
-        caption.setStyleSheet("font-weight: 600;")
-        layout.addWidget(caption)
-        layout.addWidget(widget)
-        if hint:
-            layout.addWidget(label(hint, "caption", wrap=True))
-        return block
+        return field_block(title, widget, hint)
 
     def default_output(self, source: SourcePicker, suffix: str | None = None, extension: str = ".pdf") -> str:
         name = f"{source.stem()}_{suffix or self.output_suffix}{extension}"

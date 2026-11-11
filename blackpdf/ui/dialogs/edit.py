@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QImageReader, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,7 +27,7 @@ from ...core.watermark import WatermarkOptions, apply_watermark
 from .. import theme
 from ..interaction import PRESET_COLORS
 from ..widgets import AutoStack, ColorButton, PageRangeEdit, PathPicker, SegmentedControl, image_filter, label
-from .base import PagePreview, ValidationError, preview_page
+from .base import PagePreview, ValidationError, field_block, field_row, preview_page
 from .organize import _SingleSourceDialog
 
 
@@ -154,24 +154,18 @@ class _PreviewDialog(_SingleSourceDialog):
         return QSize(860, 720)
 
 
-class WatermarkDialog(_PreviewDialog):
-    icon_name = "stamp"
-    output_suffix = "marca_agua"
+class WatermarkForm(QWidget):
+    """Ajustes de la marca de agua: los usan el diálogo y el panel de vista previa en directo."""
 
-    def title(self):
-        return self.tr("Marca de agua")
+    changed = Signal()
 
-    def description(self):
-        return self.tr("Estampa un texto o una imagen en las páginas, con la opacidad y el giro que quieras.")
-
-    def action_text(self):
-        return self.tr("Añadir marca de agua")
-
-    def build(self):
-        self.add_source()
-        self.begin_columns()
+    def __init__(self, pages: str = "", parent=None):
+        super().__init__(parent)
+        form = QVBoxLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(16)
         self.kind = SegmentedControl([("text", self.tr("Texto")), ("image", self.tr("Imagen"))])
-        self.add_field(self.tr("Tipo"), self.kind)
+        form.addWidget(field_block(self.tr("Tipo"), self.kind))
         self.kind_stack = AutoStack()
         # Texto
         text_box = QWidget()
@@ -180,7 +174,7 @@ class WatermarkDialog(_PreviewDialog):
         text_layout.setSpacing(12)
         self.text = QPlainTextEdit(self.tr("CONFIDENCIAL"))
         self.text.setFixedHeight(64)
-        text_layout.addWidget(self.field_block(self.tr("Texto"), self.text))
+        text_layout.addWidget(field_block(self.tr("Texto"), self.text))
         self.font_box = QComboBox()
         for key, name in FONT_CHOICES.items():
             self.font_box.addItem(name, key)
@@ -194,9 +188,9 @@ class WatermarkDialog(_PreviewDialog):
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
         row_layout.setSpacing(12)
-        row_layout.addWidget(self.field_block(self.tr("Fuente"), self.font_box), 2)
-        row_layout.addWidget(self.field_block(self.tr("Tamaño"), self.size_box), 1)
-        row_layout.addWidget(self.field_block(self.tr("Color"), self.color), 0)
+        row_layout.addWidget(field_block(self.tr("Fuente"), self.font_box), 2)
+        row_layout.addWidget(field_block(self.tr("Tamaño"), self.size_box), 1)
+        row_layout.addWidget(field_block(self.tr("Color"), self.color), 0)
         text_layout.addWidget(row)
         # Imagen
         image_box = QWidget()
@@ -204,15 +198,15 @@ class WatermarkDialog(_PreviewDialog):
         image_layout.setContentsMargins(0, 0, 0, 0)
         image_layout.setSpacing(12)
         self.image = PathPicker("open", image_filter())
-        image_layout.addWidget(self.field_block(self.tr("Imagen"), self.image))
+        image_layout.addWidget(field_block(self.tr("Imagen"), self.image))
         self.scale = QSlider(Qt.Orientation.Horizontal)
         self.scale.setRange(5, 100)
         self.scale.setValue(50)
-        image_layout.addWidget(self.field_block(self.tr("Ancho respecto a la página"), self.scale))
+        image_layout.addWidget(field_block(self.tr("Ancho respecto a la página"), self.scale))
         self.kind_stack.addWidget(text_box)
         self.kind_stack.addWidget(image_box)
-        self.form.addWidget(self.kind_stack)
-        self.kind.changed.connect(lambda key: (self.kind_stack.setCurrentIndex(0 if key == "text" else 1), self.refresh(), self.update_preview()))
+        form.addWidget(self.kind_stack)
+        self.kind.changed.connect(lambda key: self.kind_stack.setCurrentIndex(0 if key == "text" else 1))
 
         self.opacity = QSlider(Qt.Orientation.Horizontal)
         self.opacity.setRange(5, 100)
@@ -221,7 +215,8 @@ class WatermarkDialog(_PreviewDialog):
         self.rotation.setRange(-180, 180)
         self.rotation.setValue(45)
         self.rotation.setSuffix("°")
-        self.add_row(self.field_block(self.tr("Opacidad"), self.opacity), self.field_block(self.tr("Giro"), self.rotation))
+        form.addWidget(field_row(field_block(self.tr("Opacidad"), self.opacity),
+                                 field_block(self.tr("Giro"), self.rotation)))
 
         position_row = QWidget()
         position_layout = QHBoxLayout(position_row)
@@ -239,23 +234,19 @@ class WatermarkDialog(_PreviewDialog):
         options.addWidget(self.behind)
         options.addStretch(1)
         position_layout.addLayout(options, 1)
-        self.add_field(self.tr("Posición"), position_row)
+        form.addWidget(field_block(self.tr("Posición"), position_row))
         self.ranges = PageRangeEdit(allow_empty=True)
-        self.ranges.setText(self.preset.get("pages", ""))
-        self.add_field(self.tr("Páginas"), self.ranges, self.tr("Déjalo vacío para todas."))
-        self.end_columns()
-        self.add_output()
+        self.ranges.setText(pages)
+        form.addWidget(field_block(self.tr("Páginas"), self.ranges, self.tr("Déjalo vacío para todas.")))
 
-        for signal in (self.text.textChanged, self.font_box.currentIndexChanged, self.size_box.valueChanged,
-                       self.color.colorChanged, self.image.changed, self.scale.valueChanged,
-                       self.opacity.valueChanged, self.rotation.valueChanged, self.position.changed,
-                       self.tile.toggled, self.behind.toggled):
-            signal.connect(self.update_preview)
-        self.text.textChanged.connect(self.refresh)
-        self.image.changed.connect(lambda _: self.refresh())
-        self.ranges.textChanged.connect(lambda _: self.refresh())
-        self.finish_build()
-        self.update_preview()
+        for signal in (self.kind.changed, self.text.textChanged, self.font_box.currentIndexChanged,
+                       self.size_box.valueChanged, self.color.colorChanged, self.image.changed,
+                       self.scale.valueChanged, self.opacity.valueChanged, self.rotation.valueChanged,
+                       self.position.changed, self.tile.toggled, self.behind.toggled, self.ranges.textChanged):
+            signal.connect(lambda *_: self.changed.emit())
+
+    def set_page_count(self, count: int) -> None:
+        self.ranges.set_page_count(count)
 
     def options(self) -> WatermarkOptions:
         is_text = self.kind.value() == "text"
@@ -273,12 +264,53 @@ class WatermarkDialog(_PreviewDialog):
             pages=self.ranges.text(),
         )
 
-    def is_ready(self):
-        if not self.source.is_ready() or not self.ranges.is_valid():
-            return False
+    def problem(self) -> str:
+        """Lo que falta para poder aplicarla, o "" si está todo."""
+        if not self.ranges.is_valid():
+            return self.tr("Revisa las páginas: por ejemplo 1-3, 5.")
         if self.kind.value() == "text":
-            return bool(self.text.toPlainText().strip())
-        return bool(self.image.path())
+            return "" if self.text.toPlainText().strip() else self.tr("Escribe el texto de la marca de agua.")
+        if not self.image.path():
+            return self.tr("Elige una imagen.")
+        if not QImageReader(self.image.path()).canRead():
+            return self.tr("No se puede abrir esa imagen. Prueba con un PNG o un JPG.")
+        return ""
+
+    def is_ready(self) -> bool:
+        return not self.problem()
+
+
+class WatermarkDialog(_PreviewDialog):
+    icon_name = "stamp"
+    output_suffix = "marca_agua"
+
+    def title(self):
+        return self.tr("Marca de agua")
+
+    def description(self):
+        return self.tr("Estampa un texto o una imagen en las páginas, con la opacidad y el giro que quieras.")
+
+    def action_text(self):
+        return self.tr("Añadir marca de agua")
+
+    def build(self):
+        self.add_source()
+        self.begin_columns()
+        self.fields = WatermarkForm(self.preset.get("pages", ""))
+        self.ranges = self.fields.ranges
+        self.form.addWidget(self.fields)
+        self.end_columns()
+        self.add_output()
+        self.fields.changed.connect(self.update_preview)
+        self.fields.changed.connect(self.refresh)
+        self.finish_build()
+        self.update_preview()
+
+    def options(self) -> WatermarkOptions:
+        return self.fields.options()
+
+    def is_ready(self):
+        return self.source.is_ready() and self.fields.is_ready()
 
     def apply_to_preview(self, doc):
         options = self.options()
@@ -292,22 +324,16 @@ class WatermarkDialog(_PreviewDialog):
         return "blackpdf.core.watermark:add_watermark", (source, output, self.options()), self.common_kwargs()
 
 
-class PageNumbersDialog(_PreviewDialog):
-    icon_name = "hash"
-    output_suffix = "numerado"
+class PageNumbersForm(QWidget):
+    """Ajustes de los números de página: los usan el diálogo y el panel de vista previa en directo."""
 
-    def title(self):
-        return self.tr("Números de página")
+    changed = Signal()
 
-    def description(self):
-        return self.tr("Numera las páginas con el formato y la posición que prefieras.")
-
-    def action_text(self):
-        return self.tr("Numerar páginas")
-
-    def build(self):
-        self.add_source()
-        self.begin_columns()
+    def __init__(self, pages: str = "", parent=None):
+        super().__init__(parent)
+        form = QVBoxLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(16)
         position_row = QWidget()
         position_layout = QHBoxLayout(position_row)
         position_layout.setContentsMargins(0, 0, 0, 0)
@@ -331,11 +357,11 @@ class PageNumbersDialog(_PreviewDialog):
         format_box.addWidget(self.custom)
         format_box.addStretch(1)
         position_layout.addLayout(format_box, 1)
-        self.add_field(self.tr("Posición y formato"), position_row)
-        self.format.currentIndexChanged.connect(lambda _: (self.custom.setVisible(self.format.currentData() == "custom"), self.update_preview(), self.refresh()))
+        form.addWidget(field_block(self.tr("Posición y formato"), position_row))
+        self.format.currentIndexChanged.connect(lambda _: self.custom.setVisible(self.format.currentData() == "custom"))
 
         self.start = QSpinBox()
-        self.start.setRange(0, 100000)
+        self.start.setRange(0, 9999)
         self.start.setValue(1)
         self.size_box = QSpinBox()
         self.size_box.setRange(6, 72)
@@ -345,29 +371,27 @@ class PageNumbersDialog(_PreviewDialog):
         self.margin.setRange(0, 100)
         self.margin.setValue(10)
         self.margin.setSuffix(" mm")
-        self.add_row(self.field_block(self.tr("Empezar en"), self.start),
-                     self.field_block(self.tr("Tamaño"), self.size_box),
-                     self.field_block(self.tr("Margen"), self.margin))
+        form.addWidget(field_row(field_block(self.tr("Empezar en"), self.start),
+                                 field_block(self.tr("Tamaño"), self.size_box),
+                                 field_block(self.tr("Margen"), self.margin)))
         self.font_box = QComboBox()
         for key, name in FONT_CHOICES.items():
             self.font_box.addItem(name, key)
         self.color = ColorButton("#3F3F46", PRESET_COLORS)
-        self.add_row(self.field_block(self.tr("Fuente"), self.font_box), self.field_block(self.tr("Color"), self.color))
+        form.addWidget(field_row(field_block(self.tr("Fuente"), self.font_box), field_block(self.tr("Color"), self.color)))
         self.ranges = PageRangeEdit(allow_empty=True)
-        self.ranges.setText(self.preset.get("pages", ""))
-        self.add_field(self.tr("Páginas"), self.ranges, self.tr("Déjalo vacío para numerar todas."))
+        self.ranges.setText(pages)
+        form.addWidget(field_block(self.tr("Páginas"), self.ranges, self.tr("Déjalo vacío para numerar todas.")))
         self.skip_first = QCheckBox(self.tr("No numerar la primera página (portada)"))
-        self.form.addWidget(self.skip_first)
-        self.end_columns()
-        self.add_output()
-        for signal in (self.position.changed, self.custom.textChanged, self.start.valueChanged, self.size_box.valueChanged,
-                       self.margin.valueChanged, self.font_box.currentIndexChanged, self.color.colorChanged,
+        form.addWidget(self.skip_first)
+        for signal in (self.position.changed, self.format.currentIndexChanged, self.custom.textChanged,
+                       self.start.valueChanged, self.size_box.valueChanged, self.margin.valueChanged,
+                       self.font_box.currentIndexChanged, self.color.colorChanged, self.ranges.textChanged,
                        self.skip_first.toggled):
-            signal.connect(self.update_preview)
-        self.custom.textChanged.connect(lambda _: self.refresh())
-        self.ranges.textChanged.connect(lambda _: self.refresh())
-        self.finish_build()
-        self.update_preview()
+            signal.connect(lambda *_: self.changed.emit())
+
+    def set_page_count(self, count: int) -> None:
+        self.ranges.set_page_count(count)
 
     def template(self) -> str:
         key = self.format.currentData()
@@ -392,8 +416,51 @@ class PageNumbersDialog(_PreviewDialog):
             skip_first=self.skip_first.isChecked(),
         )
 
+    def problem(self) -> str:
+        """Lo que impide numerar, o "" si está todo."""
+        if not self.ranges.is_valid():
+            return self.tr("Revisa las páginas: por ejemplo 1-3, 5.")
+        try:
+            self.options().validate()
+        except Exception:
+            return self.tr("El formato personalizado debe incluir {n}, y las llaves solo para {n} y {total}.")
+        return ""
+
+    def is_ready(self) -> bool:
+        return not self.problem()
+
+
+class PageNumbersDialog(_PreviewDialog):
+    icon_name = "hash"
+    output_suffix = "numerado"
+
+    def title(self):
+        return self.tr("Números de página")
+
+    def description(self):
+        return self.tr("Numera las páginas con el formato y la posición que prefieras.")
+
+    def action_text(self):
+        return self.tr("Numerar páginas")
+
+    def build(self):
+        self.add_source()
+        self.begin_columns()
+        self.fields = PageNumbersForm(self.preset.get("pages", ""))
+        self.ranges = self.fields.ranges
+        self.form.addWidget(self.fields)
+        self.end_columns()
+        self.add_output()
+        self.fields.changed.connect(self.update_preview)
+        self.fields.changed.connect(self.refresh)
+        self.finish_build()
+        self.update_preview()
+
+    def options(self) -> PageNumberOptions:
+        return self.fields.options()
+
     def is_ready(self):
-        return self.source.is_ready() and self.ranges.is_valid() and "{n}" in self.template()
+        return self.source.is_ready() and self.fields.is_ready()
 
     def apply_to_preview(self, doc):
         options = self.options()
@@ -403,13 +470,11 @@ class PageNumbersDialog(_PreviewDialog):
 
     def job(self):
         source = self.require_source()
-        options = self.options()
-        try:
-            options.validate()
-        except Exception as exc:
-            raise ValidationError(self.tr("El formato personalizado debe incluir {n}.")) from exc
+        problem = self.fields.problem()
+        if problem:
+            raise ValidationError(problem)
         output = self.require_output(self.output, [self.source.original_path()])
-        return "blackpdf.core.numbering:add_page_numbers", (source, output, options), self.common_kwargs()
+        return "blackpdf.core.numbering:add_page_numbers", (source, output, self.options()), self.common_kwargs()
 
 
 class CropDialog(_PreviewDialog):

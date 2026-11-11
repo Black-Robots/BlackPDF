@@ -37,6 +37,7 @@ from .interaction import STYLED_TOOLS, MeasureTool, PlaceRectTool, RedactTool, S
 from .keys import shortcut_text
 from .attachments import AttachmentsPanel
 from .layers import LayersPanel
+from .live_tools import LIVE_TOOLS, PANEL_WIDTH, LiveToolPanel
 from .comments import CommentsPanel
 from .outline import OutlinePanel
 from .printing import print_document
@@ -59,6 +60,9 @@ from .widgets import (
     pdf_filter,
     separator,
 )
+
+MIN_LIVE_VIEW = 520
+"""Ancho mínimo para las páginas con el panel de una herramienta en directo abierto."""
 
 ZOOM_PRESETS = (50, 75, 100, 125, 150, 200, 300, 400)
 
@@ -191,9 +195,19 @@ class DocumentTab(QWidget):
         self.splitter.addWidget(self.sidebar)
         self.splitter.addWidget(self.view_stack)
         self.splitter.addWidget(self.comments_frame)
+        # El panel de las herramientas con vista previa en directo (números de página, marca de agua...).
+        self.live_frame = QFrame(self)
+        live_layout = QVBoxLayout(self.live_frame)
+        live_layout.setContentsMargins(0, 0, 0, 0)
+        self.live_panel: LiveToolPanel | None = None
+        self._closing_live = False
+        self._sidebar_hidden_for_live = False
+        self._comments_hidden_for_live = False
+        self.splitter.addWidget(self.live_frame)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 0)
+        self.splitter.setStretchFactor(3, 0)
         self.splitter.splitterMoved.connect(self._sidebar_resized)
         root.addWidget(self.splitter, 1)
 
@@ -225,6 +239,15 @@ class DocumentTab(QWidget):
         self._comments_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._comments_anim.valueChanged.connect(lambda width: self._set_panel_widths(right=width))
         self._comments_anim.finished.connect(lambda: self._panel_animation_done(self.comments_frame, left=False))
+        self._live_anim = QVariantAnimation(self)
+        self._live_anim.setDuration(theme.ANIMATION_MS)
+        self._live_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._live_anim.valueChanged.connect(lambda width: self._set_panel_widths(live=width))
+        self._live_anim.finished.connect(self._live_animation_done)
+        self._live_timer = QTimer(self)
+        self._live_timer.setSingleShot(True)
+        self._live_timer.setInterval(80)
+        self._live_timer.timeout.connect(self._refresh_live_preview)
 
         self.viewer.zoomChanged.connect(self._on_zoom)
         self.viewer.currentPageChanged.connect(self._on_page)
@@ -239,6 +262,7 @@ class DocumentTab(QWidget):
         document.modifiedChanged.connect(lambda _: self.titleChanged.emit())
         document.pathChanged.connect(lambda _: self.titleChanged.emit())
         document.changed.connect(self._on_document_changed)
+        document.changed.connect(lambda _pages: self._live_document_changed())
 
         self.set_tool("select")
         self.set_night_mode(settings().night_mode)
@@ -702,6 +726,8 @@ class DocumentTab(QWidget):
         self._organizing = on
         self.organize_button.setChecked(on)
         if on:
+            if self.live_panel is not None:
+                self.cancel_live_tool(animate=False)
             if self.viewer.tool is not None:
                 self.viewer.tool.cancel()
             if self.search_bar.isVisible():
@@ -933,6 +959,13 @@ class DocumentTab(QWidget):
             else self.tr("Rehacer ({0})").format(shortcut_text("Ctrl+Y"))
         )
 
+    def _live_document_changed(self) -> None:
+        # Mientras se cierra no: si no, la vista previa volvería a ponerse sin panel (deshacer justo al aplicar).
+        if self.live_panel is not None and not self._closing_live:
+            self.live_panel.tool.form.set_page_count(self.document.page_count)
+            self.live_panel.refresh()
+            self._live_timer.start()
+
     def _on_document_changed(self, pages) -> None:
         self._on_page(self.viewer.current_page)
         self._update_sidebar_header()
@@ -991,6 +1024,115 @@ class DocumentTab(QWidget):
         self.sidebar_button.setChecked(visible)
         self._animate_sidebar(self.splitter.sizes()[0], self._sidebar_width if visible else 0)
 
+    # ---------- herramientas con vista previa en directo ----------
+    def start_live_tool(self, tool_id: str, preset: dict | None = None) -> None:
+        """Abre el panel de la herramienta a la derecha y muestra el documento ya con el cambio."""
+        if self._closing_live:
+            self._live_anim.stop()
+            self._live_animation_done()
+        if self.live_panel is not None:
+            # De una herramienta a otra: se cambia el contenido sin cerrar y volver a abrir el panel.
+            self._discard_live_panel()
+        self.leave_organize()
+        if self.viewer.tool is not None:
+            self.viewer.tool.cancel()
+        tool = LIVE_TOOLS[tool_id]((preset or {}).get("pages", ""), self)
+        tool.form.set_page_count(self.document.page_count)
+        panel = LiveToolPanel(tool, self.live_frame)
+        panel.applyRequested.connect(self.apply_live_tool)
+        panel.cancelRequested.connect(self.cancel_live_tool)
+        tool.form.changed.connect(self._live_timer.start)
+        self.live_frame.layout().addWidget(panel)
+        self.live_panel = panel
+        self._refresh_live_preview()
+        width = max(PANEL_WIDTH, self.live_frame.minimumSizeHint().width())
+        sizes = self.splitter.sizes()
+        # Si las páginas se quedarían en una franja estrecha, los otros paneles se apartan mientras tanto.
+        room = sum(sizes) - sizes[0] - sizes[2] - width
+        if self._sidebar_open() and room < MIN_LIVE_VIEW:
+            self._sidebar_hidden_for_live = True
+            self.toggle_sidebar()
+            room += sizes[0]
+        if self._comments_shown and room < MIN_LIVE_VIEW:
+            self._comments_hidden_for_live = True
+            self.set_comments_visible(False)
+        self._animate_panel(self._live_anim, self.live_frame, sizes[3], width)
+        panel.apply_button.setFocus()
+
+    def _refresh_live_preview(self) -> None:
+        if self.live_panel is None or self._closing_live:
+            return
+        tool = self.live_panel.tool
+        # Con un ajuste a medio escribir se sigue viendo lo último que valía.
+        if tool.form.is_ready():
+            try:
+                self.renderer.set_preview(tool.builder(self.document))
+            except BlackPdfError:
+                return
+            self.viewer.viewport().update()
+
+    def apply_live_tool(self) -> None:
+        if self.live_panel is None or not self.live_panel.tool.form.is_ready():
+            return
+        tool = self.live_panel.tool
+        self._live_timer.stop()
+        try:
+            tool.apply(self.document)
+        except BlackPdfError as exc:
+            show_error(self, exc)
+            return
+        self._close_live_panel(animate=True)
+        Toast.show_message(self.window(), self.tr("Hecho. Puedes deshacerlo con Ctrl+Z; se guarda al guardar el documento."),
+                           duration=3200)
+
+    def cancel_live_tool(self, animate: bool = True) -> None:
+        if self.live_panel is not None:
+            self._close_live_panel(animate)
+
+    def _discard_live_panel(self) -> None:
+        self._live_timer.stop()
+        panel, self.live_panel = self.live_panel, None
+        if panel is not None:
+            panel.setParent(None)
+            panel.deleteLater()
+        self.renderer.set_preview(None)
+
+    def _close_live_panel(self, animate: bool) -> None:
+        self._live_timer.stop()
+        self.renderer.set_preview(None)
+        self.viewer.viewport().update()
+        self._closing_live = True
+        if self._sidebar_hidden_for_live:
+            self._sidebar_hidden_for_live = False
+            if not self._sidebar_open() and not self._organizing:
+                self.toggle_sidebar()
+        if self._comments_hidden_for_live:
+            self._comments_hidden_for_live = False
+            if not self._comments_shown and not self._organizing:
+                self.set_comments_visible(True)
+        if animate:
+            self._animate_panel(self._live_anim, self.live_frame, self.splitter.sizes()[3], 0)
+        else:
+            self._live_anim.stop()
+            self._live_animation_done()
+        self.viewer.setFocus()
+
+    def _live_animation_done(self) -> None:
+        self.live_frame.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self.live_frame.layout().setEnabled(True)
+        if getattr(self, "_closing_live", False):
+            self._closing_live = False
+            panel, self.live_panel = self.live_panel, None
+            if panel is not None:
+                panel.setParent(None)
+                panel.deleteLater()
+            self._set_panel_widths(live=0)
+        else:
+            self._set_panel_widths(live=self.splitter.sizes()[3])
+        self.live_frame.layout().activate()
+        if not self._panels_moving():
+            self.viewer.hold_renders(False)
+
     def _sidebar_open(self) -> bool:
         """Si el panel lateral está abierto o abriéndose (un segundo F4 a mitad de animación la invierte)."""
         if self._sidebar_anim.state() == QAbstractAnimation.State.Running:
@@ -1003,6 +1145,13 @@ class DocumentTab(QWidget):
             if animation.state() == QAbstractAnimation.State.Running:
                 animation.stop()
                 self._panel_animation_done(panel, left)
+        if self._live_anim.state() == QAbstractAnimation.State.Running:
+            self._live_anim.stop()
+            self._live_animation_done()
+
+    def _panels_moving(self) -> bool:
+        return any(a.state() == QAbstractAnimation.State.Running
+                   for a in (self._sidebar_anim, self._comments_anim, self._live_anim))
 
     def _animate_sidebar(self, start: int, end: int) -> None:
         self._animate_panel(self._sidebar_anim, self.sidebar, start, end)
@@ -1034,22 +1183,27 @@ class DocumentTab(QWidget):
         # Con su ancho mínimo de nuevo en vigor, el divisor vuelve a plegarlo del todo si quedó a 0.
         self._set_panel_widths(**{"left" if left else "right": width})
         panel.layout().activate()
-        if not any(a.state() == QAbstractAnimation.State.Running for a in (self._sidebar_anim, self._comments_anim)):
+        if not self._panels_moving():
             self.viewer.hold_renders(False)
 
     def _apply_sidebar_width(self, width) -> None:
         self._set_panel_widths(left=width)
 
-    def _set_panel_widths(self, left=None, right=None) -> None:
-        """Ancho del panel lateral (izquierda) y del de comentarios (derecha); el visor ocupa el resto."""
+    def _set_panel_widths(self, left=None, right=None, live=None) -> None:
+        """Ancho del panel lateral (izquierda), del de comentarios y del de la herramienta en directo
+        (derecha); el visor ocupa el resto."""
         sizes = self.splitter.sizes()
         total = sum(sizes) or self.width()
         left = sizes[0] if left is None else int(left)
         right = sizes[2] if right is None else int(right)
-        self.splitter.setSizes([left, max(0, total - left - right), right])
+        if live is None:
+            live = sizes[3] if self.live_panel is not None else 0
+        live = int(live)
+        self.splitter.setSizes([left, max(0, total - left - right - live), right, live])
 
     def _sidebar_resized(self, pos: int, index: int) -> None:
-        left, _, right = self.splitter.sizes()
+        sizes = self.splitter.sizes()
+        left, right = sizes[0], sizes[2]
         if left >= 160:
             self._sidebar_width = left
             settings().sidebar_width = left
@@ -1141,6 +1295,8 @@ class DocumentTab(QWidget):
             self.fullscreenRequested.emit()
         elif self.search_bar.isVisible():
             self.search_bar.close_bar()
+        elif self.live_panel is not None:
+            self.cancel_live_tool()
         elif getattr(self.viewer.tool, "busy", False):
             self.viewer.tool.cancel()  # primero se descarta el polígono a medias
         elif self._tool_name not in ("select", "hand"):

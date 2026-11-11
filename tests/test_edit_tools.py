@@ -5,8 +5,15 @@ import pytest
 
 from blackpdf.core.errors import EmptyInputError, InvalidOptionError
 from blackpdf.core.geometry import Margins, content_bbox, crop_pdf, resize_pdf
-from blackpdf.core.numbering import PageNumberOptions, add_page_numbers, apply_page_numbers
-from blackpdf.core.watermark import WatermarkOptions, add_watermark, apply_watermark
+from blackpdf.core.document import page_copy
+from blackpdf.core.numbering import (
+    PageNumberOptions,
+    add_page_numbers,
+    apply_page_numbers,
+    numbering_plan,
+    preview_page_numbers,
+)
+from blackpdf.core.watermark import WatermarkOptions, add_watermark, apply_watermark, preview_watermark
 
 from .conftest import build_pdf, dark_bbox
 
@@ -182,3 +189,39 @@ def test_resize_letter_portrait(make_pdf, tmp_path):
     resize_pdf(make_pdf(pages=1, size=(300, 300)), output, "letter", "portrait")
     page = pymupdf.open(output)[0]
     assert (page.rect.width, page.rect.height) == (612, 792)
+
+
+def test_page_copy_leaves_the_original_alone():
+    doc = build_pdf(3)
+    doc[1].set_rotation(90)
+    copy = page_copy(doc, 1)
+    assert copy.page_count == 1 and copy[0].rotation == 90 and "P2" in copy[0].get_text()
+    copy[0].insert_text((50, 50), "cambio")
+    assert "cambio" not in doc[1].get_text()
+
+
+def test_numbering_plan_skips_the_cover_and_follows_the_range():
+    options = PageNumberOptions(start=1, skip_first=True)
+    assert numbering_plan([0, 1, 2, 3], options) == {1: (1, 3), 2: (2, 3), 3: (3, 3)}
+    assert numbering_plan([2, 3, 4], PageNumberOptions(start=5)) == {2: (5, 7), 3: (6, 7), 4: (7, 7)}
+    assert numbering_plan([], options) == {}
+
+
+def test_live_preview_of_page_numbers_matches_the_result():
+    doc = build_pdf(4)
+    options = PageNumberOptions(template="{n}/{total}", skip_first=True)
+    plan = numbering_plan(list(range(doc.page_count)), options)
+    assert preview_page_numbers(doc, 0, options, plan) is None, "la portada no se numera"
+    preview = preview_page_numbers(doc, 2, options, plan)
+    assert "2/3" in preview[0].get_text()
+    assert "/" not in doc[2].get_text(), "el original no cambia"
+    apply_page_numbers(doc, options)
+    assert preview[0].get_text() == doc[2].get_text()
+
+
+def test_live_preview_of_watermark():
+    doc = build_pdf(3)
+    options = WatermarkOptions(text="BORRADOR")
+    assert preview_watermark(doc, 0, options, {1, 2}) is None
+    preview = preview_watermark(doc, 1, options, {1, 2})
+    assert "BORRADOR" in preview[0].get_text() and "BORRADOR" not in doc[1].get_text()

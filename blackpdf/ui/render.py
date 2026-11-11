@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pymupdf
@@ -75,6 +76,10 @@ class PageRenderer(QObject):
         self._tile_queue: list[tuple[TileKey, float]] = []
         self._thumb_queue: list[tuple[int, bool, float]] = []
         self._thumb_dpr = 1.0
+        self._stale: dict[TileKey, Tile] = {}
+        """Lo que se veía antes del último cambio: se pinta mientras llegan las teselas nuevas."""
+        self._preview: Callable[[int], pymupdf.Document | None] | None = None
+        self._preview_lists: OrderedDict[int, tuple[pymupdf.Document | None, pymupdf.DisplayList | None]] = OrderedDict()
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(0)
@@ -86,24 +91,42 @@ class PageRenderer(QObject):
     # ---------- caché ----------
     def _drop_lists(self) -> None:
         self._lists.clear()
+        self._preview_lists.clear()
+
+    def _retire_tiles(self, pages: set[int] | None) -> None:
+        """Quita esas teselas de la caché, pero las guarda para pintarlas hasta que lleguen las nuevas."""
+        for key in [k for k in self._tiles if pages is None or k.page in pages]:
+            tile = self._tiles.pop(key)
+            self._tile_bytes -= tile.image.sizeInBytes()
+            self._stale[key] = tile
 
     def invalidate(self, pages=None) -> None:
         if pages is None:
-            self._tiles.clear()
-            self._tile_bytes = 0
+            self._retire_tiles(None)
             self._lists.clear()
+            self._preview_lists.clear()
             self._thumbs.clear()
         else:
             targets = set(pages)
-            for key in [k for k in self._tiles if k.page in targets]:
-                tile = self._tiles.pop(key)
-                self._tile_bytes -= tile.image.sizeInBytes()
+            self._retire_tiles(targets)
             for page in targets:
                 self._lists.pop(page, None)
+                self._preview_lists.pop(page, None)
             for key in [k for k in self._thumbs if k[0] in targets]:
                 del self._thumbs[key]
         self._tile_queue.clear()
         self._thumb_queue.clear()
+
+    def set_preview(self, builder: Callable[[int], pymupdf.Document | None] | None) -> None:
+        """Vista previa en directo de una herramienta (números de página, marca de agua...).
+
+        Las páginas se pintan desde ``builder(i)``: una copia de la página con el cambio aplicado, o None si
+        esa página no cambia. Con None se vuelve al documento. Las miniaturas siguen mostrando el original.
+        """
+        self._preview = builder
+        self._preview_lists.clear()
+        self._retire_tiles(None)
+        self._tile_queue.clear()
 
     def clear_tiles(self) -> None:
         self._tiles.clear()
@@ -122,11 +145,20 @@ class PageRenderer(QObject):
             self._tile_bytes -= self._tiles.pop(key).image.sizeInBytes()
 
     def fallback_tiles(self, page: int, night: bool, scale: int) -> tuple[int, list[Tile]]:
-        """Teselas ya hechas de la página a otra escala (la más cercana a ``scale``), para pintarlas escaladas."""
+        """Teselas ya hechas de la página, para pintarlas (escaladas) mientras faltan las de ``scale``.
+
+        Las de otra escala del contenido actual, o lo que se veía antes del último cambio; de la escala
+        más cercana.
+        """
         by_scale: dict[int, list[Tile]] = {}
+        for key, tile in self._stale.items():
+            if key.page == page and key.night == night:
+                by_scale.setdefault(key.scale, []).append(tile)
+        fresh: dict[int, list[Tile]] = {}
         for key, tile in self._tiles.items():
             if key.page == page and key.night == night and key.scale != scale:
-                by_scale.setdefault(key.scale, []).append(tile)
+                fresh.setdefault(key.scale, []).append(tile)
+        by_scale.update(fresh)
         if not by_scale or scale <= 0:
             return 0, []
         best = min(by_scale, key=lambda s: abs(math.log(s / scale)))
@@ -169,7 +201,13 @@ class PageRenderer(QObject):
     def request_tiles(self, keys: list[tuple[TileKey, float]]) -> None:
         """Sustituye la cola de teselas (ordenadas por prioridad)."""
         self._tile_queue = [(k, s) for k, s in keys if k not in self._tiles]
+        if not self._tile_queue:
+            self._stale.clear()
         self._schedule()
+
+    def pause_tiles(self) -> None:
+        """Deja de renderizar lo pedido (durante una animación), sin olvidar lo que se veía."""
+        self._tile_queue.clear()
 
     def request_thumbnail(self, index: int, night: bool = False, priority: bool = False) -> None:
         if (index, night) in self._thumbs:
@@ -205,6 +243,9 @@ class PageRenderer(QObject):
                     continue
                 self._render_thumbnail(index, night)
                 done_thumbs.add(index)
+        if done_tiles and not self._tile_queue:
+            # Ya está todo lo que se ve: lo de antes del cambio no hace falta.
+            self._stale.clear()
         for page in done_tiles:
             self.tileReady.emit(page)
         for page in done_thumbs:
@@ -219,9 +260,27 @@ class PageRenderer(QObject):
         image = QImage(pix.samples_mv, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888)
         return image.copy()
 
+    def _tile_list(self, index: int) -> pymupdf.DisplayList:
+        """Lo que se pinta de la página: el documento o, con una vista previa, su copia con el cambio."""
+        if self._preview is None:
+            return self._display_list(index)
+        entry = self._preview_lists.get(index)
+        if entry is None:
+            try:
+                doc = self._preview(index)
+                entry = (doc, doc[0].get_displaylist(annots=True) if doc is not None else None)
+            except Exception:
+                entry = (None, None)
+            self._preview_lists[index] = entry
+            while len(self._preview_lists) > MAX_DISPLAY_LISTS:
+                self._preview_lists.popitem(last=False)
+        else:
+            self._preview_lists.move_to_end(index)
+        return entry[1] if entry[1] is not None else self._display_list(index)
+
     def _render_tile(self, key: TileKey, scale: float) -> bool:
         try:
-            dl = self._display_list(key.page)
+            dl = self._tile_list(key.page)
         except Exception:
             return False
         bounds = dl.rect

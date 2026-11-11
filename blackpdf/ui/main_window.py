@@ -36,6 +36,7 @@ from .dialogs.common import ask_password
 from .dialogs.forms import FormFillDialog
 from .document import PdfDocument
 from .document_tab import DocumentTab
+from .live_tools import LIVE_TOOLS
 from .markdown_view import MarkdownTab
 from .keys import shortcut_text
 from .errors import show_error
@@ -539,6 +540,11 @@ class MainWindow(QMainWindow):
             tab = self.current_tab()
         if item.editor:
             self._launch_editor_tool(tool_id, tab)
+            return
+        if tab is not None and tool_id in LIVE_TOOLS:
+            # Sobre el documento abierto: ajustes en un panel y las páginas ya con el cambio, en directo.
+            self.tab_bar.setCurrentIndex(self._tabs.index(tab))
+            tab.start_live_tool(tool_id, preset)
             return
         dialog_class = tools.dialog_class(tool_id)
         if dialog_class is None:

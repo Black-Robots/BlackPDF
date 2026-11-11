@@ -1967,6 +1967,141 @@ def test_annotation_bar_starts_closed_and_opens_centered(qapp, window, tmp_path)
     window.close_current_tab()
 
 
+def test_page_numbers_and_watermark_preview_live_on_the_open_document(qapp, window, tmp_path):
+    path = tmp_path / "doc.pdf"
+    build_pdf(4).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    doc = tab.document.doc
+
+    # Con un documento abierto, la herramienta abre su panel junto a las páginas, no un diálogo.
+    window.launch_tool("page_numbers")
+    pump(qapp, 0.5)
+    assert tab.live_panel is not None and tab.splitter.sizes()[3] > 300
+    form = tab.live_panel.tool.form
+    assert form.width() <= tab.live_panel.width(), "el formulario cabe sin recortarse"
+    form.format.setCurrentIndex(form.format.findData("number-total"))
+    form.skip_first.setChecked(True)
+    pump(qapp, 0.4)
+    preview = tab.renderer._preview
+    assert preview(0) is None, "la portada no se numera"
+    assert "2/3" in preview(2)[0].get_text(), "cada página con su número y el total de verdad"
+    assert "/" not in doc[2].get_text(), "el documento no cambia hasta aplicar"
+    assert tab.renderer._preview_lists, "el visor pinta las páginas desde la vista previa"
+
+    # Algo a medio escribir (formato sin {n}) no deja aplicar y lo explica.
+    form.format.setCurrentIndex(form.format.findData("custom"))
+    form.custom.setText("Hoja")
+    assert not tab.live_panel.apply_button.isEnabled() and tab.live_panel.status.text()
+    form.custom.setText("Hoja {n}")
+    pump(qapp, 0.3)
+    assert "Hoja 1" in tab.renderer._preview(1)[0].get_text()
+
+    tab.live_panel.apply_button.click()
+    pump(qapp, 0.5)
+    assert tab.live_panel is None and tab.splitter.sizes()[3] == 0
+    assert "Hoja 3" in tab.document.doc[3].get_text() and tab.document.is_modified
+    assert tab.renderer._preview is None
+    tab.undo()
+    assert "Hoja" not in tab.document.doc[3].get_text()
+
+    # Marca de agua: Esc la cancela sin tocar nada.
+    window.launch_tool("watermark")
+    pump(qapp, 0.5)
+    assert "CONFIDENCIAL" in tab.renderer._preview(0)[0].get_text()
+    tab._escape()
+    pump(qapp, 0.5)
+    assert tab.live_panel is None and tab.splitter.sizes()[3] == 0
+    assert "CONFIDENCIAL" not in tab.document.doc[0].get_text()
+
+    # Entrar en Organizar con el panel abierto lo cierra.
+    window.launch_tool("page_numbers")
+    pump(qapp, 0.3)
+    tab.set_organize_mode(True)
+    assert tab.live_panel is None and tab.renderer._preview is None
+    tab.set_organize_mode(False)
+    tab.document._modified = False
+    window.close_current_tab()
+
+
+def test_live_tool_panel_review_cases(qapp, window, tmp_path):
+    """Lo que encontró la revisión del panel en directo."""
+    path = tmp_path / "doc.pdf"
+    build_pdf(10).save(path)
+    window.resize(1280, 860)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+
+    # Deshacer justo al aplicar no deja una vista previa «fantasma» sin panel.
+    window.launch_tool("page_numbers")
+    pump(qapp, 0.4)
+    tab.live_panel.apply_button.click()
+    pump(qapp, 0.03)
+    tab.undo()
+    pump(qapp, 0.8)
+    assert tab.live_panel is None and tab.renderer._preview is None
+
+    # Si el rango deja de valer (se borran páginas), «Aplicar» se desactiva y lo explica.
+    window.launch_tool("page_numbers")
+    pump(qapp, 0.4)
+    panel = tab.live_panel
+    panel.tool.form.ranges.setText("8-10")
+    pump(qapp, 0.2)
+    assert panel.apply_button.isEnabled()
+    tab.document.edit("borrar", lambda doc: doc.delete_pages(list(range(5, 10))), None)
+    pump(qapp, 0.2)
+    assert not panel.apply_button.isEnabled() and panel.status.text()
+
+    # De una herramienta a otra, el panel no se cierra y se vuelve a abrir.
+    widths = []
+    window.launch_tool("watermark")
+    deadline = time.time() + 0.4
+    while time.time() < deadline:
+        qapp.processEvents()
+        widths.append(tab.splitter.sizes()[3])
+        time.sleep(0.005)
+    assert min(widths) > 200, widths
+    # Una imagen que no se puede abrir se avisa ya, no al aplicar.
+    form = tab.live_panel.tool.form
+    form.kind.set_value("image")
+    bad = tmp_path / "no_es_imagen.png"
+    bad.write_text("hola")
+    form.image.set_path(str(bad))
+    assert tab.live_panel.status.text() and not tab.live_panel.apply_button.isEnabled()
+    tab.cancel_live_tool()
+    pump(qapp, 0.5)
+
+    # Con la ventana estrecha, el panel lateral se aparta mientras el panel está abierto, y vuelve.
+    window.resize(1000, 760)
+    pump(qapp, 0.3)
+    if not tab._sidebar_open():
+        tab.toggle_sidebar()
+        pump(qapp, 0.4)
+    if not tab._comments_shown:
+        tab.set_comments_visible(True)
+        pump(qapp, 0.4)
+    window.launch_tool("page_numbers")
+    pump(qapp, 0.6)
+    assert not tab._sidebar_open() and not tab._comments_shown
+    assert tab.viewer.viewport().width() >= 400
+    tab.cancel_live_tool()
+    pump(qapp, 0.6)
+    assert tab._sidebar_open() and tab._comments_shown
+    tab.set_comments_visible(False)
+    pump(qapp, 0.4)
+
+    # Ajustada al ancho, sin barra horizontal de 1 px por redondeo.
+    tab.viewer.set_fit_mode("width")
+    for width in (1000, 1001, 1003, 1007):
+        window.resize(width, 760)
+        pump(qapp, 0.2)
+        assert tab.viewer.horizontalScrollBar().maximum() == 0, width
+    tab.document._modified = False
+    window.close_current_tab()
+
+
 def test_magnifier_opens_and_closes_search(qapp, opened):
     _, tab, _ = opened
     tab.search_button.click()

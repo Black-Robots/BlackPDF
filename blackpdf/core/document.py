@@ -210,6 +210,13 @@ def save_incremental(doc: pymupdf.Document, base: bytes, target: str | os.PathLi
     return data
 
 
+def page_copy(doc: pymupdf.Document, index: int) -> pymupdf.Document:
+    """Un documento nuevo con solo esa página (y sus anotaciones), para probar un cambio sin tocar el original."""
+    copy = pymupdf.open()
+    copy.insert_pdf(doc, from_page=index, to_page=index)
+    return copy
+
+
 def restore(data: bytes) -> pymupdf.Document:
     return pymupdf.open(stream=data, filetype="pdf")
 

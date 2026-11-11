@@ -205,7 +205,9 @@ class PdfViewer(QAbstractScrollArea):
         vbar.setPageStep(vh)
         hbar.setPageStep(vw)
         vbar.setRange(0, max(0, int(math.ceil(self._content.height() - vh))))
-        hbar.setRange(0, max(0, int(math.ceil(self._content.width() - vw))))
+        # Con «ajustar al ancho» el contenido mide justo el ancho: sin la tolerancia, un error de redondeo
+        # (769,0000001 frente a 769) dejaba una barra horizontal de 1 px.
+        hbar.setRange(0, max(0, int(math.ceil(self._content.width() - vw - 0.01))))
 
     def page_rect(self, index: int) -> QRectF:
         """Rectángulo de la página en coordenadas del viewport."""
@@ -789,7 +791,10 @@ class PdfViewer(QAbstractScrollArea):
             self._paint_models(painter, index, rect)
 
         requests.sort(key=lambda item: item[0])
-        self.renderer.request_tiles([] if self._held else [(key, device_scale) for _, key in requests])
+        if self._held:
+            self.renderer.pause_tiles()
+        else:
+            self.renderer.request_tiles([(key, device_scale) for _, key in requests])
 
     def _paint_shadow(self, painter: QPainter, rect: QRectF, color: QColor) -> None:
         painter.save()
