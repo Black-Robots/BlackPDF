@@ -116,7 +116,11 @@ def to_html(text: str, local_links: bool = False) -> tuple[str, str]:
             elif child.type == "link_close" and kept:
                 if not kept.pop():
                     child.type, child.tag, child.content = "html_inline", "", ""
-    return md.renderer.render(tokens, md.options, env), title
+    html = md.renderer.render(tokens, md.options, env)
+    # Listas de tareas («- [x] hecha»): casillas en vez de corchetes, y sin viñeta, como en GitHub.
+    html = re.sub(r"<li>(<p>)?\[([ xX])\] ", lambda m: f"<li>{m.group(1) or ''}{'☐' if m.group(2) == ' ' else '☑'} ", html)
+    html = re.sub(r"<ul>(?=\s*<li>(?:<p>)?[☐☑])", '<ul style="list-style-type:none; margin-left:0;">', html)
+    return html, title
 
 
 FONT_FILES = ("Inter-Regular.ttf", "Inter-Bold.ttf", "Inter-Italic.ttf", "Inter-BoldItalic.ttf")

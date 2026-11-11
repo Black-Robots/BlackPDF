@@ -850,8 +850,9 @@ class MainWindow(QMainWindow):
             if not tab.maybe_close():
                 event.ignore()
                 return
-        for tab in self.document_tabs():
-            tab.shutdown()
+        for tab in self._tabs:
+            if isinstance(tab, (DocumentTab, MarkdownTab)):
+                tab.shutdown()
         tasks.cancel_all()
         settings().set_window_geometry(self.saveGeometry())
         settings().sync()

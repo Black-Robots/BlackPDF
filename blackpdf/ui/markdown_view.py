@@ -89,7 +89,7 @@ class _ThemeLink:
                 warnings.simplefilter("ignore")
                 try:
                     theme.manager().changed.disconnect(slot)
-                except (RuntimeError, TypeError):
+                except Exception:  # noqa: BLE001 - al salir, el objeto puede estar ya borrado (PySide da SystemError)
                     pass
 
 
@@ -115,8 +115,8 @@ class _Reader(QTextBrowser):
         self._column = 0
         self._wheel = 0
         self.image_widths: dict[str, int] = {}
+        """Ancho de cada imagen con el zoom actual, por su dirección (con «?width=» para no reusar otra)."""
         self._originals: dict[str, tuple[int, QImage]] = {}
-        """Ancho de cada imagen con el zoom actual, por su dirección (con «?zoom=» para no reusar la anterior)."""
 
     def image_path(self, source: str) -> Path | None:
         """El archivo de una imagen con ruta relativa al Markdown (las de internet no se cargan)."""
@@ -150,6 +150,11 @@ class _Reader(QTextBrowser):
             return None
         self._originals[str(path)] = (stamp, image)
         return image
+
+    def keep_images(self, paths: set[str]) -> None:
+        """Olvida los originales que el documento ya no usa (cada uno puede ocupar cientos de MB)."""
+        for key in [k for k in self._originals if k not in paths]:
+            del self._originals[key]
 
     def loadResource(self, kind: int, url: QUrl):
         if kind == QTextDocument.ResourceType.ImageResource.value:
@@ -311,14 +316,17 @@ class MarkdownTab(QWidget):
         self._rendered_width = 0
         self._pending = False
         """Hay algo nuevo que poner, pero la pestaña aún no se ve (sin su tamaño, las imágenes saldrían mal)."""
+        self._images_used: set[str] = set()
         layout.addWidget(self.browser, 1)
         fit = QShortcut(QKeySequence("Ctrl+1"), self)
         fit.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         fit.activated.connect(self.fit_button.toggle)
         # Esc cierra la búsqueda esté el foco donde esté dentro de la pestaña.
-        escape = QShortcut(QKeySequence("Escape"), self)
-        escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        escape.activated.connect(self._close_find)
+        # Solo mientras está abierta: si no, se tragaría el Esc que sale de pantalla completa.
+        self._escape = QShortcut(QKeySequence("Escape"), self)
+        self._escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._escape.setEnabled(False)
+        self._escape.activated.connect(self._close_find)
         self._pending_anchor = ""
 
         self._watcher = QFileSystemWatcher(self)
@@ -470,11 +478,13 @@ class MarkdownTab(QWidget):
         body = re.sub(r"<h([1-6])\b([^>]*)>(.*?)</h\1>", self._heading, body, flags=re.DOTALL | re.IGNORECASE)
         body = re.sub(r"<hr\b[^>]*>", self._rule(px(16)), body, flags=re.IGNORECASE)
         self.browser.image_widths.clear()
+        self._images_used = set()
         body = re.sub(r"<img\b[^>]*>", self._fit_image, body, flags=re.IGNORECASE)
-        # Un párrafo que solo lleva imágenes, sin el interlineado del texto: si no, deja un hueco debajo
-        # de más de la mitad de la altura de la imagen.
-        body = re.sub(r"<p\b([^>]*)>((?:\s*<img\b[^>]*>\s*)+)</p>", r'<p\1 style="line-height:100%">\2</p>', body,
-                      flags=re.IGNORECASE)
+        self.browser.keep_images(self._images_used)
+        # Un párrafo que solo lleva imágenes (con o sin enlace, como las insignias), sin el interlineado
+        # del texto: si no, deja un hueco debajo de más de la mitad de la altura de la imagen.
+        body = re.sub(r"<p\b([^>]*)>((?:\s*(?:<a\b[^>]*>)?\s*<img\b[^>]*>\s*(?:</a>)?\s*)+)</p>",
+                      r'<p\1 style="line-height:100%">\2</p>', body, flags=re.IGNORECASE)
         body = re.sub(r"<pre><code[^>]*>", (
             f'<table width="100%" cellspacing="0" cellpadding="{px(12)}" style="background-color:{p.surface_alt};'
             f' margin-top:{px(4)}px; margin-bottom:{px(12)}px;"><tr><td><pre style="margin:0">'), body)
@@ -487,10 +497,6 @@ class MarkdownTab(QWidget):
         body = body.replace("<table>", (
             f'<table cellspacing="0" cellpadding="{px(6)}" style="border-collapse:collapse; border-color:{p.border};'
             f' border-style:solid; border-width:1px; margin-bottom:{px(12)}px;">'))
-        body = re.sub(r"<li>(<p>)?\[ \] ", lambda m: f"<li>{m.group(1) or ''}☐ ", body)
-        body = re.sub(r"<li>(<p>)?\[[xX]\] ", lambda m: f"<li>{m.group(1) or ''}☑ ", body)
-        # Una lista de tareas, sin viñeta delante de la casilla (como en VS Code).
-        body = re.sub(r"<ul>(?=\s*<li>(?:<p>)?[☐☑])", '<ul style="list-style-type:none; margin-left:0;">', body)
         if not body.strip():
             body = f"<p style='color:{p.text_muted}'>{html_text.escape(self.tr('El archivo está vacío.'))}</p>"
         # El estilo de «body» (letra y su tamaño, que sigue el zoom) solo se aplica si el HTML lo lleva.
@@ -534,6 +540,10 @@ class MarkdownTab(QWidget):
             alt = re.search(r"""\balt\s*=\s*["']([^"']*)["']""", tag, re.IGNORECASE)
             text = alt.group(1) if alt else ""
             return f'<span style="color:{theme.current().text_muted};">{text}</span>' if text else ""
+        image = self.browser.original_image(path)
+        if image is None:
+            return ""
+        self._images_used.add(str(path))
         zoom = ZOOM_STEPS[self._zoom]
         available = self.browser.text_width()
         percent = re.search(r"""\bwidth\s*=\s*["']?(\d+(?:\.\d+)?)%""", tag, re.IGNORECASE)
@@ -541,16 +551,16 @@ class MarkdownTab(QWidget):
         if percent:
             base = available * float(percent.group(1)) / 100 - 4
         else:
-            natural = QImageReader(str(path)).size().width()
-            base = min(int(pixels.group(1)) if pixels else natural, available) if natural > 0 else 0
+            base = min(int(pixels.group(1)) if pixels else image.width(), available)
         width = round(base * zoom)
         if self.fit_button.isChecked():
             # Ajustada al ancho de la ventana: con zoom crece el texto, pero nada se sale por los lados.
             width = min(width, round(available * float(percent.group(1)) / 100) - 4 if percent else available)
-        if width <= 0 or self.browser.original_image(path) is None:
+        if width <= 0:
             return ""
-        # La dirección completa del archivo, con el zoom: así no se reutiliza la imagen de otro tamaño.
-        address = f"{QUrl.fromLocalFile(str(path)).toString()}?zoom={zoom}"
+        # La dirección completa del archivo, con su ancho: así no se reutiliza la imagen de otro tamaño
+        # (ni la de otro zoom, ni la misma imagen puesta dos veces con anchos distintos).
+        address = f"{QUrl.fromLocalFile(str(path)).toString()}?width={width}"
         self.browser.image_widths[address] = width
         tag = re.sub(r"""\s(width|height|src)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""", "", tag, flags=re.IGNORECASE)
         return re.sub(r"<img", f'<img src="{html_text.escape(address)}" width="{width}"', tag, count=1,
@@ -603,11 +613,13 @@ class MarkdownTab(QWidget):
     # ---------- acciones (las llama la ventana: Ctrl+F, zoom, guardar como) ----------
     def find(self) -> None:
         self.find_edit.setVisible(True)
+        self._escape.setEnabled(True)
         self.find_edit.setFocus()
         self.find_edit.selectAll()
 
     def _close_find(self) -> None:
         self.find_edit.setVisible(False)
+        self._escape.setEnabled(False)
         self.browser.setFocus()
 
     def find_next(self, backwards: bool = False, restart: bool = False) -> bool:
