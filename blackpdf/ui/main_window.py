@@ -580,6 +580,8 @@ class MainWindow(QMainWindow):
             return
         if tab is None and not from_home:
             tab = self.current_tab()
+        if tab is not None:
+            tab.finish_editing()  # lo que se está escribiendo en un campo también cuenta para la herramienta
         if item.editor:
             self._launch_editor_tool(tool_id, tab)
             return
@@ -759,6 +761,10 @@ class MainWindow(QMainWindow):
                 Command(tr("Organizar páginas"), tr("Páginas"), "layout-grid", tab.toggle_organize, shortcut_text("Ctrl+G")),
                 Command(tr("Vista dividida"), tr("Vista"), "columns-2", tab.toggle_split, shortcut_text("Ctrl+\\")),
                 Command(tr("Comentarios"), tr("Comentarios"), "message-square", tab.show_comments),
+                *([Command(tr("Quitar el resaltado de los campos") if settings().form_highlight
+                           else tr("Resaltar los campos del formulario"), tr("Vista"), "highlighter",
+                           lambda: tab.set_form_highlight(not settings().form_highlight),
+                           keywords="formulario campos rellenar")] if tab.has_form() else []),
                 Command(tr("Capas"), tr("Vista"), "layers", tab.show_layers,
                         keywords="capa layer ocg contenido opcional plano"),
                 Command(tr("Archivos adjuntos"), tr("Documento"), "paperclip", tab.show_attachments,

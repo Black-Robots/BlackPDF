@@ -756,6 +756,10 @@ class AnnotationEditor(QObject):
         size = editor.text_size()
         editor.setGeometry(int(rect.left()), int(rect.top()), int(size.width()), int(size.height()))
 
+    def finish_editing(self) -> None:
+        """Termina de reescribir un cuadro de texto (antes de guardar, por ejemplo)."""
+        self._close_text_editor(commit=True)
+
     def _close_text_editor(self, commit: bool) -> None:
         if self._text_editor is None:
             return

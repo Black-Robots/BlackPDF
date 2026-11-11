@@ -92,10 +92,19 @@ class FormFillDialog(QDialog):
         root.addLayout(buttons)
 
     def _editor_for(self, field) -> QWidget:
-        if field.kind in ("checkbox", "radio"):
+        if field.kind == "checkbox":
             box = QCheckBox()
             box.setChecked(bool(field.value))
             return box
+        if field.kind == "radio":
+            # Un grupo de radios: una opción por widget (`options` y `keys` van en el mismo orden), o ninguna.
+            combo = QComboBox()
+            combo.addItem(self.tr("(Ninguna)"), None)
+            for option, key in zip(field.options, field.keys):
+                combo.addItem(option, key)
+            combo.setCurrentIndex(field.options.index(field.value) + 1 if field.value in field.options else 0)
+            combo.setProperty("initial", combo.currentIndex())
+            return combo
         if field.kind in ("combobox", "listbox"):
             combo = QComboBox()
             combo.setEditable(field.kind == "combobox")
@@ -115,6 +124,11 @@ class FormFillDialog(QDialog):
         """Solo lo que ha cambiado, para todos los widgets de cada campo (el mismo campo en varias páginas)."""
         values = {}
         for field, editor in self._editors.values():
+            if field.kind == "radio":
+                if editor.currentIndex() != editor.property("initial"):
+                    key = editor.currentData()
+                    values.update({key: True} if key is not None else {field.key: ""})
+                continue
             if isinstance(editor, QCheckBox):
                 value = editor.isChecked()
             elif isinstance(editor, QComboBox):

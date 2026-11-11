@@ -189,6 +189,10 @@ class ViewerTool(QObject):
     def cancel(self) -> None:
         pass
 
+    def finish_editing(self) -> None:
+        """Termina lo que se esté escribiendo sobre la página, para que cuente al guardar, imprimir o usar una
+        herramienta."""
+
     def viewport_changed(self) -> None:
         pass
 
@@ -264,7 +268,7 @@ class SelectTool(ViewerTool):
     """Selección de texto en orden de lectura; clic en enlaces los sigue.
 
     Con `edit_annotations`, también elige las anotaciones para moverlas, cambiarles el tamaño o el estilo
-    (`annotation_select.AnnotationEditor`).
+    (`annotation_select.AnnotationEditor`) y rellena los campos de formulario en la página (`form_fill.FormFiller`).
     """
 
     name = "select"
@@ -277,45 +281,69 @@ class SelectTool(ViewerTool):
         if edit_annotations is not None:
             self.edit_annotations = edit_annotations
         self.editor = None
+        self.filler = None
         if self.edit_annotations:
             from .annotation_select import AnnotationEditor
+            from .form_fill import FormFiller
 
             self.editor = AnnotationEditor(self)
+            self.filler = FormFiller(self)
 
     def cursor(self) -> QCursor:
         return QCursor(Qt.CursorShape.IBeamCursor)
 
     def deactivate(self) -> None:
+        if self.filler is not None:
+            self.filler.clear()  # antes de cancel(): lo escrito en un campo cuenta
         super().deactivate()
         if self.editor is not None:
             self.editor.clear()
 
+    def finish_editing(self) -> None:
+        if self.filler is not None:
+            self.filler.commit()
+        if self.editor is not None:
+            self.editor.finish_editing()
+
     def hover(self, event):
         if self.editor is not None and self.editor.hover(event):
+            if self.filler is not None:
+                self.filler.leave()
+            return
+        if self.filler is not None and self.filler.hover(event):
+            self.viewer.set_hover_model(None)
             return
         super().hover(event)
 
     def wants_key(self, event) -> bool:
-        return self.editor is not None and self.editor.wants_key(event)
+        return any(part is not None and part.wants_key(event) for part in (self.editor, self.filler))
 
     def key_press(self, event) -> bool:
-        return self.editor is not None and self.editor.key_press(event)
+        return any(part is not None and part.key_press(event) for part in (self.editor, self.filler))
 
     def cancel(self) -> None:
         if self.editor is not None:
             self.editor.cancel()
+        if self.filler is not None:
+            self.filler.cancel()
 
     def viewport_changed(self) -> None:
         if self.editor is not None:
             self.editor.viewport_changed()
+        if self.filler is not None:
+            self.filler.viewport_changed()
 
     def paint_page(self, painter, page):
+        if self.filler is not None:
+            self.filler.paint(painter, page)
         if self.editor is not None:
             self.editor.paint(painter, page)
 
     def press(self, event):
         self._anchor = None
         if self.editor is not None and self.editor.press(event):
+            return
+        if self.filler is not None and self.filler.press(event):
             return
         hit = self.viewer.hit_test(event.position())
         self._anchor = hit
@@ -325,6 +353,8 @@ class SelectTool(ViewerTool):
 
     def move(self, event):
         if self.editor is not None and self.editor.move(event):
+            return
+        if self.filler is not None and self.filler.move(event):
             return
         if self._anchor is None:
             return
@@ -360,6 +390,8 @@ class SelectTool(ViewerTool):
     def release(self, event):
         if self.editor is not None and self.editor.release(event):
             return
+        if self.filler is not None and self.filler.release(event):
+            return
         if self._anchor is None and not self._dragging:
             return
         if not self._dragging:
@@ -370,6 +402,8 @@ class SelectTool(ViewerTool):
 
     def double_click(self, event):
         if self.editor is not None and self.editor.double_click(event):
+            return
+        if self.filler is not None and self.filler.double_click(event):
             return
         hit = self.viewer.hit_test(event.position())
         if hit is None:
@@ -907,6 +941,9 @@ class TextTool(AnnotationTool):
 
     def cancel(self) -> None:
         self._close_editor()
+
+    def finish_editing(self) -> None:
+        self.commit()
 
     def deactivate(self) -> None:
         self.commit()

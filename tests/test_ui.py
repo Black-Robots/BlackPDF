@@ -4194,3 +4194,282 @@ def test_tool_options_fit_narrow_windows_and_leave_the_first_page_visible(qapp, 
     tab.set_tool("text")
     assert any(s.color == "#123456" for s in tab.annotation_bar.color_row._swatches)
     settings().custom_colors = []
+
+
+# ---------- rellenar formularios en la página ----------
+def _form_tab(qapp, window, tmp_path, doc=None, name="formulario.pdf"):
+    from tests.test_forms import _form_pdf
+
+    path = tmp_path / name
+    (doc or _form_pdf()).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    return tab, tab.form_filler
+
+
+def _field(filler, name, index=0, page=0):
+    return [f for f in filler.fields(page) if f.name == name][index]
+
+
+def _on_screen(viewer, field) -> QRectF:
+    from blackpdf.ui.form_fill import _rect
+
+    return viewer.page_rect_to_viewport(field.page, _rect(field))
+
+
+def _click_field(viewer, field, double=False):
+    from PySide6.QtTest import QTest
+
+    viewport, pos = viewer.viewport(), _on_screen(viewer, field).center()
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pos.toPoint())
+    if double:
+        # Lo que manda Qt en un doble clic de verdad (QTest.mouseDClick solo manda el evento de doble clic).
+        event = QMouseEvent(QEvent.Type.MouseButtonDblClick, pos, viewport.mapToGlobal(pos.toPoint()).toPointF(),
+                            Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+        QApplication.sendEvent(viewport, event)
+        mouse(viewport, "release", pos)
+
+
+def _type(widget, text: str) -> None:
+    """Teclea `text` (QTest.keyClicks no admite tildes)."""
+    for char in text:
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QApplication.sendEvent(widget, QKeyEvent(kind, 0, Qt.KeyboardModifier.NoModifier, char))
+
+
+def _key(widget, key, modifiers=Qt.KeyboardModifier.NoModifier) -> None:
+    from PySide6.QtTest import QTest
+
+    QTest.keyClick(widget, key, modifiers)
+
+
+def test_fill_text_fields_on_the_page(qapp, window, tmp_path):
+    """Un clic en un campo de texto abre un editor encima, del tamaño del campo; Tab pasa al siguiente y lo
+    escrito de una vez se deshace de una vez."""
+    tab, filler = _form_tab(qapp, window, tmp_path)
+    viewer, document = tab.viewer, tab.document
+    assert not tab.form_banner.isHidden(), "aviso al abrir un formulario"
+    name = _field(filler, "nombre")
+    _click_field(viewer, name)
+    editor = filler.editor
+    assert editor is not None and editor.hasFocus()
+    screen = _on_screen(viewer, name)
+    geometry = editor.geometry()
+    # Al píxel (el editor cubre el campo entero: a lo sumo un píxel más por cada lado).
+    assert abs(geometry.left() - screen.left()) <= 1 and abs(geometry.top() - screen.top()) <= 1
+    assert abs(geometry.width() - screen.width()) <= 1.5 and abs(geometry.height() - screen.height()) <= 1.5
+    start = document.history.position
+    _type(editor, "Lucía")
+    assert not document.is_modified, "mientras se escribe, aún no ha cambiado nada"
+    _key(editor, Qt.Key.Key_Tab)
+    assert filler.editor is not None and filler.editor is not editor and filler._editing.name == "apellido"
+    assert _field(filler, "nombre").value == "Lucía" and document.history.position == start + 1, "un único paso"
+    _type(filler.editor, "Pérez")
+    _key(filler.editor, Qt.Key.Key_Backtab)
+    assert filler._editing.name == "nombre" and _field(filler, "apellido").value == "Pérez"
+    assert filler.editor.selectedText() == "Lucía", "al llegar con Tab, todo elegido para reescribirlo"
+    _type(filler.editor, "Otra")
+    _key(filler.editor, Qt.Key.Key_Escape)
+    assert filler.editor is None and _field(filler, "nombre").value == "Lucía", "Esc deja lo que había"
+    assert document.history.position == start + 2
+    tab.undo()
+    assert _field(filler, "apellido").value == "" and _field(filler, "nombre").value == "Lucía"
+    tab.undo()
+    assert _field(filler, "nombre").value == "" and not document.is_modified
+
+    # Varias líneas: Intro hace un salto; Ctrl+Intro termina.
+    _click_field(viewer, _field(filler, "notas"))
+    _type(filler.editor, "uno")
+    _key(filler.editor, Qt.Key.Key_Return)
+    _type(filler.editor, "dos")
+    assert filler.editor is not None
+    _key(filler.editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert filler.editor is None and _field(filler, "notas").value.splitlines() == ["uno", "dos"]
+
+    # Guardar con el editor abierto guarda también lo que se está escribiendo.
+    _click_field(viewer, _field(filler, "nombre"))
+    _type(filler.editor, "Ana")
+    assert tab.save()
+    assert filler.editor is None
+    saved = pymupdf.open(document.path)
+    assert "Ana" in saved[0].get_text() and not document.is_modified
+
+
+def test_fill_checkboxes_radios_and_choices_on_the_page(qapp, window, tmp_path):
+    tab, filler = _form_tab(qapp, window, tmp_path)
+    viewer, viewport = tab.viewer, tab.viewer.viewport()
+    check = _field(filler, "acepto")
+    mouse(viewport, "move", _on_screen(viewer, check).center(), Qt.MouseButton.NoButton)
+    assert viewport.cursor().shape() == Qt.CursorShape.PointingHandCursor
+    mouse(viewport, "move", _on_screen(viewer, _field(filler, "nombre")).center(), Qt.MouseButton.NoButton)
+    assert viewport.cursor().shape() == Qt.CursorShape.IBeamCursor
+    mouse(viewport, "move", _on_screen(viewer, _field(filler, "apellido")).center(), Qt.MouseButton.NoButton)
+    assert viewport.toolTip() == "Tu apellido"
+
+    _click_field(viewer, check)
+    assert _field(filler, "acepto").value is True and filler.editor is None
+    _key(viewer, Qt.Key.Key_Space)
+    assert _field(filler, "acepto").value is False, "Espacio cambia el campo elegido"
+    steps = tab.document.history.position
+    _click_field(viewer, check, double=True)
+    assert _field(filler, "acepto").value is False and tab.document.history.position == steps + 2, \
+        "un doble clic la marca y la desmarca"
+    assert not viewer.has_selection(), "ni elige la palabra de debajo"
+
+    first, second = (f for f in filler.fields(0) if f.name == "color")
+    _click_field(viewer, first)
+    assert [f.value for f in filler.fields(0) if f.name == "color"] == [True, False]
+    _click_field(viewer, second)
+    assert [f.value for f in filler.fields(0) if f.name == "color"] == [False, True], "exclusivos en su grupo"
+
+    _click_field(viewer, _field(filler, "pais"))
+    menu = filler.menu
+    assert menu is not None and menu.isVisible()
+    options = [a for a in menu.actions() if a.isCheckable()]
+    assert [a.text() for a in options] == ["España", "México"] and options[0].isChecked()
+    assert menu.geometry().top() >= viewport.mapToGlobal(_on_screen(viewer, _field(filler, "pais")).bottomLeft()
+                                                         .toPoint()).y() - 1, "justo debajo del campo"
+    options[1].trigger()
+    menu.close()
+    pump(qapp, 0.05)
+    assert _field(filler, "pais").value == "México"
+    _click_field(viewer, _field(filler, "talla"))
+    next(a for a in filler.menu.actions() if a.text() == "L").trigger()
+    filler.menu.close()
+    assert _field(filler, "talla").value == "L"
+    saved = {f.name: f.value for f in __import__("blackpdf.core.forms", fromlist=["x"]).list_fields(tab.document.doc)}
+    assert saved["pais"] == "México" and saved["talla"] == "L" and saved["color"] == "Yes (2)"
+
+
+def test_tab_moves_through_fields_across_pages(qapp, window, tmp_path):
+    from tests.test_forms import _add
+
+    doc = pymupdf.open()
+    for number in range(3):
+        page = doc.new_page()
+        if number != 1:
+            _add(page, pymupdf.PDF_WIDGET_TYPE_TEXT, f"campo{number}", (72, 600, 300, 620))
+            _add(page, pymupdf.PDF_WIDGET_TYPE_CHECKBOX, f"casilla{number}", (72, 640, 86, 654))
+    tab, filler = _form_tab(qapp, window, tmp_path, doc)
+    viewer = tab.viewer
+    _key(viewer, Qt.Key.Key_Tab)
+    assert filler._editing is not None and filler._editing.name == "campo0", "Tab sin nada elegido: el primero"
+    _key(filler.editor, Qt.Key.Key_Tab)
+    assert filler.editor is None and filler.focused.name == "casilla0"
+    _key(viewer, Qt.Key.Key_Tab)
+    assert filler._editing.name == "campo2", "se salta la página sin campos"
+    assert wait_until(qapp, lambda: viewer.current_page == 2, 3), "y la página se ve"
+    pump(qapp, 0.3)
+    assert QRectF(viewer.viewport().rect()).contains(QRectF(filler.editor.geometry()))
+    _key(filler.editor, Qt.Key.Key_Backtab)
+    assert filler.focused.name == "casilla0" and filler.editor is None
+    _key(viewer, Qt.Key.Key_Escape)
+    assert filler.focused is None
+
+
+@pytest.mark.parametrize("rotation,upright,view,zoom", [(0, False, 90, 1.5), (90, True, 0, 1.0), (90, False, 0, 1.0),
+                                                         (90, True, 90, 2.0), (270, True, 180, 0.75),
+                                                         (180, False, 270, 1.25)])
+def test_field_editor_on_rotated_pages_and_views(qapp, window, tmp_path, rotation, upright, view, zoom):
+    """Con la página o la vista giradas, el editor va derecho y centrado en el campo, con el largo del campo en el
+    sentido de su texto (al revés si el texto se ve de lado)."""
+    from tests.test_forms import _form_pdf
+
+    tab, filler = _form_tab(qapp, window, tmp_path, _form_pdf(rotation, upright))
+    viewer = tab.viewer
+    viewer.set_view_rotation(view)
+    viewer.set_zoom(zoom)
+    pump(qapp, 0.1)
+    name = _field(filler, "nombre")
+    viewer.ensure_visible(0, QRectF(*name.rect[:2], name.rect[2] - name.rect[0], name.rect[3] - name.rect[1]))
+    pump(qapp, 0.3)
+    _click_field(viewer, name)
+    editor = filler.editor
+    assert editor is not None
+    screen = _on_screen(viewer, name)
+    geometry = QRectF(editor.geometry())
+    assert abs(geometry.center().x() - screen.center().x()) <= 1 and abs(geometry.center().y() - screen.center().y()) <= 1
+    sideways = ((0 if upright else rotation) + view) % 180 == 90
+    along, across = (screen.height(), screen.width()) if sideways else (screen.width(), screen.height())
+    assert abs(geometry.width() - along) <= 1.5 and abs(geometry.height() - max(across, 14)) <= 1.5
+    _type(editor, "Girado")
+    _key(editor, Qt.Key.Key_Return)
+    assert _field(filler, "nombre").value == "Girado"
+    viewer.set_zoom(zoom * 1.5)
+    pump(qapp, 0.05)
+    _click_field(viewer, _field(filler, "nombre"))
+    assert abs(QRectF(filler.editor.geometry()).center().x() - _on_screen(viewer, name).center().x()) <= 1
+    _key(filler.editor, Qt.Key.Key_Escape)
+
+
+def test_forms_keep_text_selection_and_annotation_editing(qapp, window, tmp_path):
+    from PySide6.QtTest import QTest
+    from tests.test_forms import _form_pdf
+
+    doc = _form_pdf()
+    doc[0].insert_text((72, 420), "texto que se puede seleccionar", fontsize=12)
+    doc[0].add_rect_annot(pymupdf.Rect(320, 400, 420, 460))
+    tab, filler = _form_tab(qapp, window, tmp_path, doc)
+    viewer = tab.viewer
+    editor = viewer.tool.editor
+    QTest.mouseClick(viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     viewer.page_to_viewport(0, QPointF(320, 430)).toPoint())
+    assert editor.info is not None and editor.info.kind == "Square", "las anotaciones se siguen eligiendo"
+    _click_field(viewer, _field(filler, "nombre"))
+    assert editor.info is None and filler.editor is not None, "un clic en un campo suelta la anotación"
+    drag(viewer, 0, QPointF(70, 415), QPointF(250, 418))
+    assert filler.editor is None
+    assert "seleccionar" in viewer.selected_text() or "texto" in viewer.selected_text()
+    assert _field(filler, "nombre").value == "", "nada escrito, nada cambiado"
+
+
+def test_form_highlight_can_be_turned_off(qapp, window, tmp_path):
+    from blackpdf.ui.settings import settings
+
+    tab, filler = _form_tab(qapp, window, tmp_path)
+    assert settings().form_highlight and tab.form_banner.action.text() == "Quitar el resaltado"
+    image_on = tab.viewer.viewport().grab().toImage()
+    tab.form_banner.action.click()
+    pump(qapp, 0.1)
+    try:
+        assert not settings().form_highlight and not filler.highlight
+        assert tab.form_banner.action.text() == "Resaltar los campos"
+        assert tab.viewer.viewport().grab().toImage() != image_on, "sin el tinte"
+        titles = [c.title for c in window._commands()]
+        assert "Resaltar los campos del formulario" in titles
+    finally:
+        tab.set_form_highlight(True)
+    assert settings().form_highlight
+
+
+def test_documents_without_forms_show_no_form_notice(qapp, opened):
+    _, tab, _ = opened
+    assert tab.form_banner.isHidden() and not tab.has_form()
+    assert not tab.viewer.tool.filler.wants_key(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier))
+
+
+def test_form_text_survives_other_actions_and_damaged_fields(qapp, window, tmp_path):
+    """Organizar páginas (o cualquier cosa que suelte la herramienta) con un campo a medio escribir lo guarda; un
+    campo dañado no impide abrir el documento ni rellenar los demás."""
+    from tests.test_forms import _form_pdf
+
+    doc = _form_pdf()
+    broken = next(w.xref for w in doc[0].widgets() if w.field_name == "notas")
+    doc.xref_set_key(broken, "Parent", f"{broken} 0 R")  # MuPDF: «Cycle in field parents»
+    tab, filler = _form_tab(qapp, window, tmp_path, doc)
+    viewer = tab.viewer
+    assert not tab.form_banner.isHidden() and "notas" not in [f.name for f in filler.fields(0)]
+    _click_field(viewer, _field(filler, "nombre"))
+    _type(filler.editor, "Sin perder")
+    tab.toggle_organize()
+    pump(qapp, 0.1)
+    assert filler.editor is None and _field(filler, "nombre").value == "Sin perder"
+    tab.toggle_organize()
+    pump(qapp, 0.2)
+    # Tras terminar un campo de texto con Intro, Espacio vuelve a ser para desplazar la página.
+    _click_field(viewer, _field(filler, "apellido"))
+    _key(filler.editor, Qt.Key.Key_Return)
+    assert filler.focused is not None and filler.editor is None
+    _key(viewer, Qt.Key.Key_Space)
+    assert filler.editor is None

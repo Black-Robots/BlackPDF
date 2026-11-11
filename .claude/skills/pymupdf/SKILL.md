@@ -74,6 +74,14 @@ algo nuevo que haya costado, añádelo aquí en una línea.
   páginas giradas descoloca el punto de destino; `links=False` no copia ninguno (`pages._copy_links`).
 - `set_page_labels`/`get_page_labels` no escapan ni decodifican el prefijo: `page_labels.set_rules`/`read_rules`.
 
+## Formularios (`core/forms.py`)
+- `page.widgets()` busca cada widget recorriendo toda la lista: con 200 campos, ~40 ms. Se leen a bajo nivel
+  (`pdf_first_widget`/`pdf_next_widget`), ~8 ms.
+- Un campo dañado (un /Parent en ciclo) hace que MuPDF lance `mupdf.FzErrorBase`, que NO es RuntimeError ni
+  ValueError: captúralo por campo, no para todo el formulario.
+- PyMuPDF no deja crear un radio ya marcado (`field_value=True` da «bad xref»): se crea sin marcar y se marca después.
+- Sin `/MK /R`, el texto de un campo en una página girada se ve girado con ella; Acrobat pone `/MK /R` = giro de la página.
+
 ## Otros
 - `page.find_tables()` escribe un aviso por la salida estándar: llama antes a `pymupdf.no_recommend_layout()`.
 - `pymupdf.get_pdf_now()` pone siempre el desfase de verano (en invierno, una hora menos): `metadata.pdf_date()`.

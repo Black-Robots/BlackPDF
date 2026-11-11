@@ -602,8 +602,10 @@ class PdfViewer(QAbstractScrollArea):
         offset = self._offset()
         x = rect.center().x() + offset.x() - self.viewport().width() / 2
         y = rect.center().y() + offset.y() - self.viewport().height() / 2
-        self.horizontalScrollBar().setValue(int(x))
-        self._scroll_to(y, smooth=True)
+        if rect.left() < view.left() or rect.right() > view.right():
+            self.horizontalScrollBar().setValue(int(x))  # si ya se ve a lo ancho, la página no se mueve de lado
+        if rect.top() < view.top() or rect.bottom() > view.bottom():
+            self._scroll_to(y, smooth=True)
 
     def _scroll_to(self, value: float, smooth: bool) -> None:
         bar = self.verticalScrollBar()
@@ -1222,6 +1224,9 @@ class PdfViewer(QAbstractScrollArea):
             # Con una anotación elegida, Supr, las flechas o Ctrl+C son para ella y no para los atajos de la ventana.
             event.accept()
             return True
+        if event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) \
+                and self._tool is not None and self._tool.key_press(event):
+            return True  # Tab pasa de un campo de formulario a otro (Qt la usaría para ir a otro control)
         if isinstance(event, QNativeGestureEvent) and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:
             self.set_zoom(self._zoom * (1.0 + event.value()), anchor=self.viewport().mapFromGlobal(event.globalPosition().toPoint()).toPointF())
             return True

@@ -166,6 +166,15 @@ class Settings:
         self._qs.setValue("viewer/annotationBar", bool(value))
 
     @property
+    def form_highlight(self) -> bool:
+        """Los campos de los formularios, con un tinte para verlos (como en Acrobat)."""
+        return self._bool("viewer/formHighlight", True)
+
+    @form_highlight.setter
+    def form_highlight(self, value: bool) -> None:
+        self._qs.setValue("viewer/formHighlight", bool(value))
+
+    @property
     def sidebar_width(self) -> int:
         try:
             return max(160, min(480, int(self._qs.value("viewer/sidebarWidth", 216))))

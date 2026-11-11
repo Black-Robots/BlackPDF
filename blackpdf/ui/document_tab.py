@@ -235,6 +235,9 @@ class DocumentTab(QWidget):
         self.disk_banner = NoticeBanner(self.tr("Recargar"), "refresh-cw", self)
         self.disk_banner.actionRequested.connect(self.reload_from_disk)
         root.addWidget(self.disk_banner)
+        self.form_banner = NoticeBanner(self.tr("Quitar el resaltado"), "highlighter", self)
+        self.form_banner.actionRequested.connect(lambda: self.set_form_highlight(not settings().form_highlight))
+        root.addWidget(self.form_banner)
         if document.repaired:
             # MuPDF lo ha reconstruido al abrirlo: puede que falten páginas, y si se guarda se perderían.
             self.repair_banner.show_state("warning", "triangle-alert", self.tr(
@@ -362,6 +365,7 @@ class DocumentTab(QWidget):
         document.changed.connect(lambda _pages: self._live_document_changed())
 
         self.set_tool("select")
+        self._announce_form()
         self.set_night_mode(settings().night_mode)
         self._install_shortcuts()
         self._update_actions()
@@ -2038,10 +2042,51 @@ class DocumentTab(QWidget):
                 QGuiApplication.restoreOverrideCursor()
 
     def undo(self) -> None:
+        # Lo que se está escribiendo en un campo cuenta como un paso: deshacer lo quita (y rehacer lo devuelve).
+        self.finish_editing()
         self.document.undo()
 
     def redo(self) -> None:
+        self.finish_editing()
         self.document.redo()
+
+    def finish_editing(self) -> None:
+        """Termina lo que se esté escribiendo sobre la página (un campo de formulario, un cuadro de texto), para que
+        cuente al guardar, imprimir o usar una herramienta."""
+        tool = self.viewer.tool
+        if tool is not None:
+            tool.finish_editing()
+
+    # ---------- formularios ----------
+    @property
+    def form_filler(self):
+        """El que rellena los campos de formulario en la página (el de la herramienta de selección)."""
+        return getattr(self._tools.get("select"), "filler", None)
+
+    def has_form(self) -> bool:
+        filler = self.form_filler
+        return filler is not None and filler.has_fields()
+
+    def _announce_form(self) -> None:
+        """Un aviso discreto al abrir un formulario: se rellena en la página, y los campos se pueden resaltar o no."""
+        if not self.has_form():
+            return
+        self.form_banner.show_message("", "text-cursor-input", self.tr(
+            "Este documento tiene un formulario: haz clic en un campo para rellenarlo. Tab pasa al siguiente."))
+        self._form_highlight_changed()
+
+    def set_form_highlight(self, on: bool) -> None:
+        """Los campos, con un tinte o sin él (en todas las pestañas: es una preferencia)."""
+        settings().form_highlight = on
+        window = self.window()
+        tabs = list(window.document_tabs()) if hasattr(window, "document_tabs") else []
+        for tab in tabs + ([] if self in tabs else [self]):
+            tab._form_highlight_changed()
+
+    def _form_highlight_changed(self) -> None:
+        on = settings().form_highlight
+        self.form_banner.action.setText(self.tr("Quitar el resaltado") if on else self.tr("Resaltar los campos"))
+        self.viewer.viewport().update()
 
     def _settle_live_tool(self) -> bool:
         """Guardar con el panel en directo abierto: se pregunta si aplicarlo, porque las páginas ya lo enseñan."""
@@ -2055,6 +2100,7 @@ class DocumentTab(QWidget):
         return answer == QMessageBox.StandardButton.Discard
 
     def save(self) -> bool:
+        self.finish_editing()
         if not self._settle_live_tool():
             return False
         if not self.document.path:
@@ -2074,6 +2120,7 @@ class DocumentTab(QWidget):
         return self._save_to(self.document.path)
 
     def save_as(self) -> bool:
+        self.finish_editing()
         return self._settle_live_tool() and self._choose_path_and_save()
 
     def _choose_path_and_save(self) -> bool:
@@ -2136,6 +2183,7 @@ class DocumentTab(QWidget):
         return answer == QMessageBox.StandardButton.Discard
 
     def print_document(self) -> None:
+        self.finish_editing()
         try:
             print_document(self, self.document, self.viewer.current_page)
         except Exception as exc:

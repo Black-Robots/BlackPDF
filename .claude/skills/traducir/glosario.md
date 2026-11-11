@@ -47,6 +47,7 @@ Términos de la interfaz tal como ya están traducidos. Si un texto nuevo usa un
 | Insertar páginas | Insert pages | Inserir páginas | Insérer des pages |
 | Marca de agua | Watermark | Marca d'água | Filigrane |
 | Rellenar formulario | Fill in form | Preencher formulário | Remplir un formulaire |
+| Campo (de un formulario) / Resaltar los campos | Field / Highlight fields | Campo / Destacar campos | Champ / Mettre en évidence les champs |
 | Reconocer texto (OCR) | Recognize text (OCR) | Reconhecer texto (OCR) | Reconnaître le texte (OCR) |
 | Imagen a PDF | Image to PDF | Imagem para PDF | Image en PDF |
 | Tablas a Excel | Tables to Excel | Tabelas para Excel | Tableaux vers Excel |

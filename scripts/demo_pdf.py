@@ -2,7 +2,7 @@
 
     python scripts/demo_pdf.py [SALIDA.pdf]      (por defecto, build/prueba.pdf)
 
-Lleva una tabla (Tablas a Excel), un plano con capas y escala 1:50 (Capas, Medir),
+Lleva una tabla (Tablas a Excel), un plano con capas y escala 1:50 (Capas, Medir), un formulario,
 etiquetas de página («P-1», «A-101») y dos adjuntos, uno de ellos una pieza STEP.
 Al añadir aquí una función nueva que necesite algo en el PDF, se añade a este archivo.
 """
@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 import pymupdf  # noqa: E402
 
+from blackpdf.core import forms  # noqa: E402
 from blackpdf.core.measure import PT_MM  # noqa: E402
 
 out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "prueba.pdf"
@@ -71,9 +72,53 @@ height = plan.mediabox.height
 doc.xref_set_key(plan.xref, "VP", f"[<</Type/Viewport/BBox[0 0 842 {height:g}]/Measure<</Type/Measure"
                                   f"/Subtype/RL/R(1:50)/X[<</Type/NumberFormat/U(m)/C {PT_MM * 50 / 1000:.8f}>>]>>>>]")
 
+# Página 3: un formulario de solicitud (rellenar en la página: texto, casillas, radios, desplegable y lista).
+form = doc.new_page()
+form.insert_text((72, 80), "Solicitud de presupuesto", fontsize=22, fontname="hebo")
+form.insert_text((72, 104), "Haz clic en un campo para rellenarlo; Tab pasa al siguiente.", fontsize=10)
+
+
+def _field(kind, name, rect, label="", **values):
+    if label:
+        form.insert_text((72, min(rect[3] - 5, rect[1] + 15)), label, fontsize=10)
+    widget = pymupdf.Widget()
+    widget.field_type = kind
+    widget.field_name = name
+    widget.rect = pymupdf.Rect(rect)
+    widget.text_font, widget.text_fontsize = "Helv", 11
+    widget.border_color, widget.border_width = (0.6, 0.6, 0.65), 0.6
+    for key, value in values.items():
+        setattr(widget, key, value)
+    form.add_widget(widget)
+
+
+_field(pymupdf.PDF_WIDGET_TYPE_TEXT, "nombre", (180, 130, 520, 150), "Nombre y apellidos",
+       field_flags=pymupdf.PDF_FIELD_IS_REQUIRED, field_label="Obligatorio")
+_field(pymupdf.PDF_WIDGET_TYPE_TEXT, "correo", (180, 160, 400, 180), "Correo")
+_field(pymupdf.PDF_WIDGET_TYPE_TEXT, "telefono", (440, 160, 520, 180), text_maxlen=9)
+form.insert_text((410, 175), "Tel.", fontsize=10)
+_field(pymupdf.PDF_WIDGET_TYPE_COMBOBOX, "provincia", (180, 190, 340, 210), "Provincia",
+       choice_values=["Madrid", "Barcelona", "Sevilla", "Valencia"], field_value="Madrid")
+form.insert_text((72, 240), "Trabajos", fontsize=10)
+for i, work in enumerate(("Albañilería", "Fontanería", "Electricidad")):
+    _field(pymupdf.PDF_WIDGET_TYPE_CHECKBOX, f"trabajo_{i}", (180 + i * 110, 228, 192 + i * 110, 240))
+    form.insert_text((196 + i * 110, 238), work, fontsize=10)
+form.insert_text((72, 270), "Urgencia", fontsize=10)
+for i, level in enumerate(("Normal", "Urgente")):
+    _field(pymupdf.PDF_WIDGET_TYPE_RADIOBUTTON, "urgencia", (180 + i * 110, 258, 192 + i * 110, 270),
+           field_value=False)
+    form.insert_text((196 + i * 110, 268), level, fontsize=10)
+_field(pymupdf.PDF_WIDGET_TYPE_LISTBOX, "plazo", (180, 285, 340, 335), "Plazo",
+       choice_values=["Esta semana", "Este mes", "Sin prisa"], field_value="Este mes")
+_field(pymupdf.PDF_WIDGET_TYPE_TEXT, "detalles", (180, 350, 520, 430), "Detalles",
+       field_flags=pymupdf.PDF_TX_FIELD_IS_MULTILINE)
+# «Normal», marcada (PyMuPDF no deja crear un radio ya marcado).
+forms.set_field_value(doc, next(f.key for f in forms.page_fields(doc, 2) if f.name == "urgencia"), True)
+
 # Etiquetas de página: «P-1» y «A-101», como un juego de planos.
 doc.set_page_labels([{"startpage": 0, "prefix": "P-", "style": "D", "firstpagenum": 1},
-                     {"startpage": 1, "prefix": "A-", "style": "D", "firstpagenum": 101}])
+                     {"startpage": 1, "prefix": "A-", "style": "D", "firstpagenum": 101},
+                     {"startpage": 2, "prefix": "F-", "style": "D", "firstpagenum": 1}])
 
 # Adjuntos: la pieza en STEP y las mediciones.
 doc.embfile_add("placa.step", step, filename="placa.step", desc="Pieza en 3D (se puede insertar como vista 3D)")

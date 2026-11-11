@@ -75,6 +75,14 @@ class Palette:
     """Texto que ha cambiado."""
     diff_visual: str
     """Imágenes, dibujos o páginas que se ven distintas."""
+    page: str
+    """Fondo de una página (blanca en los dos temas; en modo noche, `night_page`)."""
+    form_field: str
+    """Tinte de los campos de un formulario sobre la página."""
+    form_field_border: str
+    """Borde del campo bajo el ratón o elegido con el teclado."""
+    form_field_required: str
+    """Borde de los campos obligatorios."""
 
     def qcolor(self, name: str) -> QColor:
         return parse_color(getattr(self, name))
@@ -121,6 +129,10 @@ DARK = Palette(
     diff_removed="#F2555A",
     diff_changed="#F5A524",
     diff_visual="#4C8DFF",
+    page="#FFFFFF",
+    form_field="rgba(64, 108, 255, 0.15)",
+    form_field_border="rgba(64, 108, 255, 0.85)",
+    form_field_required="rgba(229, 72, 77, 0.80)",
 )
 
 LIGHT = Palette(
@@ -164,6 +176,10 @@ LIGHT = Palette(
     diff_removed="#DC3E42",
     diff_changed="#D98A00",
     diff_visual="#2F6FE0",
+    page="#FFFFFF",
+    form_field="rgba(64, 108, 255, 0.15)",
+    form_field_border="rgba(64, 108, 255, 0.85)",
+    form_field_required="rgba(229, 72, 77, 0.80)",
 )
 
 PALETTES = {"dark": DARK, "light": LIGHT}
