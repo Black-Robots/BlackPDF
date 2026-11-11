@@ -236,3 +236,11 @@ def test_redact_text_also_removes_it_from_notes_and_comments():
     texts = [comments[0].content, comments[0].replies[0].content, comments[1].content]
     assert texts == ["Recuerda ██████████ mañana", "Vale, ██████████", "Sin ██████████ aquí"]
     assert b"SECRETO123" not in doc.tobytes(garbage=4, expand=255).upper()
+
+
+def test_text_box_turns_with_the_view_so_it_reads_upright():
+    doc = pymupdf.open()
+    page = doc.new_page(width=300, height=300)
+    add_text_box(page, pymupdf.Rect(100, 50, 140, 250), "ARRIBA", 20, turn=90)
+    lines = [line for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])]
+    assert lines and lines[0]["dir"] == (0.0, -1.0), "girado contra la vista: derecho en una vista girada 90°"

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPoint, QRect, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QCursor, QKeySequence, QShortcut
+from PySide6.QtGui import QActionGroup, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -152,6 +152,7 @@ class DocumentTab(QWidget):
         self.document = document
         self.renderer = PageRenderer(document, self)
         self.viewer = PdfViewer(document, self.renderer)
+        self.viewer.set_page_layout(settings().page_layout)
         self._tools: dict[str, object] = {}
         self._tool_name = "select"
         self._sidebar_width = settings().sidebar_width
@@ -202,6 +203,7 @@ class DocumentTab(QWidget):
         live_layout = QVBoxLayout(self.live_frame)
         live_layout.setContentsMargins(0, 0, 0, 0)
         self.live_panel: LiveToolPanel | None = None
+        self._presentation = None
         self._closing_live = False
         self._sidebar_hidden_for_live = False
         self._comments_hidden_for_live = False
@@ -257,6 +259,8 @@ class DocumentTab(QWidget):
         self.viewer.currentPageChanged.connect(
             lambda _page: self._update_measure_bar() if self._tool_name == "measure" else None)
         self.viewer.fitModeChanged.connect(self._on_fit_mode)
+        self.viewer.pageLayoutChanged.connect(self._on_view_mode)
+        self.viewer.viewRotationChanged.connect(self._on_view_mode)
         self.viewer.contextMenuRequested.connect(self._viewer_menu)
         self.viewer.modelRequested.connect(self.open_model)
         self._model_windows: dict[int, QWidget] = {}
@@ -273,6 +277,7 @@ class DocumentTab(QWidget):
         self._on_page(0)
         self._on_zoom(self.viewer.zoom)
         self._on_fit_mode(self.viewer.fit_mode)
+        self._on_view_mode()
         QTimer.singleShot(0, self._initial_layout)
         QTimer.singleShot(150, self._check_signatures)
         QTimer.singleShot(400, self._open_initial_panel)
@@ -359,6 +364,12 @@ class DocumentTab(QWidget):
         )
         layout.addWidget(self.fit_width_button)
         layout.addWidget(self.fit_page_button)
+        self.layout_button = IconButton("file", self.tr("Modo de vista"), self)
+        self.layout_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.layout_menu = QMenu(self)
+        self.layout_button.setMenu(self.layout_menu)
+        self._fill_layout_menu()
+        layout.addWidget(self.layout_button)
         layout.addSpacing(4)
         self._rotate_separator = separator(True)
         layout.addWidget(self._rotate_separator)
@@ -397,6 +408,69 @@ class DocumentTab(QWidget):
         self._fill_more_menu()
         layout.addWidget(self.more_button)
         return bar
+
+    LAYOUT_ICONS = {"single": "file", "two": "book-open", "book": "book-text"}
+
+    def _fill_layout_menu(self) -> None:
+        menu = self.layout_menu
+        group = QActionGroup(self)
+        self._layout_actions = {}
+        for key, text in (("single", self.tr("Una página")), ("two", self.tr("Dos páginas")),
+                          ("book", self.tr("Dos páginas con portada"))):
+            action = menu.addAction(icons.icon(self.LAYOUT_ICONS[key]), text, lambda k=key: self.set_page_layout(k))
+            action.setCheckable(True)
+            group.addAction(action)
+            self._layout_actions[key] = action
+        menu.addSeparator()
+        menu.addAction(icons.icon("rotate-cw"), self.tr("Girar la vista a la derecha"), lambda: self.rotate_view(90))
+        menu.addAction(icons.icon("rotate-ccw"), self.tr("Girar la vista a la izquierda"), lambda: self.rotate_view(-90))
+        self._unrotate_action = menu.addAction(self.tr("Quitar el giro de la vista"), lambda: self.rotate_view(None))
+        menu.addSeparator()
+        menu.addAction(icons.icon("presentation"), self.tr("Presentación"), QKeySequence("F5"), self.present)
+        shortcut_hints(menu)
+        menu.aboutToShow.connect(self._update_layout_menu)
+
+    def _update_layout_menu(self) -> None:
+        self._layout_actions[self.viewer.page_layout].setChecked(True)
+        self._unrotate_action.setVisible(self.viewer.view_rotation != 0)
+
+    def set_page_layout(self, layout: str) -> None:
+        """Una página, dos páginas o dos con portada; se recuerda para los documentos que se abran después."""
+        self.leave_organize()
+        settings().page_layout = layout
+        self.viewer.set_page_layout(layout)
+
+    def rotate_view(self, degrees: int | None) -> None:
+        """Gira solo la vista (como Acrobat): el archivo no cambia. None la deja derecha."""
+        self.leave_organize()
+        if degrees is None:
+            self.viewer.set_view_rotation(0)
+        else:
+            self.viewer.rotate_view(degrees)
+
+    def _on_view_mode(self, *_args) -> None:
+        self.layout_button.set_icon_name(self.LAYOUT_ICONS[self.viewer.page_layout])
+        rotation = self.viewer.view_rotation
+        tip = self.tr("Modo de vista")
+        if rotation:
+            tip += " · " + self.tr("vista girada {0}°").format(rotation)
+        self.layout_button.setToolTip(tip)
+
+    def present(self) -> None:
+        """Presentación a pantalla completa desde la página actual; al salir, el visor sigue donde se terminó."""
+        from .presentation import PresentationWindow
+
+        if self.document.page_count == 0:
+            return
+        if self._presentation is not None:
+            self._presentation.raise_()
+            return
+        window = PresentationWindow(self.document, self.viewer.current_page, self.viewer.view_rotation,
+                                    self.window().screen())
+        window.finished.connect(lambda page: self.viewer.go_to_page(page, smooth=False))
+        window.finished.connect(lambda _page: setattr(self, "_presentation", None))
+        self._presentation = window
+        window.start()
 
     def _fill_more_menu(self) -> None:
         menu = self.more_menu
@@ -649,7 +723,7 @@ class DocumentTab(QWidget):
         self.tools_button.setProperty("variant", "text" if width >= 1180 else "")
         groups = (
             ((self._rotate_separator, self.rotate_left_button, self.rotate_right_button), 1080),
-            ((self.fit_width_button, self.fit_page_button), 980),
+            ((self.fit_width_button, self.fit_page_button, self.layout_button), 980),
             ((self.night_button, self.fullscreen_button), 900),
             ((self.page_total,), 820),
             ((self.zoom_box,), 760),
@@ -840,6 +914,7 @@ class DocumentTab(QWidget):
             ("Ctrl+C", self.copy),
             ("Ctrl+A", self._select_all),
             ("Ctrl+D", self.show_properties),
+            ("F5", self.present),
             ("F4", self.toggle_sidebar),
             ("Escape", self._escape),
             ("Right", lambda: self._arrow(1)),
@@ -1968,6 +2043,8 @@ class DocumentTab(QWidget):
 
     def shutdown(self) -> None:
         self.remember_position()
+        if self._presentation is not None:
+            self._presentation.close()
         for window in list(self._model_windows.values()):
             window.close()
         if self.split_pane is not None:

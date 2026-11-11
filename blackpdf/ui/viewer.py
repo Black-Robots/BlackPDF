@@ -31,6 +31,7 @@ from PySide6.QtGui import (
     QNativeGestureEvent,
     QPainter,
     QPen,
+    QTransform,
     QWheelEvent,
 )
 from PySide6.QtWidgets import QAbstractScrollArea, QMessageBox
@@ -43,6 +44,10 @@ from .render import TILE, PageRenderer, TileKey
 PX_PER_PT = 96 / 72
 GAP = 16
 MARGIN = 24
+SPREAD_GAP = 8
+"""Separación entre las dos páginas de un pliego (vista de dos páginas o de libro)."""
+PAGE_LAYOUTS = ("single", "two", "book")
+"""Una página tras otra; dos páginas por fila; o como un libro, con la portada sola a la derecha."""
 MIN_ZOOM = 0.1
 MAX_ZOOM = 6.4
 ZOOM_STEPS = (0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.4)
@@ -67,6 +72,8 @@ class PdfViewer(QAbstractScrollArea):
     """(posición global, PageHit o None)."""
     modelRequested = Signal(object)
     """Se pidió abrir un modelo 3D (core.model3d.Embedded3D)."""
+    pageLayoutChanged = Signal(str)
+    viewRotationChanged = Signal(int)
 
     def __init__(self, model: PdfDocument, renderer: PageRenderer, parent=None):
         super().__init__(parent)
@@ -77,6 +84,13 @@ class PdfViewer(QAbstractScrollArea):
         self._top_inset = 0
         self._night = False
         self._rects: list[QRectF] = []
+        self._layout = "single"
+        self._view_rotation = 0
+        """Giro solo de la vista (0, 90, 180 o 270): el archivo no cambia."""
+        self._rows: list[list[int]] = []
+        self._row_of: list[int] = []
+        self._row_top: list[float] = []
+        self._row_bottom: list[float] = []
         self._content = QSizeF(0, 0)
         self._current = 0
         self._words: dict[int, list[core_text.Word]] = {}
@@ -184,18 +198,99 @@ class PdfViewer(QAbstractScrollArea):
     def _offset(self) -> QPointF:
         return QPointF(self.horizontalScrollBar().value(), self.verticalScrollBar().value())
 
+    # ---------- modos de vista ----------
+    @property
+    def page_layout(self) -> str:
+        return self._layout
+
+    def set_page_layout(self, layout: str) -> None:
+        """"single", "two" o "book" (ver PAGE_LAYOUTS). Se sigue en la misma página."""
+        if layout not in PAGE_LAYOUTS or layout == self._layout:
+            return
+        self._reflow(lambda: setattr(self, "_layout", layout))
+        self.pageLayoutChanged.emit(layout)
+
+    @property
+    def view_rotation(self) -> int:
+        return self._view_rotation
+
+    def rotate_view(self, degrees: int) -> None:
+        """Gira la vista (no el archivo) 90 grados a la derecha (90) o a la izquierda (-90)."""
+        self.set_view_rotation(self._view_rotation + degrees)
+
+    def set_view_rotation(self, degrees: int) -> None:
+        degrees = int(degrees) % 360
+        if degrees % 90 or degrees == self._view_rotation:
+            return
+        self._reflow(lambda: setattr(self, "_view_rotation", degrees))
+        self.viewRotationChanged.emit(degrees)
+
+    def _reflow(self, change) -> None:
+        page = self._current
+        change()
+        self.clear_selection()
+        self._relayout()
+        if self._fit:
+            zoom = self._fit_zoom(self._fit)
+            if zoom is not None:
+                self._zoom = max(MIN_ZOOM, min(MAX_ZOOM, zoom))
+                self._relayout()
+                self.renderer.keep_latest_scale()
+                self.zoomChanged.emit(self._zoom)
+        self.go_to_page(page, smooth=False)
+        self._center_horizontally()
+        self._tool_viewport_changed()
+        self.viewport().update()
+
+    def _center_horizontally(self) -> None:
+        """Ajustando a la ventana, el centro a la vista: si una página apaisada ensancha el contenido, las normales
+        (y el lomo entre las dos de un pliego) quedan centradas en vez de pegadas a un lado."""
+        if self._fit:
+            bar = self.horizontalScrollBar()
+            bar.setValue(bar.maximum() // 2)
+
+    def shown_size(self, index: int) -> QSizeF:
+        """Tamaño de la página tal como se ve (con la vista girada 90 o 270 grados, ancho y alto se cruzan)."""
+        size = self.model.page_size(index)
+        return size.transposed() if self._view_rotation in (90, 270) else size
+
+    def _row_groups(self, count: int) -> list[list[int]]:
+        if self._layout == "single":
+            return [[index] for index in range(count)]
+        first = 1 if self._layout == "book" and count else 0
+        rows = [[0]] if first else []
+        rows += [list(range(index, min(index + 2, count))) for index in range(first, count, 2)]
+        return rows
+
     def _relayout(self) -> None:
-        sizes = self.model.page_sizes()
+        count = self.model.page_count
+        sizes = [self.shown_size(index) for index in range(count)]
         s = self.scale
+        spread = self._layout != "single"
         widest = max((size.width() for size in sizes), default=0) * s
-        content_w = max(float(self.viewport().width()), widest + 2 * MARGIN)
+        # En un pliego las dos páginas se juntan en el centro, como un libro abierto.
+        needed = 2 * widest + SPREAD_GAP if spread else widest
+        content_w = max(float(self.viewport().width()), needed + 2 * MARGIN)
+        center = content_w / 2
         y = float(MARGIN + self._top_inset)
-        rects = []
-        for size in sizes:
-            w, h = size.width() * s, size.height() * s
-            rects.append(QRectF((content_w - w) / 2, y, w, h))
-            y += h + GAP
+        rows = self._row_groups(count)
+        rects = [QRectF()] * count
+        row_of, row_top, row_bottom = [0] * count, [0.0] * count, [0.0] * count
+        for number, row in enumerate(rows):
+            height = max(sizes[index].height() for index in row) * s
+            for index in row:
+                w, h = sizes[index].width() * s, sizes[index].height() * s
+                if not spread:
+                    x = (content_w - w) / 2
+                else:
+                    # La segunda del pliego va a la derecha; también la portada en la vista de libro.
+                    right = index == row[-1] and (len(row) == 2 or (self._layout == "book" and index == 0))
+                    x = center + SPREAD_GAP / 2 if right else center - SPREAD_GAP / 2 - w
+                rects[index] = QRectF(x, y + (height - h) / 2, w, h)
+                row_of[index], row_top[index], row_bottom[index] = number, y, y + height
+            y += height + GAP
         self._rects = rects
+        self._rows, self._row_of, self._row_top, self._row_bottom = rows, row_of, row_top, row_bottom
         self._content = QSizeF(content_w, y - GAP + MARGIN if rects else 0)
         self._update_scrollbars()
 
@@ -218,20 +313,47 @@ class PdfViewer(QAbstractScrollArea):
             return []
         top = self.verticalScrollBar().value()
         bottom = top + self.viewport().height()
+        # Por filas: en un pliego, las dos páginas pueden medir distinto, pero su fila es una.
         lo, hi = 0, len(self._rects)
         while lo < hi:
             mid = (lo + hi) // 2
-            if self._rects[mid].bottom() < top:
+            if self._row_bottom[mid] < top:
                 lo = mid + 1
             else:
                 hi = mid
         result = []
         for index in range(lo, len(self._rects)):
-            rect = self._rects[index]
-            if rect.top() > bottom:
+            if self._row_top[index] > bottom:
                 break
-            result.append(index)
+            if self._rects[index].bottom() >= top and self._rects[index].top() <= bottom:
+                result.append(index)
         return result
+
+    def _local_transform(self, rect: QRectF, width: float, height: float, factor: float) -> QTransform:
+        """De coordenadas de la página sin girar (de `width` × `height`) al rectángulo donde se ve, con el giro de la
+        vista. `factor` pasa de esas unidades a píxeles: la escala para puntos, 1 para píxeles ya escalados."""
+        transform = QTransform()
+        transform.translate(rect.left(), rect.top())
+        rotation = self._view_rotation
+        if rotation == 90:
+            transform.translate(height * factor, 0)
+        elif rotation == 180:
+            transform.translate(width * factor, height * factor)
+        elif rotation == 270:
+            transform.translate(0, width * factor)
+        if rotation:
+            transform.rotate(rotation)
+        transform.scale(factor, factor)
+        return transform
+
+    def page_transform(self, index: int, rect: QRectF | None = None) -> QTransform:
+        """De puntos de la página (coordenadas visibles del PDF) al viewport, o a `rect` si se da."""
+        size = self.model.page_size(index)
+        return self._local_transform(rect if rect is not None else self.page_rect(index), size.width(), size.height(),
+                                     self.scale)
+
+    def _content_point(self, index: int, point: QPointF) -> QPointF:
+        return self.page_transform(index, self._rects[index]).map(point)
 
     def hit_test(self, pos: QPointF, clamp: bool = False) -> PageHit | None:
         """Página y punto (en pt) bajo una posición del viewport."""
@@ -252,10 +374,9 @@ class PdfViewer(QAbstractScrollArea):
                     best, best_distance = index, distance
         if best is None:
             return None
-        rect = self._rects[best]
-        s = self.scale
-        x = (content.x() - rect.left()) / s
-        y = (content.y() - rect.top()) / s
+        inverse, _ = self.page_transform(best, self._rects[best]).inverted()
+        local = inverse.map(content)
+        x, y = local.x(), local.y()
         if clamp:
             size = self.model.page_size(best)
             x = min(max(x, 0.0), size.width())
@@ -263,12 +384,10 @@ class PdfViewer(QAbstractScrollArea):
         return PageHit(best, QPointF(x, y))
 
     def page_to_viewport(self, page: int, point: QPointF) -> QPointF:
-        rect = self.page_rect(page)
-        return QPointF(rect.left() + point.x() * self.scale, rect.top() + point.y() * self.scale)
+        return self.page_transform(page).map(QPointF(point))
 
     def page_rect_to_viewport(self, page: int, rect: QRectF) -> QRectF:
-        top_left = self.page_to_viewport(page, rect.topLeft())
-        return QRectF(top_left, QSizeF(rect.width() * self.scale, rect.height() * self.scale))
+        return self.page_transform(page).mapRect(QRectF(rect))
 
     # ======================================================================
     # Zoom y navegación
@@ -286,8 +405,7 @@ class PdfViewer(QAbstractScrollArea):
         self._zoom = zoom
         self._relayout()
         if hit is not None:
-            rect = self._rects[hit.page]
-            target = QPointF(rect.left() + hit.point.x() * self.scale, rect.top() + hit.point.y() * self.scale)
+            target = self._content_point(hit.page, hit.point)
             self.horizontalScrollBar().setValue(int(round(target.x() - anchor.x())))
             self.verticalScrollBar().setValue(int(round(target.y() - anchor.y())))
         self.renderer.keep_latest_scale()
@@ -311,20 +429,31 @@ class PdfViewer(QAbstractScrollArea):
     def _fit_zoom(self, mode: str) -> float | None:
         if not self._rects:
             return None
-        size = self.model.page_size(min(self._current, self.model.page_count - 1))
+        current = min(self._current, self.model.page_count - 1)
+        sizes = [self.shown_size(index) for index in range(self.model.page_count)]
+        if not sizes:
+            return None  # el documento ya se cerró (la pestaña se está cerrando)
         # El ancho de las páginas normales del documento: una sola página apaisada o un plano no dejan
         # diminutas todas las demás (esas se desplazan a los lados, como en Acrobat).
-        widths = sorted(s.width() for s in self.model.page_sizes())
+        widths = sorted(size.width() for size in sizes)
         widest = widths[len(widths) // 2]
         avail_w = max(50, self.viewport().width() - 2 * MARGIN - (0 if self.verticalScrollBar().isVisible() else 12))
         avail_h = max(50, self.viewport().height() - 2 * MARGIN - self._top_inset)
-        by_width = avail_w / (widest * PX_PER_PT)
+        pages = 1
+        if self._layout != "single":
+            # Un pliego: dos páginas y la separación entre ellas.
+            pages = 2
+            avail_w = max(50, avail_w - SPREAD_GAP)
+        by_width = avail_w / (pages * widest * PX_PER_PT)
         if mode == "auto":
             return min(by_width, 1.0)
         if mode == "width":
             return min(by_width, 4.0)
         if mode == "page":
-            return min(avail_w / (size.width() * PX_PER_PT), avail_h / (size.height() * PX_PER_PT))
+            row = self._rows[self._row_of[current]] if self._rows else [current]
+            width = max(sizes[index].width() for index in row) * pages
+            height = max(sizes[index].height() for index in row)
+            return min(avail_w / (width * PX_PER_PT), avail_h / (height * PX_PER_PT))
         return None
 
     def _apply_fit(self) -> None:
@@ -340,6 +469,7 @@ class PdfViewer(QAbstractScrollArea):
         zoom = max(MIN_ZOOM, min(MAX_ZOOM, zoom))
         if abs(zoom - self._zoom) < 1e-4:
             self._relayout()
+            self._center_horizontally()
             self.viewport().update()
             return
         anchor = QPointF(self.viewport().width() / 2, 0)
@@ -348,13 +478,12 @@ class PdfViewer(QAbstractScrollArea):
         # barra de anotación encima) y se conserva, para que la página no quede tapada por la barra.
         before = 0.0
         if hit is not None:
-            old = self._rects[hit.page]
-            before = max(0.0, old.top() + hit.point.y() * self.scale - self.verticalScrollBar().value())
+            before = max(0.0, self._content_point(hit.page, hit.point).y() - self.verticalScrollBar().value())
         self._zoom = zoom
         self._relayout()
         if hit is not None:
-            rect = self._rects[hit.page]
-            self.verticalScrollBar().setValue(int(round(rect.top() + hit.point.y() * self.scale - before)))
+            self.verticalScrollBar().setValue(int(round(self._content_point(hit.page, hit.point).y() - before)))
+        self._center_horizontally()
         self.renderer.keep_latest_scale()
         self.zoomChanged.emit(self._zoom)
         self._tool_viewport_changed()
@@ -364,10 +493,15 @@ class PdfViewer(QAbstractScrollArea):
         if not self._rects:
             return
         index = max(0, min(index, len(self._rects) - 1))
-        rect = self._rects[index]
-        target = rect.top() - MARGIN / 2 - self._top_inset
+        # El principio de esa página (en un pliego, la más baja va centrada en su fila).
+        target = self._rects[index].top() - MARGIN / 2 - self._top_inset
         if y_pt is not None:
-            target = rect.top() + y_pt * self.scale - self.viewport().height() / 4
+            point = self._content_point(index, QPointF(0, y_pt))
+            if self._view_rotation in (90, 270):
+                # Con la vista girada de lado, la altura dentro de la página queda en horizontal.
+                self.horizontalScrollBar().setValue(int(point.x() - self.viewport().width() / 2))
+            else:
+                target = point.y() - self.viewport().height() / 4
         self._scroll_to(target, smooth)
         self._current = index
         self.currentPageChanged.emit(index)
@@ -383,7 +517,7 @@ class PdfViewer(QAbstractScrollArea):
         page = self._current
         if not self._rects:
             return 0, 0.0
-        offset = (self.verticalScrollBar().value() - self._rects[page].top()) / self.scale
+        offset = (self.verticalScrollBar().value() - self._row_top[page]) / self.scale
         return page, offset
 
     def position(self) -> tuple[int, float]:
@@ -392,12 +526,12 @@ class PdfViewer(QAbstractScrollArea):
             return 0, 0.0
         top = self.verticalScrollBar().value()
         index = 0
-        for position, rect in enumerate(self._rects):
-            if rect.top() <= top + 0.5:
-                index = position
+        for row in self._rows:
+            if self._row_top[row[0]] <= top + 0.5:
+                index = row[0]
             else:
                 break
-        return index, (top - self._rects[index].top()) / self.scale
+        return index, (top - self._row_top[index]) / self.scale
 
     def set_position(self, page: int, offset: float) -> None:
         """Coloca la página `page` con el desplazamiento dado, sin animación."""
@@ -405,12 +539,12 @@ class PdfViewer(QAbstractScrollArea):
             return
         page = max(0, min(page, len(self._rects) - 1))
         self._scroll_anim.stop()
-        self.verticalScrollBar().setValue(int(round(self._rects[page].top() + offset * self.scale)))
+        self.verticalScrollBar().setValue(int(round(self._row_top[page] + offset * self.scale)))
 
     def _restore(self, position: tuple[int, float]) -> None:
         page, offset = position
         if 0 <= page < len(self._rects):
-            self._scroll_to(self._rects[page].top() + offset * self.scale, smooth=True)
+            self._scroll_to(self._row_top[page] + offset * self.scale, smooth=True)
             self._current = page
             self.currentPageChanged.emit(page)
 
@@ -469,10 +603,17 @@ class PdfViewer(QAbstractScrollArea):
         self._scroll_anim.start()
 
     def next_page(self) -> None:
-        self.go_to_page(self._current + 1)
+        """A la página siguiente o, viendo dos páginas, al pliego siguiente."""
+        self._step_row(1)
 
     def previous_page(self) -> None:
-        self.go_to_page(self._current - 1)
+        self._step_row(-1)
+
+    def _step_row(self, step: int) -> None:
+        if not self._rows:
+            return
+        row = max(0, min(self._row_of[min(self._current, len(self._row_of) - 1)] + step, len(self._rows) - 1))
+        self.go_to_page(self._rows[row][0])
 
     def _update_current_page(self) -> None:
         pages = self.visible_pages()
@@ -487,7 +628,9 @@ class PdfViewer(QAbstractScrollArea):
                 pages,
                 key=lambda i: min(self._rects[i].bottom(), bottom) - max(self._rects[i].top(), top),
             )
-        if best != self._current:
+        if best != self._current and not (self._current < len(self._row_of)
+                                          and self._row_of[best] == self._row_of[self._current]):
+            # En un pliego, la página elegida (la de la derecha, por ejemplo) se respeta.
             self._current = best
             self.currentPageChanged.emit(best)
 
@@ -745,10 +888,15 @@ class PdfViewer(QAbstractScrollArea):
             visible = rect.intersected(view)
             if visible.isEmpty():
                 continue
-            local_x0 = (visible.left() - rect.left()) * dpr
-            local_y0 = (visible.top() - rect.top()) * dpr
-            local_x1 = (visible.right() - rect.left()) * dpr
-            local_y1 = (visible.bottom() - rect.top()) * dpr
+            # Las teselas son de la página sin girar; con la vista girada se pintan con su giro.
+            size = self.model.page_size(index)
+            page_w, page_h = size.width() * self.scale, size.height() * self.scale
+            to_view = self._local_transform(rect, page_w, page_h, 1.0)
+            to_view = QTransform(to_view.m11(), to_view.m12(), to_view.m21(), to_view.m22(),
+                                 round(to_view.dx() * dpr) / dpr, round(to_view.dy() * dpr) / dpr)
+            local = to_view.inverted()[0].mapRect(visible)
+            local_x0, local_y0 = max(0.0, local.left()) * dpr, max(0.0, local.top()) * dpr
+            local_x1, local_y1 = local.right() * dpr, local.bottom() * dpr
             tx0, ty0 = int(local_x0 // TILE), int(local_y0 // TILE)
             tx1, ty1 = int(max(local_x1 - 1, 0) // TILE), int(max(local_y1 - 1, 0) // TILE)
             missing = False
@@ -759,36 +907,37 @@ class PdfViewer(QAbstractScrollArea):
                     tile = self.renderer.tile(key)
                     if tile is None:
                         missing = True
-                        tile_center = QPointF(
-                            rect.left() + (tx + 0.5) * TILE / dpr, rect.top() + (ty + 0.5) * TILE / dpr
-                        )
+                        tile_center = to_view.map(QPointF((tx + 0.5) * TILE / dpr, (ty + 0.5) * TILE / dpr))
                         distance = abs(tile_center.y() - center.y()) + abs(tile_center.x() - center.x()) * 0.2
                         requests.append((distance, key))
                     else:
                         tiles.append(tile)
+            painter.save()
+            painter.setTransform(to_view)
             if missing and thumb is not None:
-                painter.drawImage(rect, thumb)
+                painter.drawImage(QRectF(0, 0, page_w, page_h), thumb)
             if missing:
                 # Lo ya renderizado a otra escala, estirado, se ve mucho mejor que la miniatura.
                 old_scale, old_tiles = self.renderer.fallback_tiles(index, self._night, scale_key)
                 factor = scale_key / old_scale if old_scale else 0.0
                 for tile in old_tiles:
                     target = QRectF(
-                        rect.left() + tile.rect.x() * factor / dpr,
-                        rect.top() + tile.rect.y() * factor / dpr,
+                        tile.rect.x() * factor / dpr,
+                        tile.rect.y() * factor / dpr,
                         tile.rect.width() * factor / dpr,
                         tile.rect.height() * factor / dpr,
                     )
-                    if target.intersects(view):
+                    if target.intersects(local):
                         painter.drawImage(target, tile.image)
             for tile in tiles:
                 target = QRectF(
-                    rect.left() + tile.rect.x() / dpr,
-                    rect.top() + tile.rect.y() / dpr,
+                    tile.rect.x() / dpr,
+                    tile.rect.y() / dpr,
                     tile.rect.width() / dpr,
                     tile.rect.height() / dpr,
                 )
                 painter.drawImage(target, tile.image)
+            painter.restore()
             self._paint_overlays(painter, index, rect)
             self._paint_models(painter, index, rect)
 
@@ -816,17 +965,12 @@ class PdfViewer(QAbstractScrollArea):
         if not items:
             return
         p = theme.DARK if self._night else theme.LIGHT
-        scale = self.scale
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         dpr = self.viewport().devicePixelRatioF()
+        transform = self.page_transform(index, page_rect)
         for item, rect in items:
-            target = QRectF(
-                page_rect.left() + rect.left() * scale,
-                page_rect.top() + rect.top() * scale,
-                rect.width() * scale,
-                rect.height() * scale,
-            )
+            target = transform.mapRect(rect)
             if target.width() < 8 or target.height() < 8:
                 continue
             hovered = item.xref == self._hover_model
@@ -885,8 +1029,7 @@ class PdfViewer(QAbstractScrollArea):
     def _paint_overlays(self, painter: QPainter, index: int, rect: QRectF) -> None:
         p = theme.current()
         painter.save()
-        painter.translate(rect.topLeft())
-        painter.scale(self.scale, self.scale)
+        painter.setTransform(self.page_transform(index, rect), True)
         painter.setPen(Qt.PenStyle.NoPen)
         hits = self._search_hits.get(index)
         if hits:

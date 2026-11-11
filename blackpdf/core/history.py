@@ -23,6 +23,14 @@ class History:
         self._limit = limit
         self._undo: deque[Snapshot] = deque(maxlen=limit)
         self._redo: deque[Snapshot] = deque(maxlen=limit)
+        self._position = 0
+
+    @property
+    def position(self) -> int:
+        """Pasos dados desde el principio (sube al hacer o rehacer, baja al deshacer).
+
+        Sirve para saber si se ha vuelto justo al estado guardado: misma posición y sin haber cambiado de rama."""
+        return self._position
 
     @property
     def limit(self) -> int:
@@ -32,6 +40,7 @@ class History:
         """Guarda el estado previo a una operación. Vacía la pila de rehacer."""
         self._undo.append(Snapshot(label, data))
         self._redo.clear()
+        self._position += 1
 
     def can_undo(self) -> bool:
         return bool(self._undo)
@@ -49,11 +58,13 @@ class History:
         """Devuelve el estado anterior y guarda `current` para rehacer."""
         snap = self._undo.pop()
         self._redo.append(Snapshot(snap.label, current))
+        self._position -= 1
         return snap.data
 
     def redo(self, current: bytes) -> bytes:
         snap = self._redo.pop()
         self._undo.append(Snapshot(snap.label, current))
+        self._position += 1
         return snap.data
 
     def clear(self) -> None:

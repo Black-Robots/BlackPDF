@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 
 import pymupdf
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -791,13 +791,22 @@ class TextTool(AnnotationTool):
         style = self.style
         width, height = core_annots.text_box_size(text, style.font_size)
         size = self.model.page_size(page)
-        x0 = min(origin.x(), max(0.0, size.width() - width))
-        y0 = min(origin.y(), max(0.0, size.height() - height))
+        turn = self.viewer.view_rotation
+        if turn:
+            # Vista girada: la caja va justo donde estaba el editor en pantalla, con el texto derecho para quien lo ve.
+            scale = self.viewer.scale
+            corner = self.viewer.page_to_viewport(page, origin)
+            area = self.viewer.page_transform(page).inverted()[0].mapRect(
+                QRectF(corner, QSizeF(width * scale, height * scale)))
+            width, height = area.width(), area.height()
+            origin = area.topLeft()
+        x0 = min(max(0.0, origin.x()), max(0.0, size.width() - width))
+        y0 = min(max(0.0, origin.y()), max(0.0, size.height() - height))
         rect = pymupdf.Rect(x0, y0, x0 + width, y0 + height)
         self.apply(
             self.tr("Cuadro de texto"),
             page,
-            lambda pg: core_annots.add_text_box(pg, rect, text, style.font_size, style.rgb()),
+            lambda pg: core_annots.add_text_box(pg, rect, text, style.font_size, style.rgb(), turn=turn),
         )
 
     def _close_editor(self) -> None:

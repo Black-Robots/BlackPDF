@@ -168,7 +168,10 @@ def add_text_box(
     color: Color = (0.0, 0.0, 0.0),
     fill: Color | None = None,
     border: Color | None = None,
+    turn: int = 0,
 ) -> pymupdf.Annot:
+    """Cuadro de texto en `rect` (coordenadas visibles). `turn`: el giro de la vista del visor (90, 180, 270, en
+    sentido horario); el texto se gira lo contrario para leerse derecho tal como se escribió en pantalla."""
     if not text.strip():
         raise InvalidOptionError("texto vacío", option="text")
     annot = page.add_freetext_annot(
@@ -180,7 +183,7 @@ def add_text_box(
         fill_color=fill,
         border_color=border,
         border_width=1 if border else 0,
-        rotate=page.rotation,
+        rotate=(page.rotation + int(turn)) % 360,
     )
     return _finish(annot)
 

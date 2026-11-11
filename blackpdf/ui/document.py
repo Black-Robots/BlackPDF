@@ -41,6 +41,8 @@ class PdfDocument(QObject):
         self._permissions = doc.permissions if encrypted else -1
         self._history = History()
         self._modified = False
+        self._clean_position: int | None = 0
+        """Posición del historial que coincide con el archivo (None: ninguna, hay que guardarlo)."""
         self.repaired = False
         """MuPDF tuvo que reconstruir el archivo al abrirlo (estaba dañado): puede que falten partes."""
         self._sizes: list[QSizeF] = []
@@ -90,6 +92,7 @@ class PdfDocument(QObject):
             model._source_suffix = Path(path).suffix.lower()
             model._source_path = path
             model._modified = True
+            model._clean_position = None  # una imagen o un EPUB convertido aún no es ningún PDF guardado
         return model
 
     @classmethod
@@ -97,6 +100,7 @@ class PdfDocument(QObject):
         model = cls(core_document.open_pdf(data))
         model._untitled_name = name
         model._modified = True
+        model._clean_position = None
         return model
 
     # ---------- propiedades ----------
@@ -223,11 +227,14 @@ class PdfDocument(QObject):
             self._replace(core_document.restore(before))
             self.changed.emit(None)
             raise
+        position = self._history.position
         self._history.push(label, before)
+        if self._clean_position is not None and self._clean_position > position:
+            self._clean_position = None  # lo guardado estaba en lo que se podía rehacer, que ya no existe
         self._rewrite_needed = self._rewrite_needed or rewrite
         affected = None if pages is None else sorted(set(pages))
         self._recompute_sizes(affected)
-        self._set_modified(True)
+        self._set_modified(self._history.position != self._clean_position)
         self.historyChanged.emit()
         self.changed.emit(affected)
         return result
@@ -256,7 +263,8 @@ class PdfDocument(QObject):
             return
         data = self._history.undo(self._doc.tobytes())
         self._replace(core_document.restore(data))
-        self._set_modified(True)
+        # Deshacer hasta lo que hay en el archivo lo deja como sin cambios.
+        self._set_modified(self._history.position != self._clean_position)
         self.historyChanged.emit()
         self.changed.emit(None)
 
@@ -265,7 +273,7 @@ class PdfDocument(QObject):
             return
         data = self._history.redo(self._doc.tobytes())
         self._replace(core_document.restore(data))
-        self._set_modified(True)
+        self._set_modified(self._history.position != self._clean_position)
         self.historyChanged.emit()
         self.changed.emit(None)
 
@@ -309,6 +317,7 @@ class PdfDocument(QObject):
         if target != self._path:
             self._path = str(target)
             self.pathChanged.emit(self._path)
+        self._clean_position = self._history.position
         self._set_modified(False)
         return self._path
 

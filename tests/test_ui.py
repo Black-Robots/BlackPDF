@@ -12,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pymupdf
 import pytest
-from PySide6.QtCore import QEvent, QLocale, QPoint, QPointF, QSettings, Qt
+from PySide6.QtCore import QEvent, QLocale, QPoint, QPointF, QRectF, QSettings, Qt
 from PySide6.QtGui import QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication, QLabel
 
@@ -114,6 +114,28 @@ def test_open_document_creates_tab(opened):
     assert window.tab_bar.count() == 2
     window.open_files([str(path)])
     assert window.tab_bar.count() == 2, "abrir el mismo archivo reutiliza la pestaña"
+
+
+def test_undoing_back_to_the_saved_state_leaves_no_changes(qapp, opened):
+    _, tab, _ = opened
+    document = tab.document
+    tab.rotate_pages(90, [0])
+    tab.rotate_pages(90, [1])
+    assert document.is_modified
+    tab.undo()
+    tab.undo()
+    assert not document.is_modified, "otra vez como en el archivo"
+    tab.redo()
+    assert document.is_modified
+    assert tab.save() and not document.is_modified
+    tab.undo()
+    assert document.is_modified, "deshacer algo ya guardado sí es un cambio"
+    tab.redo()
+    assert not document.is_modified
+    tab.undo()
+    tab.rotate_pages(90, [2])  # otra rama: lo guardado ya no se puede recuperar rehaciendo
+    tab.undo()
+    assert document.is_modified
 
 
 def test_page_operations_with_undo(qapp, opened):
@@ -2983,3 +3005,83 @@ def test_page_numbers_dialog_preview_follows_the_plan(qapp, tmp_path):
     index, doc = dialog.preview_target()
     assert index == 2 and "Página 1 de 1" in doc[0].get_text()
     dialog.close()
+
+
+# ---------------------------------------------------------------------------
+# Modos de vista: dos páginas, libro, vista girada y presentación
+# ---------------------------------------------------------------------------
+def test_two_pages_book_rotated_view_and_presentation(qapp, window, tmp_path):
+    from blackpdf.ui.settings import settings
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(5).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    viewer = tab.viewer
+    try:
+        tab.set_page_layout("two")
+        pump(qapp, 0.2)
+        assert viewer._rows == [[0, 1], [2, 3], [4]] and settings().page_layout == "two"
+        left, right = viewer._rects[0], viewer._rects[1]
+        assert abs(left.top() - right.top()) < 1 and left.right() < right.left(), "lado a lado, unidas en el centro"
+        viewer.go_to_page(0, smooth=False)
+        viewer.next_page()
+        assert viewer.current_page == 2, "se avanza de pliego en pliego"
+
+        tab.set_page_layout("book")
+        pump(qapp, 0.2)
+        assert viewer._rows == [[0], [1, 2], [3, 4]]
+        assert viewer._rects[0].left() > viewer._content.width() / 2, "la portada, sola a la derecha"
+
+        # Girar la vista no toca el archivo, y lo que se dibuja cae en su sitio de la página.
+        tab.set_page_layout("single")
+        tab.rotate_view(90)
+        pump(qapp, 0.3)
+        assert viewer.view_rotation == 90
+        assert viewer.shown_size(0).width() > viewer.shown_size(0).height()
+        viewer.go_to_page(0, smooth=False)
+        pump(qapp, 0.1)
+        for point in (QPointF(50, 80), QPointF(400, 300)):
+            hit = viewer.hit_test(viewer.page_to_viewport(0, point))
+            assert hit.page == 0 and (hit.point - point).manhattanLength() < 0.01
+        tab.set_tool("rect")
+        drag(viewer, 0, QPointF(100, 400), QPointF(220, 480))
+        page = tab.document.doc[0]  # la página tiene que seguir viva mientras se lee su anotación
+        rect = page.first_annot.rect
+        assert abs(rect.x0 - 100) < 4 and abs(rect.y1 - 480) < 4
+        tab.undo()
+        assert tab.document.doc[0].rotation == 0 and not tab.document.is_modified
+        # El cuadro de texto queda donde estaba el editor en pantalla, y se lee derecho con la vista girada.
+        tab.set_tool("text")
+        click = viewer.page_to_viewport(0, QPointF(300, 200))
+        mouse(viewer.viewport(), "press", click)
+        mouse(viewer.viewport(), "release", click)
+        box_tool = tab._tools["text"]
+        box_tool._editor.setPlainText("Hola")
+        box_tool.commit()
+        page = tab.document.doc[0]
+        stored = page.first_annot.rect
+        box = viewer.page_rect_to_viewport(0, QRectF(QPointF(stored.x0, stored.y0), QPointF(stored.x1, stored.y1)))
+        assert abs(box.left() - click.x()) < 3 and abs(box.top() - click.y()) < 3
+        assert page.first_annot.rect.height > page.first_annot.rect.width, "girada 90°: la caja va de lado en la página"
+        tab.undo()
+        tab.set_tool("select")
+        tab.rotate_view(None)
+        assert viewer.view_rotation == 0
+
+        # Presentación: una página cada vez; al salir, el visor sigue donde se terminó.
+        tab.present()
+        pump(qapp, 0.3)
+        show = tab._presentation
+        assert show.isVisible() and show.page == 0
+        show.next()
+        show.next()
+        show.previous()
+        show.close()
+        pump(qapp, 0.2)
+        assert viewer.current_page == 1
+    finally:
+        tab.set_page_layout("single")
+        tab.document._modified = False
+        window.close_current_tab()

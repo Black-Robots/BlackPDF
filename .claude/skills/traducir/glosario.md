@@ -66,3 +66,5 @@ Términos de la interfaz tal como ya están traducidos. Si un texto nuevo usa un
 | Vista previa | Preview | Prévia | Aperçu |
 | Sustituir (un archivo existente) | Replace | Substituir | Remplacer |
 | ppp (resolución) | dpi | dpi | ppp |
+| Presentación (modo) | Presentation | Apresentação | Présentation |
+| Girar la vista (sin cambiar el archivo) | Rotate view | Girar a visualização | Faire pivoter l'affichage |

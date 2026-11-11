@@ -46,3 +46,16 @@ def test_clear():
     history.push("a", b"1")
     history.clear()
     assert not history.can_undo() and not history.can_redo()
+
+
+def test_position_tells_when_the_saved_state_is_back():
+    history = History(limit=5)
+    assert history.position == 0
+    history.push("a", b"0")
+    history.push("b", b"1")
+    assert history.position == 2
+    history.undo(b"2")
+    history.undo(b"1")
+    assert history.position == 0, "deshecho todo: el mismo estado que al principio"
+    history.redo(b"0")
+    assert history.position == 1

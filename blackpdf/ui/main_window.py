@@ -704,6 +704,18 @@ class MainWindow(QMainWindow):
                 Command(tr("Añadir PDF al documento"), tr("Páginas"), "file-plus", tab.add_document_pages),
                 Command(tr("Ver modelos 3D del documento"), tr("Vista"), "box", tab.show_models, keywords="3d u3d prc cad"),
                 Command(tr("Pantalla completa"), tr("Vista"), "expand", self.toggle_fullscreen, "F11"),
+                Command(tr("Presentación"), tr("Vista"), "presentation", tab.present, "F5",
+                        keywords="proyectar diapositivas presentar"),
+                Command(tr("Una página"), tr("Vista"), "file", lambda: tab.set_page_layout("single"),
+                        keywords="continua simple modo de vista"),
+                Command(tr("Dos páginas"), tr("Vista"), "book-open", lambda: tab.set_page_layout("two"),
+                        keywords="doble lado a lado pliego modo de vista"),
+                Command(tr("Dos páginas con portada"), tr("Vista"), "book-text", lambda: tab.set_page_layout("book"),
+                        keywords="libro revista portada modo de vista"),
+                Command(tr("Girar la vista a la derecha"), tr("Vista"), "rotate-cw", lambda: tab.rotate_view(90),
+                        keywords="rotar vista sin cambiar el archivo"),
+                Command(tr("Girar la vista a la izquierda"), tr("Vista"), "rotate-ccw", lambda: tab.rotate_view(-90),
+                        keywords="rotar vista sin cambiar el archivo"),
             ]
             for name, icon_name, title in (
                 ("pen", "pencil", tr("Lápiz")), ("highlight", "highlighter", tr("Resaltar texto")),

@@ -139,6 +139,16 @@ class Settings:
         self._qs.setValue("viewer/night", bool(value))
 
     @property
+    def page_layout(self) -> str:
+        """Cómo se colocan las páginas: "single" (una tras otra), "two" (dos por fila) o "book" (con portada)."""
+        value = str(self._qs.value("viewer/layout", "single"))
+        return value if value in ("single", "two", "book") else "single"
+
+    @page_layout.setter
+    def page_layout(self, value: str) -> None:
+        self._qs.setValue("viewer/layout", value)
+
+    @property
     def sidebar_visible(self) -> bool:
         return self._bool("viewer/sidebar", True)
 

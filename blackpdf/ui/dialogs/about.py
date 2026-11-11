@@ -106,7 +106,7 @@ SHORTCUTS = (
         ("Ctrl++  /  +", _n("Acercar")), ("Ctrl+-  /  -", _n("Alejar")), ("Ctrl+0", _n("Tamaño real")),
         ("Ctrl+1", _n("Ajustar al ancho")), ("Ctrl+2", _n("Página completa")),
         (_n("Ctrl+rueda"), _n("Zoom con el ratón")), ("Ctrl+F", _n("Buscar")), ("Ctrl+M", _n("Modo noche")),
-        ("F4", _n("Panel lateral")), ("F11", _n("Pantalla completa")),
+        ("F4", _n("Panel lateral")), ("F11", _n("Pantalla completa")), ("F5", _n("Presentación")),
         (_n("Flechas"), _n("Página anterior / siguiente")),
     )),
     (_n("Anotar"), (
