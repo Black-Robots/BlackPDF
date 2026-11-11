@@ -59,3 +59,14 @@ def test_position_tells_when_the_saved_state_is_back():
     assert history.position == 0, "deshecho todo: el mismo estado que al principio"
     history.redo(b"0")
     assert history.position == 1
+
+
+def test_memory_budget_forgets_the_oldest_steps_but_keeps_the_last_one():
+    history = History(limit=30, max_bytes=1000)
+    for index in range(5):
+        history.push(str(index), bytes(400))
+    assert len(history) == 2 and history.size <= 1000, "solo caben dos copias de 400 bytes"
+    assert history.undo_label() == "4"
+    huge = History(max_bytes=100)
+    huge.push("enorme", bytes(500))
+    assert huge.can_undo(), "el último paso se puede deshacer aunque él solo pase del tope"
