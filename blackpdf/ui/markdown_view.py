@@ -186,6 +186,11 @@ class MarkdownTab(QWidget):
         self.find_edit.textChanged.connect(lambda _text: self.find_next(backwards=False, restart=True))
         self.find_edit.setVisible(False)
         bar_layout.addWidget(self.find_edit)
+        self.fit_button = IconButton("move-horizontal", self.tr("Ajustar al ancho de la ventana (Ctrl+1)"), bar,
+                                     checkable=True)
+        self.fit_button.setChecked(settings().markdown_fit_width)
+        self.fit_button.toggled.connect(self._fit_toggled)
+        bar_layout.addWidget(self.fit_button)
         self.find_button = IconButton("search", self.tr("Buscar (Ctrl+F)"), bar)
         self.find_button.clicked.connect(self.find)
         bar_layout.addWidget(self.find_button)
@@ -210,6 +215,9 @@ class MarkdownTab(QWidget):
         self._pending = False
         """Hay algo nuevo que poner, pero la pestaña aún no se ve (sin su tamaño, las imágenes saldrían mal)."""
         layout.addWidget(self.browser, 1)
+        fit = QShortcut(QKeySequence("Ctrl+1"), self)
+        fit.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        fit.activated.connect(self.fit_button.toggle)
         escape = QShortcut(QKeySequence("Escape"), self.find_edit)
         escape.activated.connect(self._close_find)
 
@@ -363,6 +371,9 @@ class MarkdownTab(QWidget):
             natural = QImageReader(str(path)).size().width()
             base = min(int(pixels.group(1)) if pixels else natural, available) if natural > 0 else 0
         width = round(base * zoom)
+        if self.fit_button.isChecked():
+            # Ajustada al ancho de la ventana: con zoom crece el texto, pero nada se sale por los lados.
+            width = min(width, round(available * float(percent.group(1)) / 100) - 4 if percent else available)
         if width <= 0:
             return tag
         address = f"{html_text.unescape(source.group(1))}?zoom={zoom}"
@@ -418,6 +429,10 @@ class MarkdownTab(QWidget):
         cursor.movePosition(cursor.MoveOperation.End if backwards else cursor.MoveOperation.Start)
         self.browser.setTextCursor(cursor)
         return self.browser.find(text, flags)
+
+    def _fit_toggled(self, on: bool) -> None:
+        settings().markdown_fit_width = on
+        self.render()
 
     def zoom_in(self) -> None:
         self._set_zoom(self._zoom + 1)

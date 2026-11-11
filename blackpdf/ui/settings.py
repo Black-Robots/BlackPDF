@@ -176,6 +176,16 @@ class Settings:
     def set_window_geometry(self, value: QByteArray) -> None:
         self._qs.setValue("window/geometry", value)
 
+    # ---------- Markdown ----------
+    @property
+    def markdown_fit_width(self) -> bool:
+        """Las imágenes de un Markdown, como mucho del ancho de la ventana (aunque haya zoom)."""
+        return self._bool("markdown/fitWidth", True)
+
+    @markdown_fit_width.setter
+    def markdown_fit_width(self, value: bool) -> None:
+        self._qs.setValue("markdown/fitWidth", bool(value))
+
     # ---------- certificados para firmar ----------
     def signing_files(self) -> dict[str, str]:
         """Archivos .pfx/.p12 ya usados, con el nombre de su titular (vacío si aún no se sabe)."""

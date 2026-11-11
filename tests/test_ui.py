@@ -478,11 +478,14 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     picture = QImage(300, 120, QImage.Format.Format_RGB32)
     picture.fill(0xE5484D)
     picture.save(str(tmp_path / "foto.png"))
+    wide = QImage(3000, 100, QImage.Format.Format_RGB32)
+    wide.fill(0x202024)
+    wide.save(str(tmp_path / "ancha.png"))
     path = tmp_path / "LEEME.md"
     filler = "".join(f"Párrafo {n} para que haga falta la barra de desplazamiento.\n\n" for n in range(80))
     path.write_text("# Léeme\n\nVer [abajo](#detalles) y [otro](otro.md).\n\n" + filler
                     + "## Detalles\n\nUna palabra rara: zafiro.\n\n### Más\n\n| Pieza | Ø |\n|---|---|\n| eje | 6 |\n\n"
-                    "> una cita\n\n- un punto\n- [ ] una tarea\n\n```\ncódigo\n```\n\n![foto](foto.png)\n",
+                    "> una cita\n\n- un punto\n- [ ] una tarea\n\n```\ncódigo\n```\n\n![foto](foto.png)\n\n![ancha](ancha.png)\n",
                     encoding="utf-8")
     renders = []
     original = MarkdownTab.render
@@ -537,17 +540,18 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
             block = block.next()
         return found
 
-    def image_width():
+    def image_width(index=0):
+        found = []
         block = tab.browser.document().begin()
         while block.isValid():
             fragments = block.begin()
             while not fragments.atEnd():
                 fragment = fragments.fragment()
                 if fragment.charFormat().isImageFormat():
-                    return fragment.charFormat().toImageFormat().width()
+                    found.append(fragment.charFormat().toImageFormat().width())
                 fragments += 1
             block = block.next()
-        return None
+        return found[index] if len(found) > index else None
 
     normal, picture_width = sizes(), image_width()
     window._on_tab("zoom_in")()
@@ -556,6 +560,12 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     unchanged = [text for text in normal if bigger.get(text) == normal[text]]
     assert not unchanged, f"todo el texto sigue el zoom (títulos, tablas, listas, citas, código): {unchanged[:5]}"
     assert picture_width == 300 and image_width() > picture_width * 1.2, "las imágenes también"
+    # Ajustado al ancho de la ventana (lo normal): con zoom, la imagen ancha no se sale por los lados.
+    assert tab.fit_button.isChecked() and image_width(1) <= tab.browser.text_width()
+    tab.fit_button.click()
+    assert image_width(1) > tab.browser.text_width() * 1.2, "sin ajustar, crece con el zoom"
+    QApplication.sendEvent(tab.browser, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_1, Qt.KeyboardModifier.ControlModifier))
+    assert tab.fit_button.isChecked() and image_width(1) <= tab.browser.text_width(), "Ctrl+1 vuelve a ajustarla"
     tab.zoom_reset()
 
     # Lo que está bajo el ratón no se mueve al hacer zoom (antes se iba hacia abajo o hacia arriba).
