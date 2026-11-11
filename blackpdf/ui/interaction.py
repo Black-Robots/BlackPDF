@@ -1044,7 +1044,7 @@ class NoteTool(AnnotationTool):
             annot.set_colors(stroke=self.style.rgb())
             annot.update()
             pix = annot.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True)
-            image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888).copy()
+            image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888_Premultiplied).copy()
             found = (image, QSizeF(annot.rect.width, annot.rect.height))
             doc.close()
         except Exception:

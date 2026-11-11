@@ -41,3 +41,17 @@ def test_ocr_makes_scans_searchable(tmp_path):
 def test_ocr_rejects_missing_language(tmp_path):
     with pytest.raises(OcrUnavailableError):
         ocr_pdf(_scanned_pdf(tmp_path / "s.pdf"), tmp_path / "o.pdf", languages=["klingon"])
+
+
+def test_ocr_does_not_burn_notes_into_the_scan(tmp_path):
+    from blackpdf.core.comments import add_page_comment
+
+    doc = pymupdf.open(_scanned_pdf(tmp_path / "escaneo.pdf"))
+    add_page_comment(doc[0], "privada", "Ana", point=(370, 150), icon="Note")
+    source = tmp_path / "con_nota.pdf"
+    doc.save(source)
+    output = tmp_path / "ocr.pdf"
+    ocr_pdf(source, output, languages=["spa"], dpi=150, pages="1")
+    page = pymupdf.open(output)[0]
+    pix = page.get_pixmap(clip=pymupdf.Rect(365, 145, 395, 175), annots=False)
+    assert sum(1 for value in pix.samples[::3] if value < 200) == 0, "el icono de la nota no queda en la imagen"

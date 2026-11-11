@@ -1456,9 +1456,8 @@ def _tessellations(r: BitReader, fs: FileStructure, progress) -> None:
         elif kind == TESS_MARKUP:
             fs.tessellations.append(_tess_markup(r))
         elif kind == TESS_3D_COMPRESSED:
-            from .prc_compressed import read_compressed_tessellation
-
-            fs.tessellations.append(read_compressed_tessellation(r))
+            # La teselación comprimida la lee la biblioteca nativa (nanoPRC); este lector no la conoce.
+            raise PRCError("teselación comprimida: hace falta la biblioteca nativa de PRC")
         else:
             raise PRCError(f"teselación desconocida {kind}")
         if progress is not None and index % 64 == 0:

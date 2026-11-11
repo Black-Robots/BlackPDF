@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pymupdf
 
+from .comments import put_notes, take_notes
 from .document import PdfSource, keep_protection, open_pdf, save_pdf
 from .errors import InvalidOptionError
 from .progress import ProgressCallback, report
@@ -181,6 +182,9 @@ def resize_document(
     """
     src = pymupdf.open("pdf", doc.tobytes())
     try:
+        # Las notas no se queman en la página: se apartan y vuelven como notas, en su sitio a la nueva escala.
+        notes = take_notes(src)
+        sizes = [(page.rect.width, page.rect.height) for page in src]
         src.bake()
         for page in src:
             if page.rotation:
@@ -192,6 +196,16 @@ def resize_document(
             width, height = target_size(paper, orientation, page.rect.width, page.rect.height)
             new_page = out.new_page(width=width, height=height)
             new_page.show_pdf_page(new_page.rect, src, index, keep_proportion=True)
+        def place(index: int, point: tuple[float, float]) -> tuple[float, float]:
+            # Como show_pdf_page: la página, a escala y centrada en el papel nuevo.
+            width, height = sizes[index]
+            target = out[index].rect
+            scale = min(target.width / width, target.height / height)
+            x = (target.width - width * scale) / 2 + point[0] * scale
+            y = (target.height - height * scale) / 2 + point[1] * scale
+            return x, y
+
+        put_notes(out, notes, place)
         toc = doc.get_toc(simple=True)
         if toc:
             out.set_toc(toc)

@@ -1151,7 +1151,7 @@ class DocumentTab(QWidget):
         if self.document.path and stamp is not None and self.document.path not in self._watcher.files():
             self._watcher.addPath(self.document.path)
         if stamp is None or stamp == self._disk_stamp:
-            return  # borrado (quizá lo esté volviendo a crear), o es lo mismo que ya tenemos
+            return  # borrado (quizá lo esté volviendo a crear; el sondeo lo verá), o es lo mismo que ya tenemos
         name = self.document.display_name
         if self.document.is_modified:
             self._disk_stamp = stamp

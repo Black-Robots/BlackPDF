@@ -224,3 +224,21 @@ def test_extract_keeps_web_bookmarks_and_named_destinations(tmp_path):
     assert result.get_toc() == [[1, "Web", -1], [1, "Tres", 2]], "la carpeta sin nada dentro sobra; la web no"
     item = result.get_toc(False)[1][3]["xref"]
     assert "/XYZ 0 500" in result.xref_get_key(item, "A/D")[1], "al mismo sitio que el destino con nombre"
+
+
+def test_alternating_keeps_the_form(tmp_path):
+    def with_field(path):
+        doc = pymupdf.open()
+        page = doc.new_page()
+        widget = pymupdf.Widget()
+        widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        widget.field_name = "nombre"
+        widget.rect = pymupdf.Rect(50, 50, 200, 70)
+        page.add_widget(widget)
+        doc.save(path)
+        return path
+
+    output = tmp_path / "alterno.pdf"
+    alternate_pdfs(with_field(tmp_path / "a.pdf"), with_field(tmp_path / "b.pdf"), output)
+    result = pymupdf.open(output)
+    assert result.is_form_pdf, "el formulario sigue siendo un formulario"

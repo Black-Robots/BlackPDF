@@ -43,3 +43,21 @@ def test_reports_progress(make_pdf, tmp_path):
 def test_rejects_foreign_targets():
     with pytest.raises(RuntimeError):
         run_blocking("os:system", "echo")
+
+
+def test_cancelling_removes_only_its_own_half_written_files(tmp_path):
+    """Un trabajo cortado mientras guardaba no deja su temporal en la carpeta del usuario (ni toca el de otro)."""
+    from blackpdf.core.files import remove_temporaries, temp_prefix
+
+    out = tmp_path / "salida"
+    out.mkdir()
+    mine = out / f"{temp_prefix(1234)}abc.pdf"
+    other = out / f"{temp_prefix(999)}xyz.pdf"
+    keep = out / "resultado.pdf"
+    for path in (mine, other, keep):
+        path.write_bytes(b"%PDF")
+    job = ProcessJob("blackpdf.core.merge:merge_pdfs", ([str(tmp_path / "a.pdf")], str(out / "unido.pdf")),
+                     {"carpeta": str(out)})
+    assert out in job._output_folders() and tmp_path in job._output_folders()
+    assert remove_temporaries(job._output_folders(), 1234) == 1
+    assert not mine.exists() and other.exists() and keep.exists()

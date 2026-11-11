@@ -56,6 +56,29 @@ def _default_mode() -> int:
     return 0o666 & ~current
 
 
+def temp_prefix(pid: int | None = None) -> str:
+    """Comienzo del nombre de los temporales de un proceso: si se cancela, se sabe cuáles eran suyos."""
+    return f".blackpdf-{os.getpid() if pid is None else pid}-"
+
+
+def remove_temporaries(folders, pid: int) -> int:
+    """Borra los temporales que dejó a medias el proceso `pid` (cancelado) en esas carpetas."""
+    removed = 0
+    prefix = temp_prefix(pid)
+    for folder in {Path(f) for f in folders}:
+        try:
+            leftovers = [p for p in folder.iterdir() if p.name.startswith(prefix)]
+        except OSError:
+            continue
+        for leftover in leftovers:
+            try:
+                leftover.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def atomic_write(path: str | os.PathLike, writer: Callable[[str], None]) -> Path:
     """Escribe mediante `writer(ruta_temporal)` y sustituye `path` de forma atómica.
 
@@ -68,7 +91,7 @@ def atomic_write(path: str | os.PathLike, writer: Callable[[str], None]) -> Path
     path = Path(os.path.realpath(given))
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else _default_mode()
-    fd, tmp_name = tempfile.mkstemp(prefix=".blackpdf-", suffix=path.suffix, dir=path.parent)
+    fd, tmp_name = tempfile.mkstemp(prefix=temp_prefix(), suffix=path.suffix, dir=path.parent)
     os.close(fd)
     try:
         writer(tmp_name)

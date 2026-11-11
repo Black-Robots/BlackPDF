@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import pymupdf
+from pymupdf import mupdf
 
 from . import annotation_edit, annotations, measure
 from .document import format_pdf_date
@@ -94,6 +95,88 @@ def count_comments(doc: pymupdf.Document) -> int:
     return total
 
 
+@dataclass
+class SavedNote:
+    """Una nota apartada del documento (para volver a ponerla tal cual)."""
+
+    page: int
+    point: tuple[float, float]
+    """Esquina superior izquierda de su icono, en coordenadas visibles."""
+    content: str
+    author: str
+    created: str
+    modified: str
+    color: tuple[float, float, float] | None
+    icon: str
+    page_comment: bool
+    reply_to: int | None
+    """Posición en la lista de la nota a la que responde."""
+
+
+def take_notes(doc: pymupdf.Document) -> list[SavedNote]:
+    """Saca las notas (los comentarios) del documento y las devuelve, para volver a ponerlas con `put_notes`.
+
+    Para lo que hornea las anotaciones en la página (aplanar, redimensionar): las notas son privadas y no se
+    queman en el contenido; se apartan y luego vuelven como notas.
+    """
+    saved: list[SavedNote] = []
+    for page in doc:
+        pending = [a for a in page.annots() or [] if is_comment(a)]
+        index_of = {}
+        # Cada una detrás de aquella a la que responde: al volver a ponerlas, la referencia ya existe.
+        notes = []
+        while pending:
+            ready = [a for a in pending if a.irt_xref not in {p.xref for p in pending}]
+            if not ready:
+                ready = pending  # una referencia en círculo (archivo raro): tal cual
+            notes += ready
+            pending = [a for a in pending if a not in ready]
+        for annot in notes:
+            info = annot.info or {}
+            colors = annot.colors or {}
+            stroke = colors.get("stroke")
+            visible = pymupdf.Rect(annot.rect) * page.rotation_matrix
+            index_of[annot.xref] = len(saved)
+            saved.append(SavedNote(
+                page=page.number, point=(visible.normalize().x0, visible.normalize().y0),
+                content=info.get("content") or "", author=info.get("title") or "",
+                created=info.get("creationDate") or "", modified=info.get("modDate") or "",
+                color=tuple(stroke[:3]) if stroke and len(stroke) >= 3 else None,
+                icon=doc.xref_get_key(annot.xref, "Name")[1].lstrip("/") or "Note",
+                page_comment=annotations.is_page_comment(annot),
+                reply_to=index_of.get(annot.irt_xref),
+            ))
+        for xref in sorted(index_of, reverse=True):
+            annot = next((a for a in page.annots() or [] if a.xref == xref), None)
+            if annot is not None:
+                page.delete_annot(annot)
+    return saved
+
+
+def put_notes(doc: pymupdf.Document, notes: list[SavedNote], place=None) -> None:
+    """Vuelve a poner las notas de `take_notes`. `place(página, punto)` da su sitio nuevo (si la página cambió)."""
+    created: list[int] = []
+    for note in notes:
+        point = place(note.page, note.point) if place is not None else note.point
+        page = doc[note.page]
+        annot = page.add_text_annot(pymupdf.Point(point) * page.derotation_matrix, note.content, icon=note.icon)
+        if note.color is not None:
+            annot.set_colors(stroke=note.color)
+        if note.reply_to is not None and note.reply_to < len(created):
+            annot.set_irt_xref(created[note.reply_to])
+        annotations.make_private(annot)
+        if note.page_comment:
+            annotations.mark_page_comment(annot)
+        info = {"title": note.author, "content": note.content}
+        if note.created:
+            info["creationDate"] = note.created
+        if note.modified:
+            info["modDate"] = note.modified
+        annot.set_info(**info)
+        annot.update()
+        created.append(annot.xref)
+
+
 @contextmanager
 def hidden_comments(page: pymupdf.Page) -> Iterator[None]:
     """Las notas de la página, ocultas mientras dura el bloque: lo que se imprime o se exporta no las lleva.
@@ -114,7 +197,11 @@ def hidden_comments(page: pymupdf.Page) -> Iterator[None]:
         yield
     finally:
         for xref, value in saved:
-            doc.xref_set_key(xref, "F", value if value is not None else "null")
+            if value is not None:
+                doc.xref_set_key(xref, "F", value)
+            else:
+                # No tenía /F: se quita del todo (escrita a null, la clave se quedaría en el archivo).
+                mupdf.pdf_dict_dels(mupdf.pdf_load_object(pymupdf._as_pdf_document(doc), xref), "F")
 
 
 def _find(page: pymupdf.Page, xref: int) -> pymupdf.Annot:

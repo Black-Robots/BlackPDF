@@ -367,7 +367,7 @@ class AnnotationEditor(QObject):
             return
         if self.viewer.night_mode:
             night_pixmap(pix)  # como las páginas en modo noche
-        drag.image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888).copy()
+        drag.image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888_Premultiplied).copy()
         drag.preview = frame
 
     @staticmethod
@@ -597,7 +597,7 @@ class AnnotationEditor(QObject):
             return None
         if self.viewer.night_mode:
             night_pixmap(pix)  # como las páginas en modo noche
-        return QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888).copy()
+        return QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888_Premultiplied).copy()
 
     # ---------- dibujo ----------
     def paint(self, painter: QPainter, page: int) -> None:

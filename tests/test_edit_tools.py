@@ -282,3 +282,19 @@ def test_image_watermark_opacity_combines_with_the_image_alpha(tmp_path, opacity
     alpha = 128 / 255 * opacity
     assert red == pytest.approx(255, abs=3)
     assert green == pytest.approx(255 * (1 - alpha), abs=4) and blue == green
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_watermark_lands_where_asked_on_rotated_cropped_pages(rotation):
+    """Con la CropBox desplazada (márgenes recortados) y la página girada, la marca va donde se ve arriba a la derecha."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.set_cropbox(pymupdf.Rect(50, 100, 450, 700))
+    page.set_rotation(rotation)
+    apply_watermark(doc, WatermarkOptions(text="WM", position="top-right", rotation=0, opacity=1, color=(0, 0, 0),
+                                          font_size=30, margin=10))
+    page = doc[0]
+    x0, y0, x1, y1 = dark_bbox(page)
+    width, height = page.rect.width, page.rect.height
+    assert x1 > width * 0.7 and y0 < height * 0.2, f"arriba a la derecha de lo que se ve ({x0:.0f},{y0:.0f})"
+    assert x1 <= width and y1 <= height and (x1 - x0) > (y1 - y0), "entera, dentro y derecha"

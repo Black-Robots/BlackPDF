@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pymupdf
 
+from . import annotations
 from .document import PdfSource, open_pdf, page_copy, read_file, save_pdf
 from .errors import EmptyInputError, ImageReadError, InvalidOptionError
 from .progress import ProgressCallback, report
@@ -190,7 +191,9 @@ def apply_watermark(
             report(progress, position, len(targets))
             page = doc[index]
             for visual_rect in _placements(page, stamp_rect, options):
-                rect = visual_rect * page.derotation_matrix
+                # show_pdf_page quiere el rectángulo en coordenadas de la página sin girar; derotation_matrix no
+                # tiene en cuenta una CropBox desplazada (en páginas giradas la marca salía movida o fuera).
+                rect = (visual_rect * annotations.to_pdf_matrix(page)) * page.transformation_matrix
                 page.show_pdf_page(
                     rect,
                     stamp,

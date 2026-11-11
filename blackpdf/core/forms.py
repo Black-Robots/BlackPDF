@@ -24,6 +24,7 @@ from pathlib import Path
 import pymupdf
 from pymupdf import mupdf
 
+from .comments import put_notes, take_notes
 from .annotations import to_pdf_matrix
 from .document import PdfSource, open_pdf, save_pdf
 from .errors import InvalidOptionError
@@ -752,7 +753,10 @@ def flatten_document(doc: pymupdf.Document, *, annotations: bool = True, forms: 
     """Convierte anotaciones y campos en contenido fijo de la página."""
     if not annotations and not forms:
         raise InvalidOptionError("nada que aplanar", option="flatten")
+    # Las notas son comentarios privados: no se queman en la página, siguen siendo notas.
+    notes = take_notes(doc) if annotations else []
     doc.bake(annots=annotations, widgets=forms)
+    put_notes(doc, notes)
 
 
 def flatten_pdf(

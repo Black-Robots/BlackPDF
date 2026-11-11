@@ -12,13 +12,16 @@ from __future__ import annotations
 
 import importlib
 import multiprocessing as mp
+import os
 import queue as queue_module
 import time
 import traceback
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from .core.errors import BlackPdfError, OperationCancelled
+from .core.files import remove_temporaries
 
 
 def _resolve(target: str):
@@ -107,6 +110,29 @@ class ProcessJob:
             self._process.join(timeout=2)
             if self._process.is_alive():
                 self._process.kill()
+                self._process.join(timeout=2)
+            # Cortado mientras guardaba: su temporal a medias no se queda en la carpeta del usuario.
+            remove_temporaries(self._output_folders(), self._process.pid)
+
+    def _output_folders(self) -> list[Path]:
+        """Carpetas donde el trabajo pudo escribir: las de las rutas que se le pasaron."""
+        folders = []
+
+        def visit(value) -> None:
+            if isinstance(value, (list, tuple, set)):
+                for item in value:
+                    visit(item)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    visit(item)
+            elif isinstance(value, (str, os.PathLike)):
+                path = Path(value)
+                if str(value) and (path.is_absolute() or os.sep in str(value) or path.suffix):
+                    folders.append(path if path.is_dir() else path.parent)
+
+        visit(self.args)
+        visit(self.kwargs)
+        return folders
 
     def close(self) -> None:
         if self._process is not None and self._process.pid is not None:

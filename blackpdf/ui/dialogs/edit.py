@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import os
 import re
 from pathlib import Path
 
@@ -303,12 +305,31 @@ class WatermarkForm(QWidget):
             return "" if self.text.toPlainText().strip() else self.tr("Escribe el texto de la marca de agua.")
         if not self.image.path():
             return self.tr("Elige una imagen.")
-        if not QImageReader(self.image.path()).canRead():
+        if not _image_readable(self.image.path()):
             return self.tr("No se puede abrir esa imagen. Prueba con un PNG o un JPG.")
         return ""
 
     def is_ready(self) -> bool:
         return not self.problem()
+
+
+def _image_readable(path: str) -> bool:
+    """Si la marca de agua puede usar la imagen: la lee Qt o, si no (PSD, JXR...), MuPDF, como el núcleo."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return False
+    return _readable_cached(path, stat.st_mtime_ns, stat.st_size)
+
+
+@functools.lru_cache(maxsize=16)
+def _readable_cached(path: str, _mtime: int, _size: int) -> bool:
+    if QImageReader(path).canRead():
+        return True
+    try:
+        return pymupdf.Pixmap(path).width > 0
+    except Exception:
+        return False
 
 
 class WatermarkDialog(_PreviewDialog):

@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core import certstore
+from ...core import annotations, certstore
 from ...core.signatures import (
     DEFAULT_TSA,
     CertificateError,
@@ -432,8 +432,10 @@ class CertificateSignDialog(_PreviewDialog):
                 self.reason.currentText().strip(), self.location.text().strip(), self._handwritten(),
                 stamp_text(),
             ))
-            page.show_pdf_page(rect * page.derotation_matrix, stamp, 0, rotate=page.rotation)
-            page.draw_rect(rect * page.derotation_matrix, color=(0.898, 0.282, 0.302), width=0.8, dashes="[3 2] 0")
+            # Como la firma de verdad: bien puesta también en páginas giradas con la CropBox desplazada.
+            unrotated = (rect * annotations.to_pdf_matrix(page)) * page.transformation_matrix
+            page.show_pdf_page(unrotated, stamp, 0, rotate=page.rotation)
+            page.draw_rect(unrotated, color=(0.898, 0.282, 0.302), width=0.8, dashes="[3 2] 0")
         scale = self.preview.render_scale(page.rect)
         return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
 

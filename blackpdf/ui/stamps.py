@@ -101,7 +101,7 @@ def stamp_image(choice: StampChoice, height: float, dpr: float = 1.0, subtitle: 
         core_annots.add_stamp(page, page.rect, text, choice.rgb(), sub, choice.kind)
         zoom = max(height * dpr / natural, 0.05)
         pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True, annots=True)
-        image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888).copy()
+        image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888_Premultiplied).copy()
     finally:
         doc.close()
     image.setDevicePixelRatio(dpr)

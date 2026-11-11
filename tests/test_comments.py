@@ -79,7 +79,7 @@ def test_comments_are_never_printed_or_exported():
     with hidden_comments(page):
         assert ink() == 0 and page.get_svg_image() == plain, "como si no estuvieran"
     assert ink() == before
-    assert doc.xref_get_key(foreign.xref, "F")[0] == "null", "queda como estaba: sin /F"
+    assert "/F " not in doc.xref_object(foreign.xref), "queda como estaba: sin /F (ni a null)"
 
 
 def test_replies_are_nested_and_deleted_with_parent():
@@ -187,3 +187,42 @@ def test_removing_a_text_box_border_leaves_no_trace():
     annotations.set_text_box_border(box, None)
     assert annotations.BORDER_KEY not in doc.xref_object(box.xref), "la clave ya no está, ni a null"
     assert annotations.text_box_border(box) is None
+
+
+def test_flattening_and_resizing_keep_notes_as_notes():
+    """Aplanar y redimensionar hornean los dibujos, pero las notas siguen siendo notas privadas (no se queman)."""
+    from blackpdf.core.forms import flatten_document
+    from blackpdf.core.geometry import resize_document
+
+    def build():
+        doc = build_pdf(1)
+        page = doc[0]
+        add_shape(page, "rect", (300, 300), (400, 400), color=(1, 0, 0), width=2)
+        note = add_page_comment(page, "Revisar", "Ana", point=(100, 120), color=(0.2, 0.6, 1.0), icon="Note")
+        reply = add_reply(page, note, "Hecho", "Luis")
+        add_reply(page, reply, "Gracias", "Ana")
+        add_page_comment(page, "De la página", "Eva")
+        return doc
+
+    doc = build()
+    flatten_document(doc, annotations=True, forms=True)
+    page = doc[0]
+    assert [a.type[1] for a in page.annots()] == ["Text"] * 4, "el recuadro se hornea; las notas, no"
+    roots = page_comments(page)
+    note = next(c for c in roots if c.content == "Revisar")
+    assert note.author == "Ana" and note.rect.x0 == pytest.approx(100, abs=0.5) and note.rect.y0 == pytest.approx(120, abs=0.5)
+    assert note.replies[0].content == "Hecho" and note.replies[0].replies[0].content == "Gracias"
+    assert note.color == pytest.approx((0.2, 0.6, 1.0))
+    from blackpdf.core import annotations
+
+    assert sum(annotations.is_page_comment(a) for a in page.annots()) == 1
+    assert all(not a.flags & pymupdf.PDF_ANNOT_IS_PRINT for a in page.annots())
+
+    source = build()
+    width, height = source[0].rect.width, source[0].rect.height
+    resized = resize_document(source, "A4")
+    page = resized[0]
+    note = next(c for c in page_comments(page) if c.content == "Revisar")
+    scale = min(page.rect.width / width, page.rect.height / height)
+    x0 = (page.rect.width - width * scale) / 2 + 100 * scale
+    assert note.rect.x0 == pytest.approx(x0, abs=1) and len(note.replies) == 1, "en su sitio, a la nueva escala"
