@@ -51,6 +51,8 @@ class SourceContext:
     encrypted: bool
     snapshot: Callable[[], bytes]
     document: pymupdf.Document
+    password: str | None = None
+    """Contraseña de apertura del original: el resultado de la herramienta vuelve a pedirla."""
 
 
 class ValidationError(Exception):
@@ -169,7 +171,8 @@ class SourcePicker(QWidget):
         return self.path
 
     def source_password(self) -> str | None:
-        return None if self.context is not None else self.password
+        """La del archivo elegido o, del documento abierto (que llega ya descifrado), la que pedía al abrirlo."""
+        return self.context.password if self.context is not None else self.password
 
     def original_path(self) -> str:
         if self.context is not None:
@@ -252,7 +255,7 @@ class OutputPicker(QWidget):
         layout.addWidget(self.picker)
         self._auto = True
         self.picker.edit.textEdited.connect(self._edited)
-        self.picker.button.clicked.connect(lambda: setattr(self, "_auto", False))
+        self.picker.browsed.connect(lambda _path: setattr(self, "_auto", False))  # cancelar no la fija
 
     def _edited(self, _text: str) -> None:
         self._auto = False
@@ -476,10 +479,20 @@ class ToolDialog(QDialog):
     def default_folder(self, source: SourcePicker, suffix: str | None = None) -> str:
         return str(source.folder() / f"{source.stem()}_{suffix or self.output_suffix}")
 
+    def absolute_path(self, path: str, source_paths: list[str] = ()) -> str:
+        """Lo escrito a mano: «~» es la carpeta personal y un nombre sin carpeta va junto al original (no a la
+        carpeta desde la que se lanzó BlackPDF)."""
+        target = Path(path).expanduser()
+        if not target.is_absolute():
+            base = next((Path(p).parent for p in source_paths if p), Path(settings().last_directory))
+            target = base / target
+        return str(target)
+
     def require_output(self, picker: OutputPicker, source_paths: list[str] = ()) -> str:
         path = picker.path()
         if not path:
             raise ValidationError(self.tr("Elige dónde guardar el resultado."))
+        path = self.absolute_path(path, source_paths)
         if picker.mode == "save":
             if not path.lower().endswith(".pdf"):
                 path += ".pdf"
@@ -489,6 +502,11 @@ class ToolDialog(QDialog):
                         self.tr("Elige un nombre distinto al del archivo original para no sobrescribirlo.")
                     )
         return path
+
+    def require_folder(self, picker: OutputPicker, source_paths: list[str] = ()) -> str:
+        if not picker.path():
+            raise ValidationError(self.tr("Elige la carpeta de destino."))
+        return self.absolute_path(picker.path(), source_paths)
 
     # ---------- ejecución ----------
     def refresh(self) -> None:

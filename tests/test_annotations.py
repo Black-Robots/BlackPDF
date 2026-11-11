@@ -207,3 +207,32 @@ def test_polygon():
         add_polygon(page, [(10, 10), (50, 50), (90, 90)])
     with pytest.raises(InvalidOptionError):
         add_polygon(page, [(10, 10), (50, 50)])
+
+
+def test_text_box_is_wide_enough_for_accented_text():
+    doc, page = _page(width=595, height=842)
+    text = "Año de la ñandú acción"
+    width, height = text_box_size(text, 12)
+    add_text_box(page, pymupdf.Rect(72, 72, 72 + width, 72 + height), text, 12)
+    reopened = pymupdf.open("pdf", doc.tobytes())
+    lines = [line for line in reopened[0].get_text().splitlines() if line.strip()]
+    assert lines == [text], "no salta de línea solo"
+
+
+def test_redact_text_also_removes_it_from_notes_and_comments():
+    from blackpdf.core.annotations import redact_text
+    from blackpdf.core.comments import add_reply, list_comments
+
+    doc = build_pdf(2)
+    doc[0].insert_text((72, 200), "La clave es SECRETO123", fontsize=12)
+    note = add_note(doc[0], (300, 300), "Recuerda secreto123 mañana")
+    add_reply(doc[0], note.xref, "Vale, SECRETO123", "Luis")
+    shape = add_shape(doc[1], "rect", (100, 300), (200, 400))
+    doc.xref_set_key(shape.xref, "RC", "(<body><p>SECRETO123</p></body>)")
+    shape.set_info(content="Sin SECRETO123 aquí")
+    assert redact_text(doc, "SECRETO123") == 4
+    assert "SECRETO123" not in doc[0].get_text()
+    comments = list_comments(doc)
+    texts = [comments[0].content, comments[0].replies[0].content, comments[1].content]
+    assert texts == ["Recuerda ██████████ mañana", "Vale, ██████████", "Sin ██████████ aquí"]
+    assert b"SECRETO123" not in doc.tobytes(garbage=4, expand=255).upper()

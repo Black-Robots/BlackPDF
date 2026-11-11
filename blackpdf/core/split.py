@@ -41,9 +41,10 @@ def _write_groups(
         folder = Path(out_dir)
         base = safe_filename(base_name or source_stem(source))
         outputs: list[Path] = []
+        toc = doc.get_toc(simple=False)
         for position, group in enumerate(groups):
             report(progress, position, len(groups))
-            part = extract_document(doc, group)
+            part = extract_document(doc, group, toc)
             try:
                 target = unique_path(folder / f"{base}_{_group_label(group)}.pdf")
                 outputs.append(save_pdf(part, target, garbage=4))

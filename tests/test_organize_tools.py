@@ -40,6 +40,31 @@ def test_merge_without_bookmarks(make_pdf, tmp_path):
     assert pymupdf.open(output).get_toc() == []
 
 
+def _with_toc(path, toc):
+    doc = pymupdf.open(path)
+    doc.set_toc(toc)
+    doc.saveIncr()
+    doc.close()
+    return path
+
+
+def test_merge_keeps_bookmarks_without_destination(make_pdf, tmp_path):
+    # Un marcador «carpeta» (sin destino) con hijos: soltarlo dejaba a los hijos colgando.
+    a = _with_toc(make_pdf(pages=3, name="libro.pdf"), [[1, "Parte", -1], [2, "Uno", 2], [2, "Dos", 3]])
+    output = tmp_path / "unido.pdf"
+    merge_pdfs([make_pdf(pages=1, name="portada.pdf"), a], output)
+    assert pymupdf.open(output).get_toc() == [
+        [1, "portada", 1], [1, "libro", 2], [2, "Parte", -1], [3, "Uno", 3], [3, "Dos", 4]]
+
+
+def test_merge_without_file_bookmarks_keeps_the_original_ones(make_pdf, tmp_path):
+    a = _with_toc(make_pdf(pages=2, name="a.pdf"), [[1, "Capítulo A", 2]])
+    b = _with_toc(make_pdf(pages=2, name="b.pdf"), [[1, "Capítulo B", 1], [2, "Apartado", 2]])
+    output = tmp_path / "unido.pdf"
+    merge_pdfs([a, b], output, add_bookmarks=False)
+    assert pymupdf.open(output).get_toc() == [[1, "Capítulo A", 2], [1, "Capítulo B", 3], [2, "Apartado", 4]]
+
+
 def test_merge_requires_files(tmp_path):
     with pytest.raises(EmptyInputError):
         merge_pdfs([], tmp_path / "x.pdf")
@@ -113,3 +138,89 @@ def test_extract_pages_separately(make_pdf, tmp_path):
         extract_pages_separately(source, "", tmp_path / "nada", each="range")
     with pytest.raises(InvalidRangeError):
         extract_pages_separately(source, "13", tmp_path / "fuera")
+
+
+def _linked_book(path):
+    """Seis páginas con enlaces internos (uno a una página girada), índice, metadatos y un campo."""
+    doc = pymupdf.open()
+    for number in range(1, 7):
+        page = doc.new_page()
+        page.insert_text((72, 100), f"P{number}", fontsize=24)
+    doc[3].set_rotation(90)
+    doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 80, 200, 110), "page": 3,
+                        "to": pymupdf.Point(100, 200)})
+    doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 200, 200, 230), "page": 5})
+    doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(72, 300, 200, 330), "uri": "https://a.es"})
+    doc[3].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 80, 200, 110), "page": 0})
+    doc[1].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(72, 80, 200, 110), "page": 2})
+    # Enlace a un destino con nombre (como los de LaTeX): insert_pdf no los copia.
+    doc.xref_set_key(doc.pdf_catalog(), "Names", f"<</Dests<</Names[(cap3)[{doc.page_xref(2)} 0 R/XYZ 0 500 0]]>>>>")
+    named = doc.get_new_xref()
+    doc.update_object(named, "<</Type/Annot/Subtype/Link/Rect[72 600 200 620]/Dest(cap3)>>")
+    doc.xref_set_key(doc.page_xref(1), "Annots", doc.xref_get_key(doc.page_xref(1), "Annots")[1][:-1] + f" {named} 0 R]")
+    doc.set_toc([[1, "Uno", 1], [1, "Parte", 2], [2, "Tres", 3], [2, "Cuatro", 4], [1, "Seis", 6]])
+    doc.set_metadata({"title": "Libro", "author": "Ana"})
+    widget = pymupdf.Widget()
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.field_name = "nombre"
+    widget.rect = pymupdf.Rect(72, 400, 300, 430)
+    doc[3].add_widget(widget)
+    doc.save(path)
+    return path
+
+
+def _links(doc):
+    return [sorted((link["kind"], link.get("page", link.get("uri"))) for link in page.get_links()) for page in doc]
+
+
+def test_extract_keeps_links_bookmarks_and_metadata(tmp_path):
+    source = _linked_book(tmp_path / "libro.pdf")
+    output = tmp_path / "extraido.pdf"
+    extract_pages(source, "4,1,2-3", output)
+    doc = pymupdf.open(output)
+    assert page_labels(doc) == ["P4", "P1", "P2", "P3"]
+    assert _links(doc) == [[(1, 1)], [(1, 0), (2, "https://a.es")], [(1, 3), (1, 3)], []], \
+        "los enlaces entre páginas extraídas siguen; los que iban a la 6 se quitan"
+    original = pymupdf.open(source)
+    same_place = [next(link["to"] for link in d[i].get_links() if link["kind"] == pymupdf.LINK_GOTO)
+                  for d, i in ((original, 0), (doc, 1))]
+    assert same_place[0] == same_place[1], "al mismo sitio de la página girada"
+    assert doc.get_toc() == [[1, "Uno", 2], [1, "Parte", 3], [2, "Tres", 4], [2, "Cuatro", 1]]
+    assert doc.metadata["title"] == "Libro" and doc.metadata["author"] == "Ana"
+    assert doc.is_form_pdf and [w.field_name for w in doc[0].widgets()] == ["nombre"]
+    extract_pages(source, "4,1,3", output)
+    assert pymupdf.open(output).get_toc() == [[1, "Uno", 2], [1, "Tres", 3], [1, "Cuatro", 1]], \
+        "sin «Parte», sus hijos suben de nivel"
+
+
+def test_split_keeps_links_inside_each_part(tmp_path):
+    source = _linked_book(tmp_path / "libro.pdf")
+    first, second = split_by_ranges(source, "1-2,3-6", tmp_path / "partes")
+    assert _links(pymupdf.open(first)) == [[(2, "https://a.es")], []]
+    assert _links(pymupdf.open(second)) == [[], [], [], []]
+    assert pymupdf.open(second).get_toc() == [[1, "Tres", 1], [1, "Cuatro", 2], [1, "Seis", 4]]
+    assert pymupdf.open(first).get_toc() == [[1, "Uno", 1], [1, "Parte", 2]], "«Parte» lleva a la página 2"
+    assert pymupdf.open(second).metadata["title"] == "Libro"
+    parts = split_every(source, 3, tmp_path / "trozos")
+    assert _links(pymupdf.open(parts[0])) == [[(2, "https://a.es")], [(1, 2), (1, 2)], []]
+    assert pymupdf.open(parts[0]).get_toc() == [[1, "Uno", 1], [1, "Parte", 2], [2, "Tres", 3]]
+
+
+def test_extract_keeps_web_bookmarks_and_named_destinations(tmp_path):
+    doc = pymupdf.open()
+    for number in range(1, 4):
+        doc.new_page().insert_text((72, 100), f"P{number}")
+    doc.xref_set_key(doc.pdf_catalog(), "Names", f"<</Dests<</Names[(cap3)[{doc.page_xref(2)} 0 R/XYZ 0 500 0]]>>>>")
+    doc.set_toc([[1, "Web", -1, {"kind": pymupdf.LINK_URI, "uri": "https://a.es"}], [1, "Carpeta", -1],
+                 [2, "Dos", 2], [1, "Tres", 3]])
+    named = doc.get_toc(False)[3][3]["xref"]
+    doc.xref_set_key(named, "A", "null")
+    doc.xref_set_key(named, "Dest", "(cap3)")
+    source = tmp_path / "libro.pdf"
+    doc.save(source)
+    output = tmp_path / "extraido.pdf"
+    extract_pages(source, "1,3", output)
+    result = pymupdf.open(output)
+    assert result.get_toc() == [[1, "Web", -1], [1, "Tres", 2]], "la carpeta sin nada dentro sobra; la web no"
+    item = result.get_toc(False)[1][3]["xref"]
+    assert "/XYZ 0 500" in result.xref_get_key(item, "A/D")[1], "al mismo sitio que el destino con nombre"

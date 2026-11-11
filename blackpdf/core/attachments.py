@@ -65,14 +65,22 @@ def safe_filename(name: str, fallback: str = "adjunto") -> str:
     return name[:200] or fallback
 
 
+def _readable(text: str) -> str:
+    """Nombre tal como es: PyMuPDF 1.28 lee los nombres en UTF-8 como si fueran Latin-1 («aÃ±o.txt»)."""
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
 def _page_attachments(doc: pymupdf.Document) -> list[Attachment]:
     items = []
     for page in doc:
         for annot in page.annots(types=[pymupdf.PDF_ANNOT_FILE_ATTACHMENT]):
             info = annot.file_info
             description = info.get("description") or annot.info.get("content") or ""
-            filename = info.get("filename") or f"adjunto-{annot.xref}"
-            rect = annot.rect
+            filename = _readable(info.get("filename") or "") or f"adjunto-{annot.xref}"
+            rect = annot.rect * page.rotation_matrix
             items.append(Attachment(KIND_PAGE, str(annot.xref), filename, int(info.get("size", -1) or -1),
                                     description, page.number, annot.xref, (rect.x0, rect.y0, rect.x1, rect.y1)))
     return items
@@ -82,8 +90,9 @@ def list_attachments(doc: pymupdf.Document) -> list[Attachment]:
     """Adjuntos del documento y de sus páginas, en este orden."""
     items = []
     for name in doc.embfile_names():
+        # `name` se guarda tal cual lo da PyMuPDF: es con el que lo encuentra embfile_get.
         info = doc.embfile_info(name)
-        filename = info.get("ufilename") or info.get("filename") or name
+        filename = _readable(info.get("ufilename") or info.get("filename") or name)
         items.append(Attachment(KIND_DOCUMENT, name, filename, int(info.get("size", -1) or -1),
                                 info.get("description") or ""))
     return items + _page_attachments(doc)
@@ -147,19 +156,19 @@ def save_all(doc: pymupdf.Document, attachments: list[Attachment], folder: str) 
 
 
 def add_attachment(doc: pymupdf.Document, path: str, description: str = "") -> str:
-    """Adjunta un archivo al documento. Devuelve su nombre interno (único)."""
+    """Adjunta un archivo al documento. Devuelve su nombre interno (único), el de `Attachment.name`."""
     source = Path(path)
     try:
         data = source.read_bytes()
     except OSError as exc:
         raise FileOpenError(str(exc), path=path) from exc
-    existing = set(doc.embfile_names())
+    existing = {_readable(name) for name in doc.embfile_names()}
     name, number = source.name, 2
     while name in existing:
         name = f"{source.stem} ({number}){source.suffix}"
         number += 1
     doc.embfile_add(name, data, filename=source.name, ufilename=source.name, desc=description or None)
-    return name
+    return next((key for key in doc.embfile_names() if _readable(key) == name), name)
 
 
 def remove_attachment(doc: pymupdf.Document, attachment: Attachment) -> None:

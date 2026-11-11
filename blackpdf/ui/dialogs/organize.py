@@ -199,9 +199,7 @@ class SplitDialog(_SingleSourceDialog):
 
     def job(self):
         source = self.require_source()
-        folder = self.output.path()
-        if not folder:
-            raise ValidationError(self.tr("Elige la carpeta de destino."))
+        folder = self.require_folder(self.output, [self.source.original_path()])
         kwargs = {"base_name": self.source.stem(), **self.common_kwargs()}
         mode = self.mode.value()
         if mode == "ranges":
@@ -352,9 +350,7 @@ class ExtractDialog(_SingleSourceDialog):
         if not mode:
             output = self.require_output(self.output_file, [self.source.original_path()])
             return "blackpdf.core.split:extract_pages", (source, self.ranges.text(), output), self.common_kwargs()
-        folder = self.output_folder.path()
-        if not folder:
-            raise ValidationError(self.tr("Elige la carpeta de destino."))
+        folder = self.require_folder(self.output_folder, [self.source.original_path()])
         kwargs = {"each": mode, "base_name": self.source.stem(), **self.common_kwargs()}
         return "blackpdf.core.split:extract_pages_separately", (source, self.ranges.text(), folder), kwargs
 

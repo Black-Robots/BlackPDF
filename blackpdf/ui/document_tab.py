@@ -24,12 +24,12 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import pages as core_pages
-from ..core.errors import BlackPdfError
-from ..core.document import needs_password, document_info
+from ..core.errors import BlackPdfError, WrongPasswordError
+from ..core.document import document_info, is_pdf_file, needs_password, open_pdf
 from ..core.ranges import format_page_ranges
 from . import formatting, icons, tasks, theme
 from .annotation_bar import TOOL_SHORTCUTS, AnnotationBar
-from .dialogs.common import PropertiesDialog, ask_password, confirm_discard
+from .dialogs.common import PropertiesDialog, ask_password, confirm_discard, confirm_unapplied
 from .dialogs.signature import SignatureDialog
 from .document import PdfDocument
 from .errors import show_crash, show_error
@@ -56,9 +56,11 @@ from .widgets import (
     SegmentedControl,
     SplitButton,
     Toast,
+    ask_save_path,
     open_filter,
     pdf_filter,
     separator,
+    shortcut_hints,
 )
 
 MIN_LIVE_VIEW = 520
@@ -311,6 +313,7 @@ class DocumentTab(QWidget):
         self.save_button.clicked.connect(self.save)
         self.save_button.menu.addAction(icons.icon("save"), self.tr("Guardar como..."), QKeySequence("Ctrl+Shift+S"),
                                         self.save_as)
+        shortcut_hints(self.save_button.menu)
         self.undo_button = self._button("undo-2", self.tr("Deshacer"), self.undo, "Ctrl+Z")
         self.redo_button = self._button("redo-2", self.tr("Rehacer"), self.redo, "Ctrl+Y")
         layout.addWidget(self.save_button)
@@ -406,6 +409,7 @@ class DocumentTab(QWidget):
         menu.addSeparator()
         menu.addAction(icons.icon("hash"), self.tr("Etiquetas de página..."), lambda: self.edit_page_labels())
         menu.addAction(icons.icon("info"), self.tr("Propiedades del documento"), QKeySequence("Ctrl+D"), self.show_properties)
+        shortcut_hints(menu)
 
     def set_tools_menu(self, entries: list[tuple[str, str, str]]) -> None:
         """Entradas (id, icono, título) del menú Herramientas."""
@@ -615,9 +619,10 @@ class DocumentTab(QWidget):
             return
         self.set_comments_visible(not self._comments_shown)
 
-    def set_comments_visible(self, visible: bool) -> None:
+    def set_comments_visible(self, visible: bool, remember: bool = True) -> None:
         self._comments_shown = visible
-        settings().comments_visible = visible
+        if remember:
+            settings().comments_visible = visible
         self.comments_button.setChecked(visible)
         self._animate_panel(self._comments_anim, self.comments_frame, self.splitter.sizes()[2],
                             self._comments_width if visible else 0)
@@ -1021,6 +1026,10 @@ class DocumentTab(QWidget):
             return
         visible = not self._sidebar_open()
         settings().sidebar_visible = visible
+        self._slide_sidebar(visible)
+
+    def _slide_sidebar(self, visible: bool) -> None:
+        """Abre o cierra el panel lateral sin cambiar la preferencia guardada."""
         self.sidebar_button.setChecked(visible)
         self._animate_sidebar(self.splitter.sizes()[0], self._sidebar_width if visible else 0)
 
@@ -1050,12 +1059,13 @@ class DocumentTab(QWidget):
         # Si las páginas se quedarían en una franja estrecha, los otros paneles se apartan mientras tanto.
         room = sum(sizes) - sizes[0] - sizes[2] - width
         if self._sidebar_open() and room < MIN_LIVE_VIEW:
+            # Solo mientras dura: si se cierra la aplicación con el panel abierto, no se recuerdan cerrados.
             self._sidebar_hidden_for_live = True
-            self.toggle_sidebar()
+            self._slide_sidebar(False)
             room += sizes[0]
         if self._comments_shown and room < MIN_LIVE_VIEW:
             self._comments_hidden_for_live = True
-            self.set_comments_visible(False)
+            self.set_comments_visible(False, remember=False)
         self._animate_panel(self._live_anim, self.live_frame, sizes[3], width)
         panel.apply_button.setFocus()
 
@@ -1104,11 +1114,12 @@ class DocumentTab(QWidget):
         self._closing_live = True
         if self._sidebar_hidden_for_live:
             self._sidebar_hidden_for_live = False
-            if not self._sidebar_open() and not self._organizing:
-                self.toggle_sidebar()
+            # Si mientras tanto se cerró a mano (F4), se respeta.
+            if not self._sidebar_open() and not self._organizing and settings().sidebar_visible:
+                self._slide_sidebar(True)
         if self._comments_hidden_for_live:
             self._comments_hidden_for_live = False
-            if not self._comments_shown and not self._organizing:
+            if not self._comments_shown and not self._organizing and settings().comments_visible:
                 self.set_comments_visible(True)
         if animate:
             self._animate_panel(self._live_anim, self.live_frame, self.splitter.sizes()[3], 0)
@@ -1207,6 +1218,8 @@ class DocumentTab(QWidget):
         if left >= 160:
             self._sidebar_width = left
             settings().sidebar_width = left
+        if index == 1 and (left > 20) != settings().sidebar_visible:
+            settings().sidebar_visible = left > 20  # abierto o cerrado arrastrando el divisor, como con F4
         self.sidebar_button.setChecked(left > 20)
         if index == 2:
             if right >= 240:
@@ -1219,7 +1232,9 @@ class DocumentTab(QWidget):
 
     def set_sidebar_visible(self, visible: bool) -> None:
         self.toolbar.setVisible(visible)
-        self._set_panel_widths(left=self._sidebar_width if visible and settings().sidebar_visible else 0,
+        # Organizando, las miniaturas ya son la cuadrícula; con una herramienta en directo, se apartó para dar sitio.
+        left = visible and settings().sidebar_visible and not self._organizing and not self._sidebar_hidden_for_live
+        self._set_panel_widths(left=self._sidebar_width if left else 0,
                                right=self._comments_width if visible and self._comments_shown else 0)
 
     def toggle_annotation_bar(self) -> None:
@@ -1433,7 +1448,10 @@ class DocumentTab(QWidget):
     # Páginas
     # ======================================================================
     def target_pages(self) -> list[int]:
-        selected = self.page_view().selected_pages()
+        view = self.page_view()
+        # Una selección de miniaturas que no se ve (panel cerrado o en otra vista) no cuenta: Ctrl+Mayús+R giraría
+        # páginas elegidas hace rato. Entonces vale la página que se está viendo.
+        selected = view.selected_pages() if view.isVisible() and not view.visibleRegion().isEmpty() else []
         return selected if selected else [self.viewer.current_page]
 
     def _edit(self, label: str, operation, pages=None, rewrite: bool = False):
@@ -1469,6 +1487,9 @@ class DocumentTab(QWidget):
     def move_pages(self, rows: list, target: int) -> None:
         if not rows:
             return
+        order = core_pages.moved_order(self.document.page_count, sorted(set(rows)), target)
+        if order == list(range(self.document.page_count)):
+            return  # soltada en su sitio: ni cambio ni paso de deshacer
         result = self._edit(self.tr("Mover páginas"), lambda doc: core_pages.move_pages(doc, rows, target))
         if result:
             QTimer.singleShot(0, lambda: self.page_view().select_pages(result))
@@ -1502,10 +1523,17 @@ class DocumentTab(QWidget):
         for path in paths:
             password = None
             try:
-                if path.lower().endswith(".pdf") and needs_password(path):
-                    password = ask_password(self, path)
-                    if password is None:
-                        return
+                if is_pdf_file(path) and needs_password(path):
+                    retry = False
+                    while True:  # una contraseña equivocada se vuelve a pedir, sin repetir toda la inserción
+                        password = ask_password(self, path, retry)
+                        if password is None:
+                            return
+                        try:
+                            open_pdf(path, password).close()
+                            break
+                        except WrongPasswordError:
+                            retry = True
             except BlackPdfError as exc:
                 show_error(self, exc)
                 return
@@ -1520,11 +1548,7 @@ class DocumentTab(QWidget):
                 position += len(added)
             return inserted
 
-        try:
-            result = self.document.edit(self.tr("Insertar páginas"), operation)
-        except BlackPdfError as exc:
-            show_error(self, exc)
-            return
+        result = self._edit(self.tr("Insertar páginas"), operation)
         if result:
             count = len(result)
             text = self.tr("1 página añadida") if count == 1 else self.tr("{0} páginas añadidas").format(count)
@@ -1543,7 +1567,8 @@ class DocumentTab(QWidget):
         box.setWindowTitle(self.tr("Censurar"))
         box.setText("<b>" + self.tr("¿Censurar {0} apariciones de «{1}»?").format(count, query) + "</b>")
         box.setInformativeText(self.tr(
-            "El texto se eliminará del documento y quedará un recuadro negro en su lugar. "
+            "El texto se eliminará del documento, también de las notas y los comentarios, y en las páginas quedará "
+            "un recuadro negro en su lugar. "
             "Puedes deshacerlo con Ctrl+Z mientras no cierres el documento."))
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
         box.button(QMessageBox.StandardButton.Yes).setText(self.tr("Censurar"))
@@ -1599,7 +1624,8 @@ class DocumentTab(QWidget):
             view.select_pages([index.row()])
         menu = QMenu(self)
         self._page_actions(menu)
-        menu.exec(view.viewport().mapToGlobal(pos))
+        shortcut_hints(menu).exec(view.viewport().mapToGlobal(pos))
+        menu.deleteLater()
 
     def _viewer_menu(self, global_pos, hit) -> None:
         menu = QMenu(self)
@@ -1636,7 +1662,8 @@ class DocumentTab(QWidget):
             menu.addSeparator()
         menu.addAction(icons.icon("move-horizontal"), self.tr("Ajustar al ancho"), lambda: self.viewer.set_fit_mode("width"))
         menu.addAction(icons.icon("scan"), self.tr("Página completa"), lambda: self.viewer.set_fit_mode("page"))
-        menu.exec(global_pos)
+        shortcut_hints(menu).exec(global_pos)
+        menu.deleteLater()
 
     def _comment_at(self, page: int, point) -> None:
         from PySide6.QtWidgets import QInputDialog
@@ -1690,9 +1717,22 @@ class DocumentTab(QWidget):
     def redo(self) -> None:
         self.document.redo()
 
+    def _settle_live_tool(self) -> bool:
+        """Guardar con el panel en directo abierto: se pregunta si aplicarlo, porque las páginas ya lo enseñan."""
+        panel = self.live_panel
+        if panel is None or self._closing_live or not panel.tool.form.is_ready():
+            return True
+        answer = confirm_unapplied(self, panel.tool.title())
+        if answer == QMessageBox.StandardButton.Save:
+            self.apply_live_tool()
+            return self.live_panel is None or self._closing_live  # si no se pudo aplicar, no se guarda
+        return answer == QMessageBox.StandardButton.Discard
+
     def save(self) -> bool:
+        if not self._settle_live_tool():
+            return False
         if not self.document.path:
-            return self.save_as()
+            return self._choose_path_and_save()
         if not self.document.is_modified:
             # Nunca se reescribe un archivo sin cambios (rompería, por ejemplo, sus firmas digitales).
             Toast.show_message(self.window(), self.tr("No hay cambios que guardar"), duration=1800)
@@ -1708,16 +1748,33 @@ class DocumentTab(QWidget):
         return self._save_to(self.document.path)
 
     def save_as(self) -> bool:
+        return self._settle_live_tool() and self._choose_path_and_save()
+
+    def _choose_path_and_save(self) -> bool:
         suggested = self.document.suggested_path
         if not Path(suggested).is_absolute():
             suggested = str(Path(settings().last_directory) / suggested)
-        path, _ = QFileDialog.getSaveFileName(self, self.tr("Guardar como"), suggested, pdf_filter())
+        path = ask_save_path(self, self.tr("Guardar como"), suggested, pdf_filter())
         if not path:
             return False
-        if not path.lower().endswith(".pdf"):
-            path += ".pdf"
         settings().last_directory = path
+        if self._open_elsewhere(path):
+            QMessageBox.warning(self, self.tr("Guardar como"), self.tr(
+                "«{0}» está abierto en otra pestaña. Ciérrala antes de sustituirlo, o guarda con otro nombre."
+            ).format(Path(path).name))
+            return False
         return self._save_to(path)
+
+    def _open_elsewhere(self, path: str) -> bool:
+        """Si ese archivo está abierto en otra pestaña: guardar encima dejaría dos pestañas con el mismo archivo."""
+        if self.documents_provider is None:
+            return False
+        try:
+            target = Path(path).resolve()
+            return any(document is not self.document and document.path and Path(document.path).resolve() == target
+                       for _name, document in self.documents_provider())
+        except OSError:
+            return False
 
     def _save_to(self, path: str) -> bool:
         self.viewer.setCursor(Qt.CursorShape.WaitCursor)
@@ -1803,6 +1860,7 @@ class DocumentTab(QWidget):
             menu.addAction(icons.icon("box"), self.tr("Página {0} · {1}").format(item.page + 1, item.format),
                            lambda i=item: self.open_model(i))
         menu.exec(QCursor.pos())
+        menu.deleteLater()
 
     # ---------- insertar modelos 3D ----------
     def insert_model_3d(self, path: str = "", already_attached: bool = False) -> None:
@@ -1910,6 +1968,8 @@ class DocumentTab(QWidget):
 
     def shutdown(self) -> None:
         self.remember_position()
+        for window in list(self._model_windows.values()):
+            window.close()
         if self.split_pane is not None:
             self.split_pane.shutdown()
         self.search_controller.stop()

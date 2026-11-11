@@ -27,7 +27,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
-    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -48,7 +47,7 @@ from . import formatting, icons, platform, tasks, theme
 from .errors import show_crash, show_error
 from .settings import settings
 from .keys import shortcut_text
-from .widgets import Button, IconButton, Toast, label, pdf_filter, separator
+from .widgets import Button, IconButton, Toast, ask_save_path, label, pdf_filter, separator
 
 SAFE_TO_OPEN = frozenset((
     ".txt", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".log", ".ini", ".toml", ".html", ".htm",
@@ -700,11 +699,9 @@ class MarkdownTab(QWidget):
         if self._export_task is not None:
             return
         suggested = unique_path(Path(self.path).with_suffix(".pdf"))
-        output, _ = QFileDialog.getSaveFileName(self, self.tr("Exportar a PDF"), str(suggested), pdf_filter())
+        output = ask_save_path(self, self.tr("Exportar a PDF"), str(suggested), pdf_filter())
         if not output:
             return
-        if not output.lower().endswith(".pdf"):
-            output += ".pdf"
         settings().last_directory = output
         self.export_button.setEnabled(False)
         task = tasks.start("blackpdf.core.markdown:export_pdf", self.path, output)

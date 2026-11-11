@@ -55,6 +55,8 @@ class Permissions:
 
 
 MIN_PASSWORD_LENGTH = 1
+MAX_PASSWORD_LENGTH = 40
+"""MuPDF no escribe contraseñas más largas."""
 
 
 def encryption_options(
@@ -65,6 +67,8 @@ def encryption_options(
     """Opciones de `Document.save` para cifrar con AES-256."""
     if len(user_password) < MIN_PASSWORD_LENGTH:
         raise InvalidOptionError("contraseña vacía", option="password")
+    if max(len(user_password), len(owner_password)) > MAX_PASSWORD_LENGTH:
+        raise InvalidOptionError("contraseña demasiado larga", option="password_length", limit=MAX_PASSWORD_LENGTH)
     permissions = permissions or Permissions()
     if not owner_password:
         # Sin contraseña de propietario explícita: si hay restricciones se

@@ -209,6 +209,16 @@ def test_signing_encrypted_pdf(certificate, tmp_path):
     assert list_signatures(output)[0].intact
 
 
+def test_signing_restricted_pdf_without_open_password(certificate, tmp_path):
+    """Solo contraseña de propietario: MuPDF lo abre sin pedir nada, pero pyHanko no puede añadirle la firma."""
+    restricted = tmp_path / "restringido.pdf"
+    build_pdf(1).save(restricted, encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="dueño", user_pw="",
+                      permissions=pymupdf.PDF_PERM_PRINT)
+    output = tmp_path / "firmado.pdf"
+    sign_pdf(restricted, output, certificate, PASSWORD)
+    assert list_signatures(output)[0].intact
+
+
 def test_incremental_save_keeps_signature_valid(certificate, document, tmp_path):
     from blackpdf.core.document import restore, save_incremental
 

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .document import PdfSource, open_pdf, save_pdf
+from .document import PdfSource, keep_protection, open_pdf, save_pdf
 from .errors import InvalidOptionError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -195,6 +195,7 @@ def resize_document(
         toc = doc.get_toc(simple=True)
         if toc:
             out.set_toc(toc)
+        keep_protection(out, doc)
         return out
     finally:
         src.close()

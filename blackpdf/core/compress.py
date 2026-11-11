@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from .document import PdfSource, open_pdf, source_size
+from .document import PdfSource, kept_protection, open_pdf, source_size
 from .errors import WriteError
 from .files import atomic_write
 from .progress import ProgressCallback, report
@@ -90,6 +90,7 @@ def compress_bytes(
             deflate_images=True,
             deflate_fonts=True,
             use_objstms=1,
+            **kept_protection(doc),
         )
         report(progress, 3, 4)
         return data

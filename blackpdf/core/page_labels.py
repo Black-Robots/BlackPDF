@@ -55,10 +55,32 @@ def format_number(style: str, number: int) -> str:
 
 
 def read_rules(doc: pymupdf.Document) -> list[LabelRule]:
-    rules = []
-    for item in doc.get_page_labels() or []:
-        rules.append(LabelRule(int(item.get("startpage", 0)), item.get("style", "") or "",
-                               item.get("prefix", "") or "", int(item.get("firstpagenum", 1) or 1)))
+    # Se recorre el árbol a mano: get_page_labels de PyMuPDF no decodifica el prefijo (tildes, UTF-16,
+    # paréntesis) y solo baja un nivel de /Kids.
+    from pymupdf import mupdf
+
+    pdf = pymupdf._as_pdf_document(doc)
+    tree = mupdf.pdf_dict_gets(mupdf.pdf_dict_gets(mupdf.pdf_trailer(pdf), "Root"), "PageLabels")
+    rules: list[LabelRule] = []
+
+    def walk(node, depth: int) -> None:
+        if depth > 32 or not mupdf.pdf_is_dict(node):
+            return
+        nums = mupdf.pdf_dict_gets(node, "Nums")
+        for i in range(0, mupdf.pdf_array_len(nums) - 1, 2):
+            rule = mupdf.pdf_array_get(nums, i + 1)
+            if not mupdf.pdf_is_dict(rule):
+                continue
+            first = mupdf.pdf_dict_gets(rule, "St")
+            rules.append(LabelRule(mupdf.pdf_to_int(mupdf.pdf_array_get(nums, i)),
+                                   mupdf.pdf_to_name(mupdf.pdf_dict_gets(rule, "S")),
+                                   mupdf.pdf_to_text_string(mupdf.pdf_dict_gets(rule, "P")),
+                                   mupdf.pdf_to_int(first) if mupdf.pdf_is_int(first) else 1))
+        kids = mupdf.pdf_dict_gets(node, "Kids")
+        for i in range(mupdf.pdf_array_len(kids)):
+            walk(mupdf.pdf_array_get(kids, i), depth + 1)
+
+    walk(tree, 0)
     return sorted(rules, key=lambda rule: rule.start)
 
 
@@ -93,8 +115,21 @@ def validate(rules: list[LabelRule], page_count: int) -> list[LabelRule]:
 def set_rules(doc: pymupdf.Document, rules: list[LabelRule]) -> None:
     """Sustituye las etiquetas del documento (sin reglas, se quitan)."""
     rules = validate(rules, doc.page_count)
-    doc.set_page_labels([{"startpage": r.start, "style": r.style, "prefix": r.prefix, "firstpagenum": r.first}
-                         for r in rules])
+    if not rules:
+        doc.set_page_labels([])
+        return
+    # set_page_labels de PyMuPDF escribe el prefijo sin escapar ni codificar: «(» rompe el diccionario.
+    nums = "".join(f"{r.start}<<{'/S/' + r.style if r.style else ''}"
+                   f"{'/P' + _pdf_text(r.prefix) if r.prefix else ''}{f'/St {r.first}' if r.first > 1 else ''}>>"
+                   for r in rules)
+    doc.xref_set_key(doc.pdf_catalog(), "PageLabels", f"<</Nums[{nums}]>>")
+
+
+def _pdf_text(text: str) -> str:
+    """Cadena PDF que todos los lectores entienden igual: ASCII escapado o, si no, UTF-16."""
+    if all(32 <= ord(char) < 127 for char in text):
+        return pymupdf.get_pdf_str(text)
+    return "<feff" + text.encode("utf-16-be").hex() + ">"
 
 
 def find_page(labels: list[str] | None, text: str, page_count: int) -> int | None:
@@ -107,6 +142,6 @@ def find_page(labels: list[str] | None, text: str, page_count: int) -> int | Non
         for index, value in enumerate(labels):
             if value.casefold() == lowered:
                 return index
-    if text.isdigit() and 1 <= int(text) <= page_count:
+    if text.isdecimal() and 1 <= int(text) <= page_count:
         return int(text) - 1
     return None

@@ -9,6 +9,7 @@ from blackpdf.core.pages import (
     insert_blank_page,
     insert_pdf_pages,
     move_pages,
+    moved_order,
     reorder_pages,
     rotate_pages,
     rotate_pdf,
@@ -124,3 +125,73 @@ def test_rotate_pdf_tool(make_pdf, tmp_path):
     rotate_pdf(make_pdf(pages=3), output, 270, pages="2-3")
     doc = pymupdf.open(output)
     assert [p.rotation for p in doc] == [0, 270, 270]
+
+
+def test_moved_order_tells_when_nothing_moves():
+    assert moved_order(4, [1], 1) == [0, 1, 2, 3] == moved_order(4, [1], 2), "soltada en su sitio"
+    assert moved_order(4, [0, 1], 4) == [2, 3, 0, 1]
+
+
+def test_duplicate_and_insert_keep_comment_replies(tmp_path):
+    from blackpdf.core.annotations import add_shape
+    from blackpdf.core.comments import add_page_comment, add_reply, page_comments
+
+    doc = build_pdf(1)
+    page = doc[0]
+    root = add_page_comment(page, "Comentario raíz", "Ana", (100, 100))
+    reply = add_reply(page, root, "Respuesta", "Luis")
+    add_reply(page, reply, "Respuesta a la respuesta", "Eva")
+    shape = add_shape(page, "rect", (200, 200), (300, 300))
+    add_reply(page, shape.xref, "Sobre el recuadro", "Eva")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    path = tmp_path / "comentado.pdf"
+    doc.save(path)
+
+    def threads(page):
+        def tree(comment):
+            return (comment.content, [tree(r) for r in comment.replies])
+        return sorted(tree(c) for c in page_comments(page))
+
+    expected = threads(doc[0])
+    assert expected == sorted([("", [("Sobre el recuadro", [])]),
+                               ("Comentario raíz", [("Respuesta", [("Respuesta a la respuesta", [])])])])
+    duplicate_pages(doc, [0])
+    assert threads(doc[0]) == expected and threads(doc[1]) == expected
+    reply_xrefs = [a.irt_xref for a in doc[1].annots() if a.irt_xref]
+    assert reply_xrefs and all(x in [a.xref for a in doc[1].annots()] for x in reply_xrefs), "en la copia"
+    insert_pdf_pages(doc, str(path), 2)
+    assert doc.page_count == 3 and threads(doc[2]) == expected
+
+
+def test_insert_damaged_pdf_is_a_clear_error(tmp_path):
+    from blackpdf.core.errors import NotPdfError
+
+    data = build_pdf(6).tobytes()
+    path = tmp_path / "truncado.pdf"
+    path.write_bytes(data[: len(data) // 2])
+    doc = build_pdf(2)
+    with pytest.raises(NotPdfError) as error:
+        insert_pdf_pages(doc, str(path), 1)
+    assert error.value.params.get("path") == str(path)
+
+
+def test_moving_pages_keeps_attachments_form_labels_and_the_rest_of_the_catalog():
+    doc = build_pdf(3)
+    doc.embfile_add("a.txt", b"hola")
+    widget = pymupdf.Widget()
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+    widget.field_name = "nombre"
+    widget.field_value = "Ana"
+    widget.rect = pymupdf.Rect(72, 100, 200, 120)
+    doc[0].add_widget(widget)
+    doc.set_page_labels([{"startpage": 0, "prefix": "A-", "style": "D", "firstpagenum": 1}])
+    doc.xref_set_key(doc.pdf_catalog(), "Lang", "(es-ES)")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    move_pages(doc, [0], 3)
+    reorder_pages(doc, [2, 0, 1])
+    saved = pymupdf.open("pdf", doc.tobytes(garbage=3))
+    assert saved.embfile_count() == 1 and saved.embfile_get("a.txt") == b"hola"
+    assert saved.is_form_pdf and [w.field_value for p in saved for w in p.widgets()] == ["Ana"]
+    assert [p.get_label() for p in saved] == ["A-1", "A-2", "A-3"]
+    assert saved.xref_get_key(saved.pdf_catalog(), "Lang") == ("string", "es-ES")
+    assert page_labels(saved) == ["P1", "P2", "P3"]

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLineEdit, QProgressBar, QWidget
 
-from ...core.security import Permissions
+from ...core.errors import BlackPdfError
+from ...core.security import MAX_PASSWORD_LENGTH, Permissions, is_encrypted
 from ..widgets import IconButton, label
 from .base import ValidationError
 from .organize import _SingleSourceDialog
@@ -111,12 +113,23 @@ class ProtectDialog(_SingleSourceDialog):
         grid.addWidget(label(self.tr(
             "Con la contraseña de propietario se pueden quitar las restricciones más adelante. "
             "Si la dejas vacía se genera una aleatoria."), "caption", wrap=True), 4, 0, 1, 2)
+        self.same_owner = label(self.tr(
+            "Es la misma que la de apertura: quien pueda abrir el documento podrá quitar las restricciones. "
+            "Usa otra o déjala vacía."), "error", wrap=True)
+        self.same_owner.setVisible(False)
+        grid.addWidget(self.same_owner, 5, 0, 1, 2)
         self.permissions_box.setVisible(False)
         self.form.addWidget(self.permissions_box)
         self.restrict.toggled.connect(self.permissions_box.setVisible)
         self.add_output()
+        for field in (self.password, self.confirm, self.owner):
+            field.edit.setMaxLength(MAX_PASSWORD_LENGTH)
         self.password.edit.textChanged.connect(self._password_changed)
         self.confirm.edit.textChanged.connect(lambda _: self.refresh())
+        self.owner.edit.textChanged.connect(lambda _: self.refresh())
+        self.restrict.toggled.connect(lambda _: self.refresh())
+        # Al desplegar las restricciones el diálogo crece, en vez de esconderlas tras una barra de desplazamiento.
+        self.restrict.toggled.connect(lambda _: QTimer.singleShot(0, self._fit_to_content))
         self.finish_build()
 
     def _password_changed(self, text: str) -> None:
@@ -126,6 +139,15 @@ class ProtectDialog(_SingleSourceDialog):
         self.strength.setText(names[score] if text else "")
         self.meter.setVisible(bool(text))
         self.refresh()
+
+    def refresh(self):
+        if hasattr(self, "same_owner"):
+            # Con las dos iguales, las restricciones no sirven de nada.
+            same = self.restrict.isChecked() and bool(self.owner.text()) and self.owner.text() == self.password.text()
+            if same != self.same_owner.isVisibleTo(self):
+                self.same_owner.setVisible(same)
+                QTimer.singleShot(0, self._fit_to_content)
+        super().refresh()
 
     def is_ready(self):
         return self.source.is_ready() and bool(self.password.text()) and self.password.text() == self.confirm.text()
@@ -168,6 +190,22 @@ class UnlockDialog(_SingleSourceDialog):
             "caption", wrap=True))
         self.add_output()
         self.finish_build()
+
+    def _protected(self) -> bool:
+        if self.source.context is not None:
+            return self.source.context.encrypted
+        try:
+            return is_encrypted(self.source.path)
+        except BlackPdfError:
+            return True  # que lo diga el error al desbloquear
+
+    def on_source_changed(self):
+        self._unprotected = self.source.is_ready() and not self._protected()
+        self.set_status(self.tr("Este PDF no tiene contraseña ni restricciones: no hace falta desbloquearlo.")
+                        if self._unprotected else "")
+
+    def is_ready(self):
+        return self.source.is_ready() and not getattr(self, "_unprotected", False)
 
     def job(self):
         source = self.require_source()

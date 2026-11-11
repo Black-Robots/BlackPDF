@@ -9,7 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from .document import PdfSource, open_pdf, read_file, save_pdf, source_stem
-from .errors import EmptyInputError, InvalidOptionError, NotPdfError
+from .errors import EmptyInputError, ImageReadError, ImageTooLargeError, InvalidOptionError, WriteError
 from .files import safe_filename, unique_path
 from .geometry import PAPER_SIZES
 from .progress import ProgressCallback, report
@@ -17,9 +17,24 @@ from .ranges import parse_page_selection
 
 IMAGE_EXTENSIONS = (
     ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
-    ".pnm", ".pgm", ".ppm", ".pbm", ".jxr", ".psd", ".webp",
-)
+    ".pnm", ".pgm", ".ppm", ".pbm", ".jxr", ".psd",
+)  # WebP no: MuPDF no lo lee
 OUTPUT_FORMATS = ("png", "jpg")
+
+
+def _make_folder(folder: Path) -> None:
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise WriteError(str(exc), path=str(folder)) from exc
+
+
+def _save_image(target: Path, save) -> None:
+    """Escribe con ``save()``; si no se puede (sin permiso, sin espacio), es un error de escritura, no del PDF."""
+    try:
+        save()
+    except (OSError, pymupdf.mupdf.FzErrorSystem) as exc:
+        raise WriteError(str(exc), path=str(target)) from exc
 
 
 def pdf_to_images(
@@ -46,18 +61,21 @@ def pdf_to_images(
     try:
         indices = parse_page_selection(pages, doc.page_count, allow_empty_all=True)
         folder = Path(out_dir)
-        folder.mkdir(parents=True, exist_ok=True)
+        _make_folder(folder)
         base = safe_filename(base_name or source_stem(source))
         digits = max(3, len(str(doc.page_count)))
         outputs: list[Path] = []
         for position, index in enumerate(indices):
             report(progress, position, len(indices))
-            pix = doc[index].get_pixmap(dpi=dpi, alpha=False, annots=True)
+            try:
+                pix = doc[index].get_pixmap(dpi=dpi, alpha=False, annots=True)
+            except (pymupdf.mupdf.FzErrorLimit, MemoryError) as exc:
+                raise ImageTooLargeError(str(exc), page=index + 1, dpi=dpi) from exc
             target = unique_path(folder / f"{base}_p{index + 1:0{digits}d}.{fmt}")
             if fmt == "jpg":
-                pix.save(str(target), output="jpg", jpg_quality=int(jpg_quality))
+                _save_image(target, lambda: pix.save(str(target), output="jpg", jpg_quality=int(jpg_quality)))
             else:
-                pix.save(str(target), output="png")
+                _save_image(target, lambda: pix.save(str(target), output="png"))
             outputs.append(target)
         report(progress, len(indices), len(indices))
         return outputs
@@ -105,38 +123,44 @@ def images_to_pdf(
             data = read_file(image_path)
             suffix = Path(image_path).suffix.lower().lstrip(".") or "png"
             try:
-                img_doc = pymupdf.open(stream=data, filetype=suffix)
-            except Exception as exc:
-                raise NotPdfError(str(exc), path=str(image_path)) from exc
-            frames_pdf = None
-            try:
-                frames = img_doc.page_count
-                if frames > 1:
-                    # TIFF/GIF con varios fotogramas: una página por fotograma.
-                    frames_pdf = pymupdf.open("pdf", img_doc.convert_to_pdf())
-                for frame in range(frames):
-                    img_rect = img_doc[frame].rect
-                    if img_rect.is_empty:
-                        raise NotPdfError("imagen vacía", path=str(image_path))
-                    page = _new_page_for(out, img_rect, page_size, orientation, margin)
-                    box = page.rect + (margin, margin, -margin, -margin)
-                    if box.is_empty:
-                        box = page.rect
-                    target = _fit_rect(box, img_rect.width, img_rect.height)
-                    if frames_pdf is None:
-                        page.insert_image(target, stream=data)
-                    else:
-                        page.show_pdf_page(target, frames_pdf, frame)
-            finally:
-                if frames_pdf is not None:
-                    frames_pdf.close()
-                img_doc.close()
+                _add_image_pages(out, data, suffix, page_size, orientation, margin)
+            except (RuntimeError, ValueError, pymupdf.mupdf.FzErrorBase) as exc:
+                # MuPDF abre la imagen sin leerla: falla al cargar la página o al insertarla.
+                raise ImageReadError(str(exc), path=str(image_path)) from exc
         report(progress, len(images), len(images) + 1)
         path = save_pdf(out, output, garbage=3)
         report(progress, len(images) + 1, len(images) + 1)
         return path
     finally:
         out.close()
+
+
+def _add_image_pages(out: pymupdf.Document, data: bytes, suffix: str, page_size: str, orientation: str,
+                     margin: float) -> None:
+    img_doc = pymupdf.open(stream=data, filetype=suffix)
+    frames_pdf = None
+    try:
+        frames = img_doc.page_count
+        if frames > 1:
+            # TIFF/GIF con varios fotogramas: una página por fotograma.
+            frames_pdf = pymupdf.open("pdf", img_doc.convert_to_pdf())
+        for frame in range(frames):
+            img_rect = img_doc[frame].rect
+            if img_rect.is_empty:
+                raise ValueError("imagen vacía")
+            page = _new_page_for(out, img_rect, page_size, orientation, margin)
+            box = page.rect + (margin, margin, -margin, -margin)
+            if box.is_empty:
+                box = page.rect
+            target = _fit_rect(box, img_rect.width, img_rect.height)
+            if frames_pdf is None:
+                page.insert_image(target, stream=data)
+            else:
+                page.show_pdf_page(target, frames_pdf, frame)
+    finally:
+        if frames_pdf is not None:
+            frames_pdf.close()
+        img_doc.close()
 
 
 def _new_page_for(
@@ -182,7 +206,7 @@ def extract_images(
     try:
         indices = parse_page_selection(pages, doc.page_count, allow_empty_all=True)
         folder = Path(out_dir)
-        folder.mkdir(parents=True, exist_ok=True)
+        _make_folder(folder)
         base = safe_filename(base_name or source_stem(source))
         digits = max(3, len(str(doc.page_count)))
         seen: set[int] = set()
@@ -201,7 +225,7 @@ def extract_images(
                 stem = f"{base}_p{index + 1:0{digits}d}_{len(outputs) + 1:03d}"
                 if ext and not smask:
                     target = unique_path(folder / f"{stem}.{ext}")
-                    target.write_bytes(extracted["image"])
+                    _save_image(target, lambda: target.write_bytes(extracted["image"]))
                 else:
                     pix = pymupdf.Pixmap(doc, xref)
                     if smask:
@@ -212,7 +236,7 @@ def extract_images(
                     if pix.colorspace is not None and pix.colorspace.n > 3:
                         pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
                     target = unique_path(folder / f"{stem}.png")
-                    pix.save(str(target), output="png")
+                    _save_image(target, lambda: pix.save(str(target), output="png"))
                 outputs.append(target)
         report(progress, len(indices), len(indices))
         return outputs

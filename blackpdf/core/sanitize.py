@@ -98,17 +98,34 @@ def _delete_keys(doc: pymupdf.Document, xref: int, *paths: str) -> None:
                 mupdf.pdf_dict_dels(holder, key)
 
 
+def _is_script(doc: pymupdf.Document, xref: int, key: str) -> bool:
+    kind, value = doc.xref_get_key(xref, key)
+    if kind == "xref":
+        try:
+            value = doc.xref_object(int(value.split()[0]), compressed=True)
+        except Exception:
+            return False
+    return "/JavaScript" in (value or "")
+
+
 def _finish_scrub(doc: pymupdf.Document, javascript: bool, attachments: bool) -> None:
     """Lo que scrub deja a medias: acciones de JavaScript vacías y el panel de adjuntos al abrir."""
     catalog = doc.pdf_catalog()
     if javascript:
-        kind, value = doc.xref_get_key(catalog, "OpenAction")
-        target = doc.xref_object(int(value.split()[0]), compressed=True) if kind == "xref" else value
-        if "JavaScript" in (target or ""):
+        if _is_script(doc, catalog, "OpenAction"):
             _delete_keys(doc, catalog, "OpenAction")
-        _delete_keys(doc, catalog, "AA", "Names/JavaScript")
-        for page in doc:
-            _delete_keys(doc, page.xref, "AA")
+        _delete_keys(doc, catalog, "Names/JavaScript")
+        # Acciones automáticas (/AA) y de JavaScript (/A) de catálogo, páginas, campos, enlaces y marcadores:
+        # scrub solo vacía el script y deja la acción (/JS ()).
+        for xref in range(1, doc.xref_length()):
+            try:
+                keys = doc.xref_get_keys(xref)
+            except Exception:
+                continue
+            if "AA" in keys:
+                _delete_keys(doc, xref, "AA")
+            if "A" in keys and _is_script(doc, xref, "A"):
+                _delete_keys(doc, xref, "A")
     if attachments:
         if doc.xref_get_key(catalog, "PageMode")[1] == "/UseAttachments":
             doc.xref_set_key(catalog, "PageMode", "/UseNone")
@@ -136,10 +153,13 @@ def clean_pdf(
     try:
         report(progress, 0, 3)
         before = inspect(doc)
-        if chosen["comments"]:
+        # scrub vacía el archivo de un adjunto de página pero deja su icono: se quita la anotación entera.
+        remove = (_COMMENT_TYPES if chosen["comments"] else set()) | (
+            {pymupdf.PDF_ANNOT_FILE_ATTACHMENT} if chosen["attachments"] else set())
+        if remove:
             for page in doc:
                 for annot in list(page.annots()):
-                    if annot.type[0] in _COMMENT_TYPES:
+                    if annot.type[0] in remove:
                         page.delete_annot(annot)
         report(progress, 1, 3)
         doc.scrub(
@@ -152,7 +172,8 @@ def clean_pdf(
         report(progress, 2, 3)
         # garbage=4 elimina también los objetos que se han quedado sin usar (adjuntos, scripts...).
         path = save_pdf(doc, output, garbage=4, deflate=True)
-        after = inspect(pymupdf.open(path))
+        with open_pdf(path, password) as written:  # protegido como el original
+            after = inspect(written)
         report(progress, 3, 3)
         return CleanResult(Path(path), before, after)
     finally:

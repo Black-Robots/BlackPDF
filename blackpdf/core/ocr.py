@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .document import PdfSource, open_pdf, save_pdf
+from .document import PdfSource, keep_protection, open_pdf, save_pdf
 from .errors import InvalidOptionError, OcrUnavailableError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -113,6 +113,7 @@ def ocr_pdf(
         if toc:
             out.set_toc(toc)
         report(progress, total, total)
+        keep_protection(out, doc)
         return save_pdf(out, output, garbage=4)
     finally:
         out.close()

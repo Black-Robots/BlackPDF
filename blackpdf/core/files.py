@@ -62,7 +62,10 @@ def atomic_write(path: str | os.PathLike, writer: Callable[[str], None]) -> Path
     Así nunca queda un archivo a medias si algo falla durante la escritura,
     y se conservan los permisos del archivo original cuando existe.
     """
-    path = Path(path)
+    given = Path(path)
+    # A través de un enlace simbólico se escribe en el archivo real: sustituir el enlace lo convertiría en una
+    # copia suelta y el archivo de verdad se quedaría sin los cambios.
+    path = Path(os.path.realpath(given))
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else _default_mode()
     fd, tmp_name = tempfile.mkstemp(prefix=".blackpdf-", suffix=path.suffix, dir=path.parent)
@@ -74,4 +77,4 @@ def atomic_write(path: str | os.PathLike, writer: Callable[[str], None]) -> Path
     except BaseException:
         Path(tmp_name).unlink(missing_ok=True)
         raise
-    return path
+    return given

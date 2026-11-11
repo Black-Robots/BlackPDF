@@ -140,14 +140,14 @@ def page_scale(page: pymupdf.Page, point: tuple[float, float] | None = None) -> 
     viewports = mupdf.pdf_dict_gets(page_obj, "VP")
     found: list[tuple[pymupdf.Rect, Scale]] = []
     if viewports.m_internal and mupdf.pdf_is_array(viewports):
-        height = page.mediabox.height
+        to_visible = ~annots.to_pdf_matrix(page)  # la BBox de cada zona viene en espacio PDF
         for index in range(mupdf.pdf_array_len(viewports)):
             viewport = mupdf.pdf_array_get(viewports, index)
             scale = _scale_from_measure(mupdf.pdf_dict_gets(viewport, "Measure"))
             if scale is None:
                 continue
             box = mupdf.pdf_to_rect(mupdf.pdf_dict_gets(viewport, "BBox"))
-            rect = pymupdf.Rect(box.x0, height - box.y1, box.x1, height - box.y0) * page.rotation_matrix
+            rect = (pymupdf.Rect(box.x0, box.y0, box.x1, box.y1) * to_visible).normalize()
             found.append((rect, scale))
     if found:
         if point is not None:
@@ -277,7 +277,7 @@ def redraw(page: pymupdf.Page, annot: pymupdf.Annot) -> None:
 
 def _write_appearance(page, annot, kind: str, points: list[pymupdf.Point], label: str, color, width: float) -> None:
     doc = page.parent
-    to_pdf = page.derotation_matrix * ~page.transformation_matrix
+    to_pdf = annots.to_pdf_matrix(page)
     rgb = " ".join(f"{c:.3f}" for c in color)
 
     def pdf(point: pymupdf.Point) -> pymupdf.Point:

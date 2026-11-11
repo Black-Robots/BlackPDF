@@ -133,7 +133,7 @@ class PageLabelsDialog(QDialog):
             self._remove(row)
 
     def rules(self) -> list[LabelRule]:
-        return [LabelRule(row["start"].value() - 1, row["style"].currentData(), row["prefix"].text().strip(),
+        return [LabelRule(row["start"].value() - 1, row["style"].currentData(), row["prefix"].text(),
                           row["first"].value()) for row in self.rows]
 
     def _refresh(self, *_args) -> None:

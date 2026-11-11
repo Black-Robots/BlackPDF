@@ -283,13 +283,19 @@ class CommentsPanel(QWidget):
 
     # ---------- actualización ----------
     def _on_theme_changed(self) -> None:
-        self._on_changed(None)
+        self._mark_dirty()
 
     def _shown(self) -> bool:
         """Visible y con anchura: plegado en el divisor no hace falta reconstruir la lista."""
         return self.isVisible() and self.width() > 0
 
     def _on_changed(self, pages) -> None:
+        if pages is None:
+            # Páginas borradas, movidas, deshacer...: el campo de comentar página ya no sabe cuál es la suya.
+            self._close_composer()
+        self._mark_dirty()
+
+    def _mark_dirty(self) -> None:
         self._dirty = True
         if self._shown():
             self._refresh_timer.start()

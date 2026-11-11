@@ -21,7 +21,8 @@ algo nuevo que haya costado, añádelo aquí en una línea.
 ## Coordenadas
 - Core y la interfaz trabajan en coordenadas **visibles** (`page.rect`, ya girada).
 - Visibles → sin girar: `p * page.derotation_matrix`. Sin girar → visibles: `p * page.rotation_matrix`.
-- Visibles → espacio PDF (y hacia arriba): `p * (page.derotation_matrix * ~page.transformation_matrix)`.
+- Visibles → espacio PDF (y hacia arriba): `p * annotations.to_pdf_matrix(page)` (y `~` para volver).
+  Nada de `~page.transformation_matrix`: en páginas giradas no incluye el desplazamiento de la CropBox.
 - `page.add_*_annot(...)` recibe coordenadas **sin girar** (PyMuPDF quita el giro un momento).
 - `annot.set_rect(r)` espera coordenadas **sin girar**; `annot.rect`, `annot.vertices` y
   `page.get_cdrawings()` también vienen sin girar.
@@ -67,9 +68,22 @@ algo nuevo que haya costado, añádelo aquí en una línea.
 - `doc.xref_object(x)` lanza una excepción en objetos libres: envuélvelo en `try`.
 - Para que la lista de anotaciones de MuPDF vea una anotación creada a mano, `pdf_create_annot_raw`.
 - `doc.scrub()` deja `/JS ()` vacíos y `/PageMode /UseAttachments`: `sanitize._finish_scrub`.
+- `doc.select()` rehace el catálogo con solo Pages, Outlines, OCProperties y StructTreeRoot: se pierden
+  AcroForm, Names (adjuntos, destinos), PageLabels, Metadata, OpenAction... Para sacar páginas, `pages.extract_document`.
+- `insert_pdf` no copia los enlaces con destino con nombre ni los que van a páginas de otra llamada, y en
+  páginas giradas descoloca el punto de destino; `links=False` no copia ninguno (`pages._copy_links`).
+- `set_page_labels`/`get_page_labels` no escapan ni decodifican el prefijo: `page_labels.set_rules`/`read_rules`.
 
 ## Otros
 - `page.find_tables()` escribe un aviso por la salida estándar: llama antes a `pymupdf.no_recommend_layout()`.
+- `pymupdf.get_pdf_now()` pone siempre el desfase de verano (en invierno, una hora menos): `metadata.pdf_date()`.
+- `insert_text` con una base-14 solo escribe Latin-1 (€, – y “ ” salen «·»): `text.font_for` pasa a Inter.
+- Los pixmaps llevan el color premultiplicado y `set_alpha` lo vuelve a multiplicar: la opacidad, con `/ca`.
+- MuPDF no lee WebP, y PyMuPDF no cifra con contraseñas de más de 40 caracteres.
+- MuPDF abre sin pedir nada un PDF con solo contraseña de propietario (`needs_pass` e `is_encrypted` en
+  False): el cifrado se ve en `doc.metadata["encryption"]`.
+- `doc.save()` sin `encryption` guarda SIN cifrar aunque el original lo estuviera: para conservar sus dos
+  contraseñas y permisos, `encryption=pymupdf.PDF_ENCRYPT_KEEP` (lo hace `save_pdf` vía `kept_protection`).
 - PyMuPDF es monohilo: nada de usarlo desde hilos. Lo largo va en un subproceso con
   `tasks.start("blackpdf.core.modulo:funcion", ...)`.
 - pyHanko marca como «OTHER» cualquier anotación añadida tras firmar; BlackPDF decide si solo son

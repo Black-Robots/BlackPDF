@@ -6,6 +6,8 @@ import pymupdf
 
 from blackpdf.core import metadata
 
+from .conftest import ZONES_WITH_DST, in_time_zone, local_offset
+
 XMP = """<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/">
  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -53,3 +55,21 @@ def test_xmp_is_updated_in_place_and_keeps_pdfa():
 
 def test_broken_xmp_is_left_alone():
     assert metadata.update_xmp("<x:xmpmeta esto no es xml", {"title": "A"}) is None
+
+
+def test_pdf_date_uses_the_offset_of_that_moment():
+    import datetime as dt
+
+    winter = dt.datetime(2026, 1, 15, 10, 30, tzinfo=dt.timezone(dt.timedelta(hours=1)))
+    assert metadata.pdf_date(winter) == "D:20260115103000+01'00'"
+    west = dt.datetime(2026, 7, 1, 8, 0, tzinfo=dt.timezone(-dt.timedelta(hours=3, minutes=30)))
+    assert metadata.pdf_date(west) == "D:20260701080000-03'30'"
+
+
+def test_modification_date_is_not_an_hour_behind_in_winter():
+    """get_pdf_now() pone siempre el desfase de verano: en invierno la hora sale una hora atrasada."""
+    for zone in ZONES_WITH_DST:
+        with in_time_zone(zone):
+            doc = _doc()
+            metadata.set_metadata(doc, {"title": "x"})
+            assert doc.metadata["modDate"].endswith(local_offset()), zone

@@ -74,3 +74,36 @@ def test_dangerous_types():
     assert att.is_dangerous("factura.pdf.exe") and att.is_dangerous("script.JS")
     assert att.is_dangerous("instalar.bat") and att.is_dangerous("acceso.lnk")
     assert not att.is_dangerous("planos.step") and not att.is_dangerous("datos.xlsx")
+
+
+def test_names_with_accents_are_readable_and_never_repeated(tmp_path):
+    # PyMuPDF 1.28 devuelve «aÃ±o.txt» y solo encuentra el adjunto por ese nombre roto.
+    doc = pymupdf.open()
+    page = doc.new_page()
+    sources = []
+    for folder, data in (("c", b"uno"), ("d", b"dos")):
+        source = tmp_path / folder / "año.txt"
+        source.parent.mkdir()
+        source.write_bytes(data)
+        sources.append(source)
+    first = att.add_attachment(doc, str(sources[0]))
+    second = att.add_attachment(doc, str(sources[1]))
+    assert first != second, "el segundo «año.txt» no se mezcla con el primero"
+    page.add_file_annot((100, 100), b"plano", "diseño.dxf")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    items = att.list_attachments(doc)
+    assert [a.filename for a in items] == ["año.txt", "año.txt", "diseño.dxf"]
+    assert [att.read_attachment(doc, a) for a in items] == [b"uno", b"dos", b"plano"]
+    paths = att.save_all(doc, items, str(tmp_path / "salida"))
+    assert sorted(p.split("/")[-1] for p in paths) == ["año (2).txt", "año.txt", "diseño.dxf"]
+    att.remove_attachment(doc, items[0])
+    assert [att.read_attachment(doc, a) for a in att.list_attachments(doc)] == [b"dos", b"plano"]
+
+
+def test_page_attachment_position_is_visible_on_rotated_page():
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.set_rotation(90)
+    page.add_file_annot(pymupdf.Point(650, 80) * page.derotation_matrix, b"hola", "datos.txt")
+    item = att.list_attachments(doc)[0]
+    assert pymupdf.Rect(item.rect).contains(pymupdf.Point(641, 88)), "el icono se ve arriba a la derecha"

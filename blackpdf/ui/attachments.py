@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -28,7 +28,7 @@ from . import formatting, icons, platform
 from .comments import ColorDot
 from .document import PdfDocument
 from .errors import show_error
-from .settings import settings
+from .settings import attachments_folder, settings
 from .widgets import Button, Toast, dropped_paths, label
 
 OPEN_IN_BLACKPDF = (".pdf", ".xps", ".oxps", ".epub", ".md", ".markdown") + MODEL_EXTENSIONS
@@ -45,8 +45,7 @@ TYPE_ICONS = {
 
 
 def _temp_folder() -> Path:
-    base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.TempLocation)
-    folder = Path(base) / "BlackPDF-adjuntos" / uuid.uuid4().hex[:10]
+    folder = attachments_folder() / uuid.uuid4().hex[:10]
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 

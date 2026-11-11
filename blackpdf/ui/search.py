@@ -31,28 +31,32 @@ class SearchController(QObject):
         self.current = -1
         self._next_page = 0
         self._order: list[int] = []
+        self._restore: tuple[int, int] | None = None
+        """Resultado que había antes de que cambiara el documento: se conserva sin mover el visor."""
         self._timer = QTimer(self)
         self._timer.setInterval(0)
         self._timer.timeout.connect(self._step)
         document.changed.connect(self._on_changed)
 
-    def start(self, query: str) -> None:
+    def start(self, query: str, keep: tuple[int, int] | None = None) -> None:
         self._timer.stop()
         self.query = query.strip()
         self.hits = []
         self.current = -1
+        self._restore = keep
         self.viewer.clear_search()
         if len(self.query) < 1:
             self.progressChanged.emit(0, True)
             return
         count = self.document.page_count
-        first = self.viewer.current_page
+        first = keep[0] if keep is not None and keep[0] < count else self.viewer.current_page
         self._order = list(range(first, count)) + list(range(0, first))
         self._next_page = 0
         self._timer.start()
 
     def stop(self) -> None:
         self._timer.stop()
+        self._restore = None
         self.query = ""
         self.hits = []
         self.current = -1
@@ -78,6 +82,10 @@ class SearchController(QObject):
             self.hits.sort()
             if current_hit is not None:
                 self.current = self.hits.index(current_hit)
+            elif self.hits and self._restore is not None:
+                restore, self._restore = self._restore, None
+                found = self.hits.index(restore) if restore in self.hits else self._first_from(restore[0])
+                self._select(found, scroll=False)
             elif self.hits:
                 self._select(self._first_from(self.viewer.current_page))
             self.progressChanged.emit(len(self.hits), done)
@@ -90,12 +98,12 @@ class SearchController(QObject):
                 return position
         return 0
 
-    def _select(self, position: int) -> None:
+    def _select(self, position: int, scroll: bool = True) -> None:
         if not self.hits:
             return
         self.current = position % len(self.hits)
         page, index = self.hits[self.current]
-        self.viewer.set_current_hit(page, index)
+        self.viewer.set_current_hit(page, index, scroll)
         self.currentChanged.emit(self.current, len(self.hits))
 
     def next(self) -> None:
@@ -108,7 +116,9 @@ class SearchController(QObject):
 
     def _on_changed(self, pages) -> None:
         if self.query:
-            QTimer.singleShot(0, lambda: self.start(self.query))
+            # Se busca de nuevo (el texto puede haber cambiado), pero sin saltar a otro resultado.
+            keep = self.hits[self.current] if 0 <= self.current < len(self.hits) else self._restore
+            QTimer.singleShot(0, lambda: self.start(self.query, keep))
 
 
 class SearchBar(FloatingPanel):

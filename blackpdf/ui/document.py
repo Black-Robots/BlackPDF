@@ -11,7 +11,7 @@ from PySide6.QtCore import QObject, QSizeF, Signal
 from ..core import document as core_document
 from ..core import layers as core_layers
 from ..core import page_labels as core_page_labels
-from ..core.errors import IncrementalSaveError
+from ..core.errors import BlackPdfError, IncrementalSaveError
 from ..core.history import History
 
 
@@ -47,6 +47,7 @@ class PdfDocument(QObject):
         self._labels: list[str] | None | bool = False
         self._untitled_name = ""
         self._source_suffix = ".pdf"
+        self._source_path = ""  # la imagen, EPUB... de la que se convirtió (sin ruta propia hasta guardarlo)
         self._base: bytes | None = None
         """Contenido del archivo firmado tal como se abrió: se guarda añadiéndole los cambios."""
         self._rewrite_needed = False
@@ -62,11 +63,17 @@ class PdfDocument(QObject):
         encrypted = False
         try:
             with pymupdf.open(stream=data, filetype="pdf") as probe:
-                encrypted = bool(probe.is_encrypted or probe.needs_pass)
+                # Con solo contraseña de propietario MuPDF lo abre sin pedir nada y needs_pass e is_encrypted
+                # quedan en False, pero sigue cifrado (las herramientas deben recibir la copia descifrada).
+                encrypted = bool(probe.is_encrypted or probe.needs_pass or (probe.metadata or {}).get("encryption"))
         except Exception:
             encrypted = False
-        doc = core_document.open_pdf(data if Path(path).suffix.lower() == ".pdf" else path, password)
-        is_pdf = Path(path).suffix.lower() == ".pdf"
+        is_pdf = core_document.is_pdf_file(path)
+        try:
+            doc = core_document.open_pdf(data if is_pdf else path, password)
+        except BlackPdfError as exc:
+            exc.params["path"] = path  # el aviso nombra el archivo, no «documento» (al soltar varios, cuál falló)
+            raise
         model = cls(doc, path if is_pdf else None, password, encrypted)
         model.repaired = bool(is_pdf and doc.is_repaired)
         if is_pdf:
@@ -81,6 +88,7 @@ class PdfDocument(QObject):
         if not is_pdf:
             model._untitled_name = Path(path).stem + ".pdf"
             model._source_suffix = Path(path).suffix.lower()
+            model._source_path = path
             model._modified = True
         return model
 
@@ -120,7 +128,14 @@ class PdfDocument(QObject):
     def suggested_path(self) -> str:
         if self._path:
             return self._path
+        if self._source_path:
+            return str(Path(self._source_path).with_suffix(".pdf"))  # junto a la imagen de la que viene
         return self._untitled_name or self.tr("documento.pdf")
+
+    @property
+    def source_path(self) -> str:
+        """El archivo del que viene: el propio PDF o, si se convirtió, la imagen o el EPUB."""
+        return self._path or self._source_path
 
     @property
     def page_count(self) -> int:
@@ -135,6 +150,11 @@ class PdfDocument(QObject):
     @property
     def is_encrypted(self) -> bool:
         return self._encrypted
+
+    @property
+    def password(self) -> str | None:
+        """Contraseña con la que se abrió (None si no la pedía): las herramientas protegen el resultado con ella."""
+        return self._password
 
     @property
     def history(self) -> History:

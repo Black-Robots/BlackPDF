@@ -24,7 +24,7 @@ def _page_number(token: str, page_count: int, spec: str) -> int:
     token = token.strip().lower()
     if token in _END_WORDS:
         return page_count
-    if not token.isdigit():
+    if not token.isdecimal():  # isdigit() deja pasar «²», que int() no entiende
         raise InvalidRangeError(spec=spec, page_count=page_count)
     number = int(token)
     if number < 1 or number > page_count:

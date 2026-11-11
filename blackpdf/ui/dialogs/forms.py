@@ -17,11 +17,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.forms import EDITABLE_KINDS, FieldKey, fill_fields, flatten_document, list_fields
+from ...core.forms import EDITABLE_KINDS, FieldKey, FormField, fill_fields, flatten_document, list_fields
 from ..document import PdfDocument
 from ..errors import show_error
 from ..widgets import Button, label
 from .base import IconTile
+
+
+def _same(value):
+    # El editor de varias líneas cambia los saltos «\r» del PDF por «\n»: eso no es un cambio.
+    return value.replace("\r\n", "\n").replace("\r", "\n") if isinstance(value, str) else value
 
 
 class FormFillDialog(QDialog):
@@ -31,7 +36,7 @@ class FormFillDialog(QDialog):
         self.setWindowTitle(self.tr("Rellenar formulario"))
         self.setModal(True)
         self.setMinimumSize(560, 480)
-        self._editors: dict[FieldKey, tuple[str, QWidget]] = {}
+        self._editors: dict[FieldKey, tuple[FormField, QWidget]] = {}
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 24, 28, 20)
         root.setSpacing(14)
@@ -68,7 +73,7 @@ class FormFillDialog(QDialog):
                 editor.setEnabled(not field.read_only)
                 name = field.label or field.name or self.tr("Campo sin nombre")
                 form.addRow(label(name, "body", wrap=True), editor)
-                self._editors[field.key] = (field.kind, editor)
+                self._editors[field.key] = (field, editor)
             scroll.setWidget(body)
             root.addWidget(scroll, 1)
 
@@ -107,26 +112,32 @@ class FormFillDialog(QDialog):
         return edit
 
     def _values(self) -> dict:
+        """Solo lo que ha cambiado, para todos los widgets de cada campo (el mismo campo en varias páginas)."""
         values = {}
-        for key, (_kind, editor) in self._editors.items():
+        for field, editor in self._editors.values():
             if isinstance(editor, QCheckBox):
-                values[key] = editor.isChecked()
+                value = editor.isChecked()
             elif isinstance(editor, QComboBox):
-                values[key] = editor.currentText()
+                value = editor.currentText()
             elif isinstance(editor, QPlainTextEdit):
-                values[key] = editor.toPlainText()
+                value = editor.toPlainText()
             else:
-                values[key] = editor.text()
+                value = editor.text()
+            if _same(value) != _same(field.value):
+                values.update(dict.fromkeys(field.keys, value))
         return values
 
     def _apply(self) -> None:
         values = self._values()
         flatten = self.flatten.isChecked()
+        if not values and not flatten:
+            self.accept()
+            return
 
         def operation(doc):
             fill_fields(doc, values)
             if flatten:
-                flatten_document(doc)
+                flatten_document(doc, annotations=False)  # los comentarios siguen siendo comentarios
 
         try:
             self.document.edit(self.tr("Rellenar formulario"), operation, None if flatten else sorted({k.page for k in values}))

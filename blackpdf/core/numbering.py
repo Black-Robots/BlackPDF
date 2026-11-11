@@ -64,8 +64,10 @@ def numbering_plan(targets: list[int], options: PageNumberOptions) -> dict[int, 
 
     La numeración avanza solo en las páginas numeradas: si se numeran las
     páginas 3-10 empezando en 1, la página 3 lleva el 1. {total} es el número
-    de páginas numeradas más el desplazamiento inicial.
+    de páginas numeradas más el desplazamiento inicial. Se numera en el orden del
+    documento aunque el rango venga al revés («5-1») o desordenado («2-5,1»).
     """
+    targets = sorted(set(targets))
     if options.skip_first and targets and targets[0] == 0:
         targets = targets[1:]
     total = len(targets) + options.start - 1

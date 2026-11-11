@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import os
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pymupdf
@@ -78,3 +82,31 @@ def dark_bbox(page: pymupdf.Page, threshold: int = 200):
     if not xs:
         return None
     return min(xs), min(ys), max(xs), max(ys)
+
+
+# Cuando una tiene horario de verano, la otra suele estar en el de invierno.
+ZONES_WITH_DST = ("Europe/Madrid", "Australia/Sydney")
+
+
+@contextmanager
+def in_time_zone(zone: str):
+    """Hora local de otra zona mientras dura el bloque (solo POSIX)."""
+    if not hasattr(time, "tzset"):
+        pytest.skip("cambiar de zona horaria solo se puede en POSIX")
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = zone
+    time.tzset()
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop("TZ", None)
+        else:
+            os.environ["TZ"] = previous
+        time.tzset()
+
+
+def local_offset() -> str:
+    """Desfase horario de ahora mismo como en las fechas PDF: «+01'00'»."""
+    minutes = int(dt.datetime.now().astimezone().utcoffset().total_seconds() // 60)
+    return f"{'+' if minutes >= 0 else '-'}{abs(minutes) // 60:02d}'{abs(minutes) % 60:02d}'"

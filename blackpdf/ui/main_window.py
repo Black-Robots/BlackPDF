@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
-from ..core.document import OPENABLE_EXTENSIONS
+from ..core.document import OPENABLE_EXTENSIONS, is_pdf_file
 from ..core.model3d import MODEL_EXTENSIONS
 from ..core import updates as core_updates
 from ..core.errors import BlackPdfError, FileOpenError, PasswordRequiredError, WrongPasswordError
@@ -53,6 +53,7 @@ from .widgets import (
     format_icon,
     open_any_filter,
     open_filter,
+    shortcut_hints,
 )
 
 
@@ -218,6 +219,7 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("info"), self.tr("Acerca de BlackPDF"), lambda: AboutDialog(self).exec())
         menu.addSeparator()
         menu.addAction(icons.icon("x"), self.tr("Salir"), QKeySequence("Ctrl+Q"), self.close)
+        shortcut_hints(menu)
 
     def _fill_open_menu(self) -> None:
         menu = self.open_button.menu
@@ -225,6 +227,7 @@ class MainWindow(QMainWindow):
         menu.addAction(icons.icon("folder-open"), self.tr("Abrir..."), QKeySequence("Ctrl+O"), self.open_dialog)
         menu.addSection(self.tr("Recientes"))
         self._add_recents(menu)
+        shortcut_hints(menu)
 
     def _add_recents(self, menu: QMenu) -> None:
         recents = [p for p in settings().recent_files() if Path(p).exists()]
@@ -370,6 +373,7 @@ class MainWindow(QMainWindow):
             menu.addAction(icons.icon("folder-open"), self.tr("Mostrar en la carpeta"),
                            lambda: platform.reveal_in_folder(shown))
         menu.exec(self.tab_bar.mapToGlobal(pos))
+        menu.deleteLater()
 
     def _close_others(self, keep: QWidget) -> None:
         for widget in list(self._tabs):
@@ -405,7 +409,10 @@ class MainWindow(QMainWindow):
 
     def open_and_raise(self, paths: list[str]) -> None:
         if self.isMinimized():
-            self.showNormal()
+            # Sin showNormal(): una ventana maximizada y minimizada vuelve maximizada.
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        if not self.isVisible():
+            self.show()
         self.raise_()
         self.activateWindow()
         self.open_files(paths)
@@ -419,9 +426,9 @@ class MainWindow(QMainWindow):
             if isinstance(widget, MarkdownTab) and Path(widget.path) == target:
                 return widget
         for tab in self.document_tabs():
-            if tab.document.path:
+            if tab.document.source_path:  # una imagen abierta dos veces, una sola pestaña
                 try:
-                    if Path(tab.document.path).resolve() == target:
+                    if Path(tab.document.source_path).resolve() == target:
                         return tab
                 except OSError:
                     continue
@@ -436,7 +443,8 @@ class MainWindow(QMainWindow):
             return None
         if Path(path).suffix.lower() in MARKDOWN_EXTENSIONS:
             return self.open_markdown(path)
-        if Path(path).suffix.lower() not in OPENABLE_EXTENSIONS:
+        # Uno que ya no existe sigue adelante: al abrirlo se avisa de que no está y se quita de recientes.
+        if Path(path).suffix.lower() not in OPENABLE_EXTENSIONS and Path(path).exists() and not is_pdf_file(path):
             Toast.show_message(self, self.tr("«{0}» no es un formato compatible").format(Path(path).name), kind="warning")
             return None
         password = None
@@ -452,6 +460,7 @@ class MainWindow(QMainWindow):
             except BlackPdfError as exc:
                 show_error(self, exc)
                 settings().remove_recent(path)
+                self.home.refresh_recents()
                 return None
             except Exception as exc:
                 show_error(self, exc, f"Abrir {path}")
@@ -529,6 +538,7 @@ class MainWindow(QMainWindow):
             encrypted=model.is_encrypted,
             snapshot=model.snapshot,
             document=model.doc,
+            password=model.password,
         )
 
     def launch_tool(self, tool_id: str, preset: dict | None = None, tab: DocumentTab | None = None,
@@ -861,6 +871,9 @@ class MainWindow(QMainWindow):
         for tab in self._tabs:
             if isinstance(tab, (DocumentTab, MarkdownTab)):
                 tab.shutdown()
+        # Las ventanas 3D son ventanas aparte: abiertas, la aplicación no terminaría al cerrar esta.
+        for window in list(self._model_windows.values()):
+            window.close()
         tasks.cancel_all()
         settings().set_window_geometry(self.saveGeometry())
         settings().sync()

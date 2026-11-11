@@ -200,11 +200,32 @@ def test_page_copy_leaves_the_original_alone():
     assert "cambio" not in doc[1].get_text()
 
 
+def test_page_copy_keeps_hidden_layers_hidden():
+    doc = pymupdf.open()
+    page = doc.new_page()
+    hidden = doc.add_ocg("Cotas", on=False)
+    shown = doc.add_ocg("Muebles", on=True)
+    page.insert_text((72, 100), "COTAS", oc=hidden)
+    page.insert_text((72, 140), "MUEBLES", oc=shown)
+    text = page_copy(doc, 0)[0].get_text()
+    assert "MUEBLES" in text and "COTAS" not in text, "la vista previa no enseña capas ocultas"
+    # Lo que el usuario enciende en el visor también se ve en la copia.
+    doc.set_layer_ui_config(0, 0)
+    assert "COTAS" in page_copy(doc, 0)[0].get_text()
+
+
 def test_numbering_plan_skips_the_cover_and_follows_the_range():
     options = PageNumberOptions(start=1, skip_first=True)
     assert numbering_plan([0, 1, 2, 3], options) == {1: (1, 3), 2: (2, 3), 3: (3, 3)}
     assert numbering_plan([2, 3, 4], PageNumberOptions(start=5)) == {2: (5, 7), 3: (6, 7), 4: (7, 7)}
     assert numbering_plan([], options) == {}
+
+
+def test_numbering_plan_follows_page_order_whatever_the_range_says():
+    # «5-1» numera de la 1 a la 5 en orden; con «2-5,1» la portada sigue sin número.
+    assert numbering_plan([4, 3, 2, 1, 0], PageNumberOptions()) == {i: (i + 1, 5) for i in range(5)}
+    assert numbering_plan([1, 2, 3, 4, 0], PageNumberOptions(skip_first=True)) == {i: (i, 4) for i in range(1, 5)}
+    assert numbering_plan([2, 2, 1], PageNumberOptions()) == {1: (1, 2), 2: (2, 2)}
 
 
 def test_live_preview_of_page_numbers_matches_the_result():
@@ -225,3 +246,39 @@ def test_live_preview_of_watermark():
     assert preview_watermark(doc, 0, options, {1, 2}) is None
     preview = preview_watermark(doc, 1, options, {1, 2})
     assert "BORRADOR" in preview[0].get_text() and "BORRADOR" not in doc[1].get_text()
+
+
+def test_euro_dashes_and_quotes_are_not_lost():
+    """Las fuentes base-14 solo cubren Latin-1: €, – y “ ” salían como «·»."""
+    text = "Ñandú – “borrador” €"
+    doc = _blank(500, 300)
+    apply_watermark(doc, WatermarkOptions(text=text, rotation=0, opacity=1, font_size=20))
+    assert text in doc[0].get_text()
+    preview = preview_watermark(_blank(500, 300), 0, WatermarkOptions(text=text, rotation=0, font_size=20), {0})
+    assert text in preview[0].get_text()
+    options = PageNumberOptions(template="– {n} –")
+    doc = build_pdf(2)
+    apply_page_numbers(doc, options)
+    assert "– 2 –" in doc[1].get_text()
+    preview = preview_page_numbers(build_pdf(2), 1, options, numbering_plan([0, 1], options))
+    assert "– 2 –" in preview[0].get_text()
+
+
+def _half_transparent_png(path, rgb):
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 100, 100), True)
+    pix.set_rect(pix.irect, (*rgb, 255))
+    pix.set_alpha(bytes([128]) * (100 * 100), premultiply=True)
+    pix.save(str(path))
+    return path
+
+
+@pytest.mark.parametrize("opacity", [1.0, 0.5])
+def test_image_watermark_opacity_combines_with_the_image_alpha(tmp_path, opacity):
+    """Un PNG rojo al 50 % sobre blanco: la opacidad multiplica su alfa una vez y el color no se oscurece."""
+    image = _half_transparent_png(tmp_path / "logo.png", (255, 0, 0))
+    doc = _blank(200, 200)
+    apply_watermark(doc, WatermarkOptions(image_path=str(image), opacity=opacity, rotation=0, image_scale=0.5))
+    red, green, blue = doc[0].get_pixmap().pixel(100, 100)
+    alpha = 128 / 255 * opacity
+    assert red == pytest.approx(255, abs=3)
+    assert green == pytest.approx(255 * (1 - alpha), abs=4) and blue == green

@@ -188,10 +188,12 @@ def _source_bytes(source: PdfSource, password: str | None) -> bytes:
         data = source.tobytes()
     else:
         data = read_file(source)
-    # Los PDF cifrados se firman sobre una copia descifrada.
+    # Los PDF cifrados se firman sobre una copia descifrada. También los que solo tienen contraseña de
+    # propietario: MuPDF los abre sin pedir nada (needs_pass e is_encrypted quedan en False), pero pyHanko
+    # no puede añadirles una revisión sin las credenciales.
     probe = pymupdf.open(stream=data, filetype="pdf")
     try:
-        encrypted = probe.needs_pass or probe.is_encrypted
+        encrypted = bool(probe.needs_pass or probe.is_encrypted or (probe.metadata or {}).get("encryption"))
     finally:
         probe.close()
     if encrypted:

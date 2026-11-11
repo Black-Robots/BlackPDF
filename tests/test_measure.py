@@ -11,6 +11,8 @@ from blackpdf.core import measure
 from blackpdf.core.comments import set_comment
 from blackpdf.core.errors import InvalidOptionError
 
+from .conftest import dark_bbox
+
 
 def _page(rotation: int = 0):
     doc = pymupdf.open()
@@ -104,3 +106,32 @@ def test_invalid_measurements():
         measure.add_measurement(page, "area", [(10, 10), (50, 50), (90, 90)], scale, "0")
     with pytest.raises(InvalidOptionError):
         measure.add_measurement(page, "volume", [(10, 10), (50, 50)], scale, "0")
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_measurement_lands_where_asked_on_cropped_rotated_page(rotation):
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.set_cropbox(pymupdf.Rect(40, 60, 580, 770))  # CropBox desplazada, como al recortar márgenes
+    page.set_rotation(rotation)
+    page = doc[0]
+    measure.add_measurement(page, "distance", [(100, 150), (300, 150)], measure.Scale(), "70 mm", (0, 0, 0))
+    box = dark_bbox(doc[0])
+    assert box is not None and abs(box[0] - 100) < 4 and abs(box[2] - 300) < 4, box
+    assert 120 < box[1] < 155 and 145 < box[3] < 160, box
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_viewport_scale_on_page_with_shifted_cropbox(rotation):
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    doc.xref_set_key(page.xref, "VP", "[<</Type/Viewport/BBox[0 0 300 800]/Measure<</Type/Measure/Subtype/RL"
+                                      "/R(1:A)/X[<</Type/NumberFormat/U(m)/C 0.01>>]>>>>"
+                                      "<</Type/Viewport/BBox[300 0 600 800]/Measure<</Type/Measure/Subtype/RL"
+                                      "/R(1:B)/X[<</Type/NumberFormat/U(m)/C 0.02>>]>>>>]")
+    page.set_cropbox(pymupdf.Rect(200, 0, 600, 800))
+    page.set_rotation(rotation)
+    page = doc[0]
+    for pdf_x, ratio in ((250, "1:A"), (450, "1:B")):
+        visible = pymupdf.Point(pdf_x - 200, 400) * page.rotation_matrix
+        assert measure.page_scale(page, (visible.x, visible.y)).ratio == ratio

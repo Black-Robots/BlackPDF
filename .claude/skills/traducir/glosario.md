@@ -63,3 +63,6 @@ Términos de la interfaz tal como ya están traducidos. Si un texto nuevo usa un
 | Circunferencia / Arco | Circle / Arc | Circunferência / Arco | Cercle / Arc |
 | Abarca (ángulo de un arco) | Sweep | Ângulo do arco | Angle balayé |
 | Longitud / Diámetro / Centro | Length / Diameter / Center | Comprimento / Diâmetro / Centro | Longueur / Diamètre / Centre |
+| Vista previa | Preview | Prévia | Aperçu |
+| Sustituir (un archivo existente) | Replace | Substituir | Remplacer |
+| ppp (resolución) | dpi | dpi | ppp |

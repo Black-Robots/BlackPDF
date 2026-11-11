@@ -43,6 +43,7 @@ def test_find_page():
     assert pl.find_page(labels, "a-102", 4) == 3
     assert pl.find_page(labels, "2", 4) == 1, "un número sin etiqueta igual es la página física"
     assert pl.find_page(labels, "Z", 4) is None and pl.find_page(None, "9", 4) is None
+    assert pl.find_page(None, "²", 4) is None, "isdigit() lo daba por número e int() fallaba"
 
 
 def test_invalid_rules():
@@ -50,3 +51,18 @@ def test_invalid_rules():
         pl.set_rules(_doc(), [pl.LabelRule(0), pl.LabelRule(0, "r")])
     with pytest.raises(InvalidOptionError):
         pl.set_rules(_doc(), [pl.LabelRule(20)])
+
+
+@pytest.mark.parametrize("prefix", ["Apéndice ", "Anexo (B)-", "Ñ-", "x\\y", "a)b", "(", "Глава ", "日本", "A "])
+def test_prefixes_with_any_character_roundtrip(prefix):
+    doc = _doc(3)
+    pl.set_rules(doc, [pl.LabelRule(0, "r"), pl.LabelRule(1, "D", prefix, 1)])
+    doc = pymupdf.open("pdf", doc.tobytes())
+    assert pl.page_labels(doc) == ["i", prefix + "1", prefix + "2"]
+
+
+def test_reads_utf16_prefix_written_by_other_programs():
+    doc = _doc(2)
+    nums = "0<</S/D/P<FEFF0041007000E90020>>>1<</P(Ap\\351ndice )/S/R/St 4>>"
+    doc.xref_set_key(doc.pdf_catalog(), "PageLabels", f"<</Kids[<</Nums[{nums}]>>]>>")
+    assert pl.page_labels(doc) == ["Apé 1", "Apéndice IV"]

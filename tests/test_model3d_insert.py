@@ -89,3 +89,20 @@ def test_unknown_format(tmp_path):
     other.write_bytes(b"AC1032")
     with pytest.raises(model3d.Model3DError if hasattr(model3d, "Model3DError") else Exception):
         insert.prepare(str(other))
+
+
+@pytest.mark.parametrize("rotation", [90, 270])
+def test_model_on_cropped_rotated_page_lands_where_asked(tmp_path, rotation):
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.set_cropbox(pymupdf.Rect(40, 60, 580, 770))  # CropBox desplazada, como al recortar márgenes
+    page.set_rotation(rotation)
+    page = doc[0]
+    rect = pymupdf.Rect(100, 80, 400, 300)
+    prepared = insert.prepare(str(_stl(tmp_path / "cubo.stl")), aspect=rect.width / rect.height)
+    xref = insert.insert_model(doc, 0, rect, prepared)
+    page = doc[0]
+    annot = next(a for a in page.annots() if a.xref == xref)
+    visible = annot.rect * page.rotation_matrix
+    assert all(abs(a - b) < 0.5 for a, b in zip(visible, rect)), visible
+    assert _inside_is_drawn(page, rect)

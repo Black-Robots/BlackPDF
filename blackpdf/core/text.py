@@ -34,8 +34,9 @@ def _load_font(name: str, file: str) -> pymupdf.Font:
 
 
 def _latin_only(text: str) -> bool:
+    # Latin-1, no cp1252: insert_text con una base-14 no escribe €, –, “ ” (salen como «·»).
     try:
-        text.encode("cp1252")
+        text.encode("latin-1")
     except UnicodeEncodeError:
         return False
     return True
@@ -45,8 +46,8 @@ def font_for(key: str, font_file: str = "", text: str = "") -> tuple[pymupdf.Fon
     """Devuelve (Font, nombre para insert_text, archivo o None).
 
     Las fuentes base-14 no se incrustan (archivo más pequeño) pero solo
-    cubren el alfabeto latino; si `text` tiene otros caracteres se usa la
-    fuente Inter incluida con la aplicación.
+    cubren Latin-1; si `text` tiene otros caracteres (también €, – o “ ”) se
+    usa la fuente Inter incluida con la aplicación.
     """
     if font_file:
         return _load_font("", font_file), "custom", font_file

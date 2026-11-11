@@ -76,11 +76,23 @@ def user_message(exc: BaseException) -> tuple[str, str]:
         return _tr("No se puede eliminar"), _tr("Un PDF debe conservar al menos una página.")
     if isinstance(exc, core_errors.EmptyInputError):
         return _tr("Falta información"), _tr("Selecciona al menos un archivo o una página para continuar.")
+    if isinstance(exc, core_errors.WriteError) and exc.denied:
+        return _tr("No se puede guardar"), _tr(
+            "No tienes permiso para escribir en la carpeta de «{0}». Guárdalo en otra, por ejemplo en Documentos."
+        ).format(_name(path))
     if isinstance(exc, core_errors.WriteError):
         return _tr("No se puede guardar"), _tr(
             "No se ha podido escribir «{0}». Comprueba que la carpeta existe, que hay espacio libre "
             "y que el archivo no está abierto en otro programa."
         ).format(_name(path))
+    if isinstance(exc, core_errors.ImageReadError):
+        return _tr("No se puede leer la imagen"), _tr(
+            "«{0}» está dañada o no es una imagen en un formato compatible (PNG, JPG, TIFF, BMP, GIF...)."
+        ).format(_name(path))
+    if isinstance(exc, core_errors.ImageTooLargeError):
+        return _tr("Página demasiado grande"), _tr(
+            "La página {0} es demasiado grande para convertirla en imagen a {1} ppp. Elige una resolución menor."
+        ).format(params.get("page", ""), params.get("dpi", ""))
     if isinstance(exc, core_errors.IncrementalSaveError):
         return _tr("No se pueden conservar las firmas"), _tr(
             "Este PDF no admite que se le añadan los cambios al final, así que habría que reescribirlo y sus "
@@ -118,6 +130,9 @@ def user_message(exc: BaseException) -> tuple[str, str]:
     signing = _signing_message(exc, params)
     if signing is not None:
         return signing
+    if isinstance(exc, core_errors.InvalidOptionError) and params.get("option") == "password_length":
+        return _tr("Contraseña demasiado larga"), _tr(
+            "Las contraseñas pueden tener como máximo {0} caracteres.").format(params.get("limit", 40))
     if isinstance(exc, core_errors.InvalidOptionError):
         return _tr("Opción no válida"), _tr("Revisa las opciones marcadas e inténtalo de nuevo.")
     if isinstance(exc, core_errors.BlackPdfError):
@@ -163,6 +178,10 @@ def _signing_message(exc: BaseException, params: dict) -> tuple[str, str] | None
     if isinstance(exc, signatures.TimestampError):
         return _tr("Sin sello de tiempo"), _tr(
             "No se ha podido conectar con el servidor del sello de tiempo. Comprueba tu conexión o firma sin él.")
+    if isinstance(exc, signatures.SignatureError):
+        return _tr("No se ha podido firmar"), _tr(
+            "No se ha podido añadir la firma a este documento. Puede que esté dañado o use una variante del "
+            "formato que no admite firmas; prueba a guardar una copia y firmar esa.")
     return None
 
 

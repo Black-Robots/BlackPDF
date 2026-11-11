@@ -15,6 +15,20 @@ MAX_SIGNATURES = 3
 MAX_CUSTOM_STAMPS = 6
 
 
+def attachments_folder() -> Path:
+    """Donde se copian los adjuntos del PDF para abrirlos."""
+    base = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.TempLocation)
+    return Path(base) / "BlackPDF-adjuntos"
+
+
+def is_attachment_copy(path: str | os.PathLike) -> bool:
+    try:
+        Path(path).resolve().relative_to(attachments_folder().resolve())
+    except (ValueError, OSError):
+        return False
+    return True
+
+
 class Settings:
     def __init__(self):
         self._qs = QSettings(QSettings.Format.IniFormat, QSettings.Scope.UserScope, ORGANIZATION, APP_NAME)
@@ -37,9 +51,11 @@ class Settings:
         if not raw:
             return default
         try:
-            return json.loads(raw)
+            value = json.loads(raw)
         except (TypeError, ValueError):
             return default
+        # Un valor de otro tipo (editado a mano, o de otra versión) no debe impedir que la aplicación arranque.
+        return value if isinstance(value, type(default)) else default
 
     def _set_json(self, key: str, value) -> None:
         self._qs.setValue(key, json.dumps(value))
@@ -216,6 +232,8 @@ class Settings:
         return [p for p in items if isinstance(p, str)][:MAX_RECENTS]
 
     def add_recent(self, path: str | os.PathLike) -> None:
+        if is_attachment_copy(path):
+            return  # un adjunto abierto desde el panel es una copia temporal: no es un archivo «reciente»
         path = str(Path(path).resolve())
         items = [p for p in self.recent_files() if os.path.normcase(p) != os.path.normcase(path)]
         items.insert(0, path)
@@ -236,17 +254,27 @@ class Settings:
     @last_directory.setter
     def last_directory(self, value: str | os.PathLike) -> None:
         folder = Path(value)
-        if folder.is_file():
+        if not folder.is_dir():
+            # Una ruta de salida que aún no existe («nuevo.pdf») también es un archivo: vale su carpeta.
             folder = folder.parent
         self._qs.setValue("files/lastDirectory", str(folder))
 
     # ---------- posición de lectura ----------
     def reading_position(self, path: str) -> dict | None:
         data = self._json("files/positions", {})
-        entry = data.get(os.path.normcase(str(Path(path).resolve()))) if isinstance(data, dict) else None
-        return entry if isinstance(entry, dict) else None
+        entry = data.get(os.path.normcase(str(Path(path).resolve())))
+        if not isinstance(entry, dict):
+            return None
+        try:
+            fit = str(entry.get("fit", "auto"))
+            return {"page": int(entry.get("page", 0)), "zoom": float(entry.get("zoom", 1.0)),
+                    "fit": fit if fit in ("auto", "width", "page", "") else "auto"}
+        except (TypeError, ValueError):
+            return None
 
     def set_reading_position(self, path: str, page: int, zoom: float, fit: str) -> None:
+        if is_attachment_copy(path):
+            return
         data = self._json("files/positions", {})
         if not isinstance(data, dict):
             data = {}

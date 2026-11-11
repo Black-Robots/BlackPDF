@@ -101,6 +101,25 @@ def confirm_discard(parent: QWidget | None, name: str) -> QMessageBox.StandardBu
     return QMessageBox.StandardButton(box.exec())
 
 
+def confirm_unapplied(parent: QWidget | None, tool: str) -> QMessageBox.StandardButton:
+    """Guardar con un panel en directo abierto: lo que se ve en las páginas aún no está en el documento.
+
+    Save = aplicarlo y guardar, Discard = guardar sin él, Cancel = no guardar."""
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle(tool)
+    box.setText("<b>" + _tr("¿Aplicar «{0}» antes de guardar?").format(tool) + "</b>")
+    box.setInformativeText(_tr("Lo que ves en las páginas es una vista previa: aún no está en el documento."))
+    box.setStandardButtons(
+        QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel
+    )
+    box.button(QMessageBox.StandardButton.Save).setText(_tr("Aplicar y guardar"))
+    box.button(QMessageBox.StandardButton.Discard).setText(_tr("Guardar sin aplicar"))
+    box.button(QMessageBox.StandardButton.Cancel).setText(_tr("Cancelar"))
+    box.setDefaultButton(QMessageBox.StandardButton.Save)
+    return QMessageBox.StandardButton(box.exec())
+
+
 def _paper_name(width: float, height: float) -> str:
     names = {
         (595, 842): "A4", (842, 1191): "A3", (420, 595): "A5", (612, 792): "Carta", (612, 1008): "Legal",

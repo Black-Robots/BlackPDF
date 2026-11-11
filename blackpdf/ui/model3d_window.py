@@ -241,6 +241,7 @@ class PartsPanel(QFrame):
         isolate = menu.addAction(icons.icon("scan-eye"), self.tr("Aislar"))
         focus = menu.addAction(icons.icon("focus"), self.tr("Encuadrar"))
         chosen = menu.exec(self.list.viewport().mapToGlobal(pos))
+        menu.deleteLater()
         if chosen is toggle:
             item.setCheckState(Qt.CheckState.Unchecked if visible else Qt.CheckState.Checked)
         elif chosen is isolate:

@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pymupdf
 
+from ..annotations import to_pdf_matrix
 from ..errors import Model3DError
 from .meshes import CAD_EXTENSIONS, MESH_EXTENSIONS, model_unit_mm, parts_scene, read_parts
 from .prc_writer import write_prc
@@ -246,7 +247,7 @@ def insert_model(doc: pymupdf.Document, page_index: int, rect, prepared: Prepare
     visible = pymupdf.Rect(rect).normalize()
     if visible.is_empty:
         raise Model3DError("el recuadro está vacío")
-    to_pdf = page.derotation_matrix * ~page.transformation_matrix
+    to_pdf = to_pdf_matrix(page)
     pdf_rect = (visible * to_pdf).normalize()
     numbers = " ".join(_number(v) for v in (pdf_rect.x0, pdf_rect.y0, pdf_rect.x1, pdf_rect.y1))
 

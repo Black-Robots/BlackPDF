@@ -43,6 +43,8 @@ class FormField:
     multiline: bool = False
     max_length: int = 0
     on_state: str = ""
+    keys: list[FieldKey] = field(default_factory=list)
+    """Todos los widgets del campo (el primero es `key`): uno con widgets en varias páginas sale una vez."""
 
 
 def _is_checked(widget: pymupdf.Widget) -> bool:
@@ -65,25 +67,32 @@ def _choices(widget: pymupdf.Widget) -> list[str]:
 
 
 def list_fields(doc: pymupdf.Document) -> list[FormField]:
-    """Campos de formulario en orden de página."""
+    """Campos de formulario en orden de página (cada campo una vez, aunque tenga varios widgets)."""
     fields: list[FormField] = []
+    seen: dict[tuple, FormField] = {}
     for page in doc:
         for widget in page.widgets() or []:
             kind = FIELD_KINDS.get(widget.field_type, "")
             if not kind:
+                continue
+            key = FieldKey(page.number, widget.xref)
+            try:
+                on_state = widget.on_state() if kind in ("checkbox", "radio") else ""
+            except Exception:
+                on_state = ""
+            # Mismo nombre = mismo campo. Los botones de radio no: cada uno es una opción del grupo.
+            group = (widget.field_name, kind, on_state) if widget.field_name and kind != "radio" else None
+            if group is not None and group in seen:
+                seen[group].keys.append(key)
                 continue
             if kind in ("checkbox", "radio"):
                 value: str | bool = _is_checked(widget)
             else:
                 value = "" if widget.field_value is None else str(widget.field_value)
             flags = widget.field_flags or 0
-            try:
-                on_state = widget.on_state() if kind in ("checkbox", "radio") else ""
-            except Exception:
-                on_state = ""
             fields.append(
                 FormField(
-                    key=FieldKey(page.number, widget.xref),
+                    key=key,
                     name=widget.field_name or "",
                     label=widget.field_label or widget.field_name or "",
                     kind=kind,
@@ -93,8 +102,11 @@ def list_fields(doc: pymupdf.Document) -> list[FormField]:
                     multiline=bool(flags & pymupdf.PDF_TX_FIELD_IS_MULTILINE) if kind == "text" else False,
                     max_length=int(getattr(widget, "text_maxlen", 0) or 0),
                     on_state=str(on_state or ""),
+                    keys=[key],
                 )
             )
+            if group is not None:
+                seen[group] = fields[-1]
     return fields
 
 

@@ -96,3 +96,41 @@ def test_comment_validation():
         set_comment(doc[0], 99999, "x")
     with pytest.raises(InvalidOptionError):
         delete_comment(doc[0], 99999)
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_editing_the_comment_of_a_text_box_resizes_it(rotation):
+    from blackpdf.core.annotations import add_text_box, text_box_size
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.set_rotation(rotation)
+    width, height = text_box_size("Hola", 14)
+    annot = add_text_box(page, pymupdf.Rect(40, 40, 40 + width, 40 + height), "Hola", 14)
+    text = "Hola, este es mi comentario sobre el cuadro"
+    set_comment(page, annot.xref, text, "Ana")
+    page = doc[0]
+    [comment] = page_comments(page)
+    needed = text_box_size(text, 14)
+    assert comment.rect.x0 == pytest.approx(40, abs=0.5) and comment.rect.y0 == pytest.approx(40, abs=0.5)
+    assert comment.rect.width >= needed[0] - 0.5 and comment.rect.height >= needed[1] - 0.5
+    reopened = pymupdf.open("pdf", doc.tobytes())
+    assert [line for line in reopened[0].get_text().splitlines() if line.strip()] == [text], "no se corta"
+
+
+def test_comment_dates_carry_the_offset_of_today():
+    """Como en las propiedades: get_pdf_now() ponía el desfase de verano también en invierno."""
+    from blackpdf.core.annotations import add_note
+
+    from .conftest import ZONES_WITH_DST, in_time_zone, local_offset
+
+    for zone in ZONES_WITH_DST:
+        with in_time_zone(zone):
+            doc = build_pdf(1)
+            page = doc[0]
+            note = add_note(page, (100, 100), "nota")
+            assert note.info["creationDate"].endswith(local_offset()), zone
+            xref = add_page_comment(page, "otra", "Ana")
+            set_comment(page, xref, "cambiada")
+            changed = next(a for a in page.annots() if a.xref == xref)
+            assert changed.info["modDate"].endswith(local_offset()), zone

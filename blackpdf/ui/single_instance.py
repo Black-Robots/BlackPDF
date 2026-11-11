@@ -43,7 +43,8 @@ class SingleInstance(QObject):
                 pass
         socket.write(json.dumps({"open": paths}).encode("utf-8"))
         socket.flush()
-        socket.waitForBytesWritten(1000)
+        while socket.bytesToWrite() > 0 and socket.waitForBytesWritten(1000):
+            pass
         socket.disconnectFromServer()
         return True
 
@@ -66,14 +67,23 @@ class SingleInstance(QObject):
     def _accept(self) -> None:
         while self._server is not None and self._server.hasPendingConnections():
             socket = self._server.nextPendingConnection()
-            socket.readyRead.connect(lambda s=socket: self._read(s))
+            # Muchas rutas llegan en varios trozos: se juntan hasta que el mensaje está completo.
+            buffer = bytearray()
+            socket.readyRead.connect(lambda s=socket, b=buffer: self._read(s, b))
+            socket.disconnected.connect(lambda s=socket, b=buffer: self._read(s, b))
             socket.disconnected.connect(socket.deleteLater)
 
-    def _read(self, socket: QLocalSocket) -> None:
-        data = bytes(socket.readAll())
+    def _read(self, socket: QLocalSocket, buffer: bytearray) -> None:
         try:
-            payload = json.loads(data.decode("utf-8"))
-        except ValueError:
+            buffer.extend(bytes(socket.readAll()))
+        except RuntimeError:
+            pass  # el socket ya se liberó (la última señal llega después de cerrar)
+        if not buffer:
             return
-        paths = [p for p in payload.get("open", []) if isinstance(p, str)]
-        self.filesReceived.emit(paths)
+        try:
+            payload = json.loads(buffer.decode("utf-8"))
+        except ValueError:
+            return  # aún falta el resto
+        buffer.clear()
+        if isinstance(payload, dict) and isinstance(payload.get("open"), list):
+            self.filesReceived.emit([p for p in payload["open"] if isinstance(p, str)])

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import pymupdf
 
 from .errors import InvalidOptionError
+from .metadata import pdf_date
 
 Color = tuple[float, float, float]
 PointLike = pymupdf.Point | tuple[float, float]
@@ -37,6 +38,15 @@ def to_visual_rect(page: pymupdf.Page, rect: pymupdf.Rect) -> pymupdf.Rect:
     return pymupdf.Rect(rect) * page.rotation_matrix
 
 
+def to_pdf_matrix(page: pymupdf.Page) -> pymupdf.Matrix:
+    """Coordenadas visibles -> espacio de usuario PDF (origen abajo a la izquierda); `~` para volver.
+
+    No sirve `~page.transformation_matrix`: en páginas giradas no incluye el desplazamiento de la CropBox.
+    """
+    media, crop = page.mediabox, page.cropbox
+    return page.derotation_matrix * pymupdf.Matrix(1, 0, 0, -1, crop.x0, media.y1 - crop.y0)
+
+
 _author = AUTHOR
 
 
@@ -53,7 +63,7 @@ def default_author() -> str:
 def _finish(annot: pymupdf.Annot, opacity: float = 1.0) -> pymupdf.Annot:
     if opacity < 1.0:
         annot.set_opacity(max(0.05, opacity))
-    now = pymupdf.get_pdf_now()
+    now = pdf_date()  # get_pdf_now() pone el desfase de verano también en invierno
     annot.set_info(title=_author, creationDate=now, modDate=now)
     annot.update()
     return annot
@@ -145,7 +155,7 @@ def add_shape(
 def text_box_size(text: str, font_size: float) -> tuple[float, float]:
     """Tamaño aproximado (visible) que necesita un cuadro de texto."""
     lines = text.splitlines() or [""]
-    width = max(pymupdf.get_text_length(line, fontname="helv", fontsize=font_size) for line in lines)
+    width = max(text_width(line, "helv", font_size) for line in lines)
     padding = font_size * 0.6
     return width + 2 * padding + font_size * 0.5, len(lines) * font_size * 1.25 + 2 * padding
 
@@ -489,15 +499,41 @@ def redact_areas(
     return len(areas)
 
 
+def _redact_annotation_text(page: pymupdf.Page, pattern: re.Pattern) -> int:
+    """Tapa el texto censurado en lo escrito en las anotaciones (notas, respuestas, comentarios)."""
+    from pymupdf import mupdf
+
+    doc = page.parent
+    found = 0
+    for annot in page.annots() or []:
+        info = annot.info or {}
+        changed = 0
+        for key, name in (("Contents", "content"), ("Subj", "subject")):
+            text, count = pattern.subn(lambda match: "█" * len(match.group()), info.get(name) or "")
+            if count:
+                # A bajo nivel: set_info + update() redibujaría las medidas y los sellos sin su apariencia.
+                doc.xref_set_key(annot.xref, key, pymupdf.get_pdf_str(text))
+                changed += count
+        kind, rich = doc.xref_get_key(annot.xref, "RC")
+        if kind == "xref":
+            rich = (doc.xref_stream(int(rich.split()[0])) or b"").decode("utf-8", "replace")
+        if kind != "null" and (changed or pattern.search(rich)):
+            mupdf.pdf_dict_dels(mupdf.pdf_annot_obj(annot.this), "RC")  # copia con formato del comentario
+        found += changed
+    return found
+
+
 def redact_text(doc: pymupdf.Document, query: str, fill: Color = (0.0, 0.0, 0.0)) -> int:
-    """Censura todas las apariciones de `query` en el documento. Devuelve cuántas."""
+    """Censura todas las apariciones de `query` en el documento, también en notas y comentarios. Devuelve cuántas."""
     query = query.strip()
     if not query:
         raise InvalidOptionError("texto vacío", option="query")
+    pattern = re.compile(re.escape(query), re.IGNORECASE)
     total = 0
     for page in doc:
         hits = page.search_for(query)
         if hits:
             redact_areas(page, [pymupdf.Rect(h) * page.rotation_matrix for h in hits], fill)
             total += len(hits)
+        total += _redact_annotation_text(page, pattern)
     return total

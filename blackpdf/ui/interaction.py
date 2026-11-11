@@ -36,8 +36,17 @@ from .settings import settings
 from .measure import format_measure
 from .stamps import StampChoice, stamp_image
 from .viewer import PageHit, PdfViewer, to_rect
+from .widgets import Toast
 
 DRAG_THRESHOLD = 3
+
+
+def _inside_page(viewer: PdfViewer, page: int, rect: QRectF) -> QRectF:
+    """El recuadro movido lo justo para que quede dentro de la página (al hacer clic cerca del borde)."""
+    size = viewer.model.page_size(page)
+    left = min(max(0.0, rect.left()), max(0.0, size.width() - rect.width()))
+    top = min(max(0.0, rect.top()), max(0.0, size.height() - rect.height()))
+    return QRectF(left, top, rect.width(), rect.height())
 
 
 # ======================================================================
@@ -188,8 +197,11 @@ class ViewerTool(QObject):
         self.viewer.viewport().setToolTip("")
         return False
 
+    def _warn(self, text: str) -> None:
+        Toast.show_message(self.viewer.window(), text, kind="warning")
+
     def apply(self, label: str, page: int, operation, rewrite: bool = False) -> bool:
-        """Aplica una anotación con deshacer; los errores previstos se ignoran."""
+        """Aplica una anotación con deshacer; los errores previstos se ignoran (devuelve False)."""
         try:
             self.model.edit(label, lambda doc: operation(doc[page]), pages=[page], rewrite=rewrite)
         except BlackPdfError:
@@ -670,11 +682,12 @@ class PolygonTool(AnnotationTool):
     def finish(self) -> None:
         page, points = self._page, [(p.x(), p.y()) for p in self._points]
         self.cancel()
-        if len(points) < 3:
+        if not points:
             return
         style = self.style
-        self.apply(self.tr("Polígono"), page, lambda pg: core_annots.add_polygon(
-            pg, points, style.rgb(), style.width, None, style.opacity))
+        if len(points) < 3 or not self.apply(self.tr("Polígono"), page, lambda pg: core_annots.add_polygon(
+                pg, points, style.rgb(), style.width, None, style.opacity)):
+            self._warn(self.tr("Para un polígono hacen falta al menos tres puntos que no estén en línea."))
 
     def cancel(self):
         self._page = -1
@@ -891,10 +904,10 @@ class SignatureTool(AnnotationTool):
     def _aspect(self) -> float:
         return core_annots.strokes_aspect(self.strokes) if self.strokes else 3.0
 
-    def _ghost_rect(self, center: QPointF) -> QRectF:
+    def _ghost_rect(self, center: QPointF, page: int) -> QRectF:
         width = self.DEFAULT_WIDTH
         height = width / self._aspect()
-        return QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
+        return _inside_page(self.viewer, page, QRectF(center.x() - width / 2, center.y() - height / 2, width, height))
 
     def hover(self, event):
         super().hover(event)
@@ -922,7 +935,7 @@ class SignatureTool(AnnotationTool):
         page = self._drag_page
         drag = QRectF(self._start, self._end).normalized()
         if drag.width() * self.viewer.scale < 8 or drag.height() * self.viewer.scale < 8:
-            drag = self._ghost_rect(self._start)
+            drag = self._ghost_rect(self._start, page)
         self._drag_page = -1
         rect = pymupdf.Rect(drag.left(), drag.top(), drag.right(), drag.bottom())
         strokes, style = self.strokes, self.style
@@ -942,9 +955,9 @@ class SignatureTool(AnnotationTool):
         if self._drag_page == page:
             rect = QRectF(self._start, self._end).normalized()
             if rect.width() < 4:
-                rect = self._ghost_rect(self._start)
+                rect = self._ghost_rect(self._start, page)
         elif self._hover is not None and self._hover.page == page and self._drag_page < 0:
-            rect = self._ghost_rect(self._hover.point)
+            rect = self._ghost_rect(self._hover.point, page)
         else:
             return
         guide = QPen(theme.color("accent"), 0.8, Qt.PenStyle.DashLine)
@@ -1000,9 +1013,9 @@ class StampTool(AnnotationTool):
         width, height = core_annots.stamp_size(self.choice.label, subtitle)
         return width * self.SCALE, height * self.SCALE
 
-    def _ghost_rect(self, center: QPointF, subtitle: str) -> QRectF:
+    def _ghost_rect(self, center: QPointF, subtitle: str, page: int) -> QRectF:
         width, height = self._natural(subtitle)
-        return QRectF(center.x() - width / 2, center.y() - height / 2, width, height)
+        return _inside_page(self.viewer, page, QRectF(center.x() - width / 2, center.y() - height / 2, width, height))
 
     def hover(self, event):
         super().hover(event)
@@ -1032,7 +1045,7 @@ class StampTool(AnnotationTool):
         subtitle = self.choice.subtitle()
         area = QRectF(self._start, self._end).normalized()
         if area.width() * self.viewer.scale < 12 or area.height() * self.viewer.scale < 12:
-            area = self._ghost_rect(self._start, subtitle)
+            area = self._ghost_rect(self._start, subtitle, page)
         rect = pymupdf.Rect(area.left(), area.top(), area.right(), area.bottom())
         choice = self.choice
         if self.apply(self.tr("Sello"), page, lambda pg: core_annots.add_stamp(
@@ -1056,7 +1069,7 @@ class StampTool(AnnotationTool):
         if self._drag_page == page:
             drag = QRectF(self._start, self._end).normalized()
             if drag.width() * self.viewer.scale < 12:
-                rect = self._ghost_rect(self._start, subtitle)
+                rect = self._ghost_rect(self._start, subtitle, page)
             else:
                 width, height = self._natural(subtitle)
                 scale = min(drag.width() / width, max(drag.height(), 1) / height)
@@ -1066,7 +1079,7 @@ class StampTool(AnnotationTool):
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(drag)
         elif self._hover is not None and self._hover.page == page and self._drag_page < 0:
-            rect = self._ghost_rect(self._hover.point, subtitle)
+            rect = self._ghost_rect(self._hover.point, subtitle, page)
         else:
             return
         painter.setOpacity(0.75)
@@ -1244,8 +1257,13 @@ class MeasureTool(AnnotationTool):
         page, points, mode = self._page, self._clean(self._points), self.mode
         scale = self._scale() if self._points else None
         self.cancel()
+        if scale is None:
+            return
+        too_small = (self.tr("Para medir un área hacen falta al menos tres puntos que no estén en línea.")
+                     if mode == "area" else self.tr("Marca dos puntos separados para medir."))
         needed = 3 if mode == "area" else 2
-        if len(points) < needed or scale is None:
+        if len(points) < needed:
+            self._warn(too_small)
             return
         if mode == "calibrate":
             self.calibrated.emit(core_measure.path_length(points[:2]))
@@ -1255,8 +1273,9 @@ class MeasureTool(AnnotationTool):
         style = self.style
         names = {"distance": self.tr("Medir distancia"), "perimeter": self.tr("Medir perímetro"),
                  "area": self.tr("Medir área")}
-        self.apply(names[kind], page, lambda pg: core_measure.add_measurement(
-            pg, kind, points, scale, label, style.rgb(), style.width))
+        if not self.apply(names[kind], page, lambda pg: core_measure.add_measurement(
+                pg, kind, points, scale, label, style.rgb(), style.width)):
+            self._warn(too_small)
 
     def cancel(self):
         self._page = -1

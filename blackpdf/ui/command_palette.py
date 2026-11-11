@@ -229,6 +229,9 @@ class CommandPalette(QWidget):
             self._place_panel()
 
     def _run_item(self, item: QListWidgetItem) -> None:
+        # Con «un clic para abrir» (KDE), un clic emite itemClicked y también itemActivated: solo vale el primero.
+        if self.isHidden():
+            return
         command: Command = item.data(Qt.ItemDataRole.UserRole)
         self.close_palette()
         if command is not None:

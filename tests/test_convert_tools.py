@@ -1,5 +1,7 @@
 """Comprimir, PDF a imagen e imagen a PDF."""
 
+import os
+
 import pymupdf
 import pytest
 
@@ -106,3 +108,66 @@ def test_images_to_pdf_validation(tmp_path, make_image):
 
 def test_build_image_helper():
     assert build_image(10, 10).width == 10
+
+
+def test_only_formats_mupdf_can_read_are_offered():
+    """MuPDF no lee WebP: ofrecerlo acababa en «no es un PDF válido»."""
+    from blackpdf.core.document import OPENABLE_EXTENSIONS
+    from blackpdf.core.images import IMAGE_EXTENSIONS
+
+    assert ".webp" not in IMAGE_EXTENSIONS and ".webp" not in OPENABLE_EXTENSIONS
+
+
+def test_image_errors_name_the_image_not_the_pdf(make_image, tmp_path):
+    from blackpdf.core.errors import ImageReadError
+    from blackpdf.core.watermark import WatermarkOptions, apply_watermark
+
+    fake = tmp_path / "foto.jpg"
+    fake.write_bytes(b"esto no es una imagen")
+    with pytest.raises(ImageReadError) as caught:
+        images_to_pdf([make_image(), fake], tmp_path / "x.pdf")
+    assert caught.value.params["path"] == str(fake)
+    doc = pymupdf.open()
+    doc.new_page()
+    with pytest.raises(ImageReadError):
+        apply_watermark(doc, WatermarkOptions(image_path=str(fake)))
+
+
+def test_page_too_large_for_the_resolution(tmp_path):
+    from blackpdf.core.errors import ImageTooLargeError
+
+    doc = pymupdf.open()
+    doc.new_page()
+    doc.new_page(width=14400, height=14400)  # 200 pulgadas: a 600 ppp no cabe en un mapa de bits
+    source = tmp_path / "plano.pdf"
+    doc.save(source)
+    with pytest.raises(ImageTooLargeError) as caught:
+        pdf_to_images(source, tmp_path / "out", dpi=600)
+    assert caught.value.params == {"page": 2, "dpi": 600}
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="permisos de carpeta POSIX")
+def test_folder_without_permission_is_a_write_error(make_pdf, tmp_path):
+    from blackpdf.core.errors import WriteError
+    from blackpdf.core.images import extract_images
+
+    locked = tmp_path / "bloqueada"
+    locked.mkdir()
+    locked.chmod(0o500)
+    try:
+        for run in (lambda: pdf_to_images(make_pdf(), locked),
+                    lambda: pdf_to_images(make_pdf(), locked / "sub"),
+                    lambda: extract_images(_pdf_with_image(tmp_path), locked)):
+            with pytest.raises(WriteError):
+                run()
+    finally:
+        locked.chmod(0o700)
+
+
+def _pdf_with_image(tmp_path):
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_image(pymupdf.Rect(50, 50, 250, 250), pixmap=build_image(200, 200))
+    path = tmp_path / "con_imagen.pdf"
+    doc.save(path)
+    return path

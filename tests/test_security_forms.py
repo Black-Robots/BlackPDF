@@ -38,6 +38,15 @@ def test_protect_requires_password(make_pdf, tmp_path):
         protect_pdf(make_pdf(), tmp_path / "x.pdf", "")
 
 
+def test_protect_refuses_passwords_mupdf_cannot_write(make_pdf, tmp_path):
+    """MuPDF admite hasta 40 caracteres: antes fallaba al guardar con un «no se puede escribir» engañoso."""
+    protect_pdf(make_pdf(), tmp_path / "ok.pdf", "ñ" * 40)
+    for user, owner in (("x" * 41, ""), ("abc", "y" * 41)):
+        with pytest.raises(InvalidOptionError) as caught:
+            protect_pdf(make_pdf(), tmp_path / "x.pdf", user, owner, Permissions(copy=False))
+        assert caught.value.params == {"option": "password_length", "limit": 40}
+
+
 def test_unlock(make_pdf, tmp_path):
     locked = tmp_path / "l.pdf"
     protect_pdf(make_pdf(pages=2), locked, "1234")

@@ -15,7 +15,7 @@ from pathlib import Path
 import pymupdf
 
 from .document import PdfSource, open_pdf, page_copy, read_file, save_pdf
-from .errors import EmptyInputError, InvalidOptionError, NotPdfError
+from .errors import EmptyInputError, ImageReadError, InvalidOptionError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
 from .text import font_for
@@ -92,22 +92,25 @@ def _image_stamp(options: WatermarkOptions) -> pymupdf.Document:
     try:
         pix = pymupdf.Pixmap(data)
     except Exception as exc:
-        raise NotPdfError(str(exc), path=options.image_path) from exc
+        raise ImageReadError(str(exc), path=options.image_path) from exc
     if pix.colorspace is None or pix.colorspace.n not in (1, 3):
         pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
     longest = max(pix.width, pix.height)
     if longest > 1600:
         factor = 1600 / longest
         pix = pymupdf.Pixmap(pix, max(1, int(pix.width * factor)), max(1, int(pix.height * factor)), None)
-    if not pix.alpha:
-        pix = pymupdf.Pixmap(pix, 1)
-    if options.opacity < 1.0:
-        alpha = pix.samples[pix.n - 1 :: pix.n]
-        table = bytes(round(value * options.opacity) for value in range(256))
-        pix.set_alpha(alpha.translate(table))
     stamp = pymupdf.open()
     page = stamp.new_page(width=pix.width, height=pix.height)
     page.insert_image(page.rect, pixmap=pix)
+    if options.opacity < 1.0:
+        # Con /ca en el estado gráfico, no tocando el alfa de la imagen: el pixmap tiene los colores
+        # premultiplicados y set_alpha los volvía a multiplicar (bordes oscuros, el doble de transparente).
+        kind, value = stamp.xref_get_key(page.xref, "Resources")
+        holder, path = (int(value.split()[0]), "") if kind == "xref" else (page.xref, "Resources/")
+        stamp.xref_set_key(holder, path + "ExtGState/BlackPDFOpacity",
+                           f"<</Type/ExtGState/ca {options.opacity:g}/CA {options.opacity:g}>>")
+        xref = page.get_contents()[0]
+        stamp.update_stream(xref, b"/BlackPDFOpacity gs\n" + stamp.xref_stream(xref))
     return stamp
 
 

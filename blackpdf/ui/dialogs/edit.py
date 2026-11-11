@@ -21,7 +21,8 @@ from PySide6.QtWidgets import (
 import pymupdf
 
 from ...core.geometry import MM, Margins, auto_crop_page, crop_page, resize_document
-from ...core.numbering import FORMAT_PRESETS, PageNumberOptions, apply_page_numbers
+from ...core.numbering import FORMAT_PRESETS, PageNumberOptions, numbering_plan, preview_page_numbers
+from ...core.ranges import parse_page_selection
 from ...core.text import FONT_CHOICES
 from ...core.watermark import WatermarkOptions, apply_watermark
 from .. import theme
@@ -111,9 +112,9 @@ class _PreviewDialog(_SingleSourceDialog):
         right.setSpacing(6)
         self.preview = PagePreview(self.render_preview, self, 260)
         right.addWidget(self.preview)
-        caption = label(self.preview_caption(), "caption")
-        caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        right.addWidget(caption)
+        self.preview_label = label(self.preview_caption(), "caption")
+        self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        right.addWidget(self.preview_label)
         right.addStretch(1)
         columns.addLayout(right)
         self._main_form.addWidget(holder)
@@ -462,11 +463,29 @@ class PageNumbersDialog(_PreviewDialog):
     def is_ready(self):
         return self.source.is_ready() and self.fields.is_ready()
 
-    def apply_to_preview(self, doc):
+    def preview_target(self) -> tuple[int, pymupdf.Document | None]:
+        """La primera página que se numera, con el número que le toca (como el panel en directo)."""
+        source = self.source.preview_document()
+        if source is None:
+            return 0, None
         options = self.options()
-        options.pages = ""
-        options.skip_first = False
-        apply_page_numbers(doc, options)
+        try:
+            plan = numbering_plan(parse_page_selection(options.pages, source.page_count, allow_empty_all=True),
+                                  options)
+            index = min(plan, default=0)
+            return index, preview_page_numbers(source, index, options, plan) or preview_page(source, index)
+        except Exception:  # páginas o formato a medio escribir: la página tal cual
+            return 0, preview_page(source, 0)
+
+    def render_preview(self):
+        index, doc = self.preview_target()
+        if doc is None:
+            return None
+        self.preview_label.setText(self.preview_caption() if index == 0
+                                   else self.tr("Vista previa de la página {0}").format(index + 1))
+        page = doc[0]
+        scale = self.preview.render_scale(page.rect)
+        return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
 
     def job(self):
         source = self.require_source()
@@ -517,12 +536,14 @@ class CropDialog(_PreviewDialog):
             spin.setValue(10)
             spin.setSuffix(" mm")
             spin.valueChanged.connect(self.update_preview)
+            spin.valueChanged.connect(lambda _: self.refresh())
             self.margins[key] = spin
             grid.addWidget(self.field_block(name, spin), index // 2, index % 2)
         self.mode_stack.addWidget(auto_box)
         self.mode_stack.addWidget(manual_box)
         self.form.addWidget(self.mode_stack)
-        self.mode.changed.connect(lambda key: (self.mode_stack.setCurrentIndex(0 if key == "auto" else 1), self.update_preview()))
+        self.mode.changed.connect(lambda key: (self.mode_stack.setCurrentIndex(0 if key == "auto" else 1), self.update_preview(),
+                                               self.refresh()))
         self.ranges = PageRangeEdit(allow_empty=True)
         self.ranges.setText(self.preset.get("pages", ""))
         self.ranges.textChanged.connect(lambda _: self.refresh())
@@ -541,10 +562,22 @@ class CropDialog(_PreviewDialog):
             left=self.margins["left"].value() * MM,
         )
 
+    def _no_margins(self) -> bool:
+        return self.mode.value() == "manual" and self._margins().is_zero()
+
+    def refresh(self):
+        super().refresh()
+        if hasattr(self, "margins") and self._task is None:
+            hint = self.tr("Indica cuánto recortar: al menos un margen mayor que 0.")
+            if self._no_margins():
+                self.set_status(hint)
+            elif self.status.text() == hint:
+                self.set_status("")
+
     def is_ready(self):
         if not self.source.is_ready() or not self.ranges.is_valid():
             return False
-        return self.mode.value() == "auto" or not self._margins().is_zero()
+        return not self._no_margins()
 
     def apply_to_preview(self, doc):
         if self.mode.value() == "auto":

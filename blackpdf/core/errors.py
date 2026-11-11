@@ -53,7 +53,25 @@ class LastPageError(BlackPdfError):
 
 
 class WriteError(BlackPdfError):
-    """No se pudo escribir el archivo de salida (params: path)."""
+    """No se pudo escribir el archivo de salida (params: path; denied si fue por falta de permiso)."""
+
+    @property
+    def denied(self) -> bool:
+        return bool(self.params.get("denied")) or isinstance(self.__cause__, PermissionError)
+
+    def __reduce__(self):
+        # La causa no viaja con pickle (del subproceso de una herramienta a la ventana): se anota antes.
+        if isinstance(self.__cause__, PermissionError):
+            self.params["denied"] = True
+        return super().__reduce__()
+
+
+class ImageReadError(BlackPdfError):
+    """Una imagen no se puede leer: está dañada o no es un formato de imagen conocido (params: path)."""
+
+
+class ImageTooLargeError(BlackPdfError):
+    """La página es demasiado grande para convertirla en imagen a esa resolución (params: page, dpi)."""
 
 
 class IncrementalSaveError(BlackPdfError):

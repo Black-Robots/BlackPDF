@@ -588,10 +588,10 @@ class PdfViewer(QAbstractScrollArea):
         if page in self.visible_pages():
             self.viewport().update()
 
-    def set_current_hit(self, page: int, index: int) -> None:
+    def set_current_hit(self, page: int, index: int, scroll: bool = True) -> None:
         self._current_hit = (page, index)
         rects = self._search_hits.get(page, [])
-        if 0 <= index < len(rects):
+        if scroll and 0 <= index < len(rects):
             self.ensure_visible(page, rects[index])
         self.viewport().update()
 
@@ -653,6 +653,8 @@ class PdfViewer(QAbstractScrollArea):
                 self._words.pop(page, None)
                 self._links.pop(page, None)
                 self._models.pop(page, None)
+            if self._selection_page in pages:
+                self.clear_selection()  # las palabras pueden haberse movido (al girar la página, por ejemplo)
         self._relayout()
         if self._fit:
             self._refit_timer.start()

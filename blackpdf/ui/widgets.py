@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QStackedWidget,
@@ -51,20 +52,43 @@ def tr(text: str) -> str:
     return QCoreApplication.translate("Widgets", text)
 
 
+def ask_save_path(parent: QWidget | None, title: str, start: str, file_filter: str, suffix: str = ".pdf") -> str:
+    """Diálogo de guardar que añade la extensión si falta («informe» → «informe.pdf»).
+
+    El diálogo solo avisa antes de sustituir el nombre tal como se escribió: si se añade la extensión y ese
+    archivo ya existe, se pregunta aquí. Devuelve "" si se cancela."""
+    path, _ = QFileDialog.getSaveFileName(parent, title, start, file_filter)
+    if not path or path.lower().endswith(suffix):
+        return path
+    path += suffix
+    if Path(path).exists():
+        box = QMessageBox(parent)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(title)
+        box.setText("<b>" + tr("«{0}» ya existe").format(Path(path).name) + "</b>")
+        box.setInformativeText(tr("¿Quieres sustituirlo? Se perderá lo que contiene ahora."))
+        replace = box.addButton(tr("Sustituir"), QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(tr("Cancelar"), QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        if box.clickedButton() is not replace:
+            return ""
+    return path
+
+
 def pdf_filter() -> str:
     return tr("Documentos PDF (*.pdf)")
 
 
 def open_filter() -> str:
     return tr("Documentos compatibles (*.pdf *.xps *.oxps *.epub *.cbz *.fb2 *.md *.markdown *.png *.jpg *.jpeg *.tif *.tiff "
-              "*.bmp *.gif *.webp)")
+              "*.bmp *.gif)")
 
 
 def open_any_filter() -> str:
     """Filtro de «Abrir»: documentos y modelos 3D sueltos."""
     return ";;".join((
         tr("Todos los compatibles (*.pdf *.xps *.oxps *.epub *.cbz *.fb2 *.md *.markdown *.png *.jpg *.jpeg *.tif "
-           "*.tiff *.bmp *.gif *.webp *.u3d *.prc *.step *.stp *.iges *.igs *.stl *.obj *.3mf *.glb *.gltf)"),
+           "*.tiff *.bmp *.gif *.u3d *.prc *.step *.stp *.iges *.igs *.stl *.obj *.3mf *.glb *.gltf)"),
         tr("Documentos PDF (*.pdf)"),
         tr("Markdown (*.md *.markdown)"),
         tr("Modelos 3D (*.step *.stp *.iges *.igs *.stl *.obj *.3mf *.glb *.gltf *.u3d *.prc)"),
@@ -72,7 +96,20 @@ def open_any_filter() -> str:
 
 
 def image_filter() -> str:
-    return tr("Imágenes (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp *.pnm *.jxr *.psd)")
+    return tr("Imágenes (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.pnm *.jxr *.psd)")
+
+
+def shortcut_hints(menu: QMenu) -> QMenu:
+    """Las teclas de un menú son solo una pista: el atajo de verdad ya está en la ventana o en la pestaña.
+
+    Si no, Qt ve dos atajos con la misma tecla y no lanza ninguno («Ambiguous shortcut overload»): Ctrl+P o
+    Ctrl+Shift+S no hacían nada, y Ctrl+O dejaba de ir después de abrir el menú una vez."""
+    for action in menu.actions():
+        if action.menu() is not None:
+            shortcut_hints(action.menu())
+        elif not action.shortcut().isEmpty():
+            action.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+    return menu
 
 
 def set_role(widget: QWidget, role: str) -> QWidget:
@@ -809,6 +846,8 @@ class PathPicker(QWidget):
     """Campo de ruta con botón Examinar: abrir archivo, guardar archivo o carpeta."""
 
     changed = Signal(str)
+    browsed = Signal(str)
+    """Se ha elegido una ruta con Examinar (no se emite si se cancela)."""
 
     def __init__(self, mode: str, file_filter: str = "", parent: QWidget | None = None, placeholder: str = ""):
         super().__init__(parent)
@@ -836,14 +875,16 @@ class PathPicker(QWidget):
         if self.mode == "folder":
             path = QFileDialog.getExistingDirectory(self, tr("Elegir carpeta"), start)
         elif self.mode == "save":
-            path, _ = QFileDialog.getSaveFileName(self, tr("Guardar como"), start, self.file_filter)
-            if path and self.file_filter == pdf_filter() and not path.lower().endswith(".pdf"):
-                path += ".pdf"
+            if self.file_filter == pdf_filter():
+                path = ask_save_path(self, tr("Guardar como"), start, self.file_filter)
+            else:
+                path, _ = QFileDialog.getSaveFileName(self, tr("Guardar como"), start, self.file_filter)
         else:
             path, _ = QFileDialog.getOpenFileName(self, tr("Abrir archivo"), start, self.file_filter)
         if path:
             settings().last_directory = path
             self.set_path(path)
+            self.browsed.emit(path)
 
 
 class PageRangeEdit(QLineEdit):

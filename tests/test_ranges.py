@@ -28,7 +28,7 @@ def test_parse_accepts_spaces_and_semicolons():
     assert parse_page_ranges("1\u20133", 5) == [[0, 1, 2]]
 
 
-@pytest.mark.parametrize("spec", ["", "0", "11", "a", "1-x", "2--3", "1-11"])
+@pytest.mark.parametrize("spec", ["", "0", "11", "a", "1-x", "2--3", "1-11", "²", "1-²", "1_0"])
 def test_parse_rejects_invalid(spec):
     with pytest.raises(InvalidRangeError):
         parse_page_ranges(spec, 10)

@@ -1,6 +1,7 @@
 import os
 import stat
 
+import pymupdf
 import pytest
 
 from blackpdf.core.document import (
@@ -20,6 +21,7 @@ from blackpdf.core.errors import (
     IncrementalSaveError,
     NotPdfError,
     PasswordRequiredError,
+    WriteError,
     WrongPasswordError,
 )
 from blackpdf.core.security import protect_pdf
@@ -129,6 +131,57 @@ def test_save_is_atomic_and_keeps_permissions(make_pdf):
     assert not leftovers
 
 
+@pytest.mark.skipif(os.name == "nt", reason="enlaces simbólicos")
+def test_saving_through_a_symlink_updates_the_real_file(make_pdf, tmp_path):
+    real = make_pdf(pages=2)
+    link = tmp_path / "enlace.pdf"
+    link.symlink_to(real)
+    doc = open_pdf(link)
+    doc.delete_page(0)
+    save_pdf(doc, link)
+    assert link.is_symlink(), "el enlace sigue siendo un enlace"
+    assert page_labels(real) == ["P2"], "y el archivo real tiene los cambios"
+
+
+def test_a_pdf_without_extension_is_recognised(make_pdf, tmp_path):
+    from blackpdf.core.document import is_pdf_file
+
+    real = make_pdf(pages=1)
+    bare = tmp_path / "factura"
+    bare.write_bytes(real.read_bytes())
+    text = tmp_path / "notas"
+    text.write_text("hola")
+    assert is_pdf_file(bare) and not is_pdf_file(text) and is_pdf_file(real)
+    assert open_pdf(bare).page_count == 1
+
+
+def test_saving_a_protected_pdf_keeps_both_passwords_and_its_permissions(tmp_path):
+    original = tmp_path / "c.pdf"
+    build_pdf(2).save(original, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="usuario", owner_pw="dueño",
+                      permissions=pymupdf.PDF_PERM_PRINT)
+    for typed in ("dueño", "usuario"):
+        output = tmp_path / f"guardado-{typed}.pdf"
+        save_pdf(open_pdf(original, typed), output)
+        saved = pymupdf.open(output)
+        assert saved.needs_pass and saved.authenticate("usuario") and saved.permissions & pymupdf.PDF_PERM_PRINT
+        assert not saved.permissions & pymupdf.PDF_PERM_MODIFY, "con la de usuario, sus restricciones siguen"
+        assert pymupdf.open(output).authenticate("dueño"), "y la de propietario sigue abriéndolo"
+
+
+def test_pickled_write_error_remembers_a_permission_problem():
+    import pickle
+
+    try:
+        try:
+            raise PermissionError(13, "Permission denied")
+        except PermissionError as cause:
+            raise WriteError("no", path="x.pdf") from cause
+    except WriteError as exc:
+        error = exc
+    assert error.denied and pickle.loads(pickle.dumps(error)).denied
+    assert not pickle.loads(pickle.dumps(WriteError("no", path="x.pdf"))).denied
+
+
 def test_snapshot_roundtrip():
     doc = build_pdf(3)
     data = snapshot(doc)
@@ -157,3 +210,47 @@ def test_format_pdf_date():
     assert format_pdf_date("D:20231105") == "05/11/2023"
     assert format_pdf_date("") == ""
     assert format_pdf_date("basura") == ""
+
+
+@pytest.mark.parametrize("tool", ["compress", "watermark", "numbers", "rotate", "extract", "split", "crop", "resize",
+                                  "flatten", "clean"])
+def test_tools_keep_the_open_password_of_the_original(make_pdf, tmp_path, tool):
+    """El resultado de un PDF que pedía contraseña la sigue pidiendo (la misma), en AES-256."""
+    import pymupdf
+
+    from blackpdf.core import compress, forms, geometry, numbering, pages, sanitize, split, watermark
+
+    protected = tmp_path / "protegido.pdf"
+    protect_pdf(make_pdf(pages=3), protected, "clave")
+    out = tmp_path / "salida.pdf"
+    run = {
+        "compress": lambda: compress.compress_pdf(protected, out, "high", password="clave"),
+        "watermark": lambda: watermark.add_watermark(protected, out, watermark.WatermarkOptions(text="X"),
+                                                     password="clave"),
+        "numbers": lambda: numbering.add_page_numbers(protected, out, numbering.PageNumberOptions(), password="clave"),
+        "rotate": lambda: pages.rotate_pdf(protected, out, 90, password="clave"),
+        "extract": lambda: split.extract_pages(protected, "2", out, password="clave"),
+        "split": lambda: split.split_every(protected, 5, tmp_path / "partes", password="clave"),
+        "crop": lambda: geometry.crop_pdf(protected, out, geometry.Margins.uniform(10), password="clave"),
+        "resize": lambda: geometry.resize_pdf(protected, out, "A5", password="clave"),
+        "flatten": lambda: forms.flatten_pdf(protected, out, password="clave"),
+        "clean": lambda: sanitize.clean_pdf(protected, out, password="clave"),
+    }[tool]
+    result = run()
+    path = result[0] if isinstance(result, list) else getattr(result, "path", result)
+    doc = pymupdf.open(path)
+    assert doc.needs_pass and doc.authenticate("clave")
+    assert "AES" in doc.metadata["encryption"] and "256" in doc.metadata["encryption"]
+
+
+def test_the_unlocked_copy_of_the_open_document_is_protected_again(make_pdf, tmp_path):
+    """El documento abierto en el editor llega descifrado (su contenido actual), con la contraseña aparte."""
+    import pymupdf
+
+    from blackpdf.core.pages import rotate_pdf
+
+    out = tmp_path / "salida.pdf"
+    rotate_pdf(build_pdf(2).tobytes(), out, 90, password="clave")
+    assert pymupdf.open(out).needs_pass
+    rotate_pdf(build_pdf(2).tobytes(), out, 90)
+    assert not pymupdf.open(out).needs_pass

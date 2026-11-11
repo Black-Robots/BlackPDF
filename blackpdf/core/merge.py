@@ -22,8 +22,8 @@ def merge_documents(
 ) -> pymupdf.Document:
     """Concatena los documentos en el orden dado y devuelve el resultado.
 
-    Con `add_bookmarks` cada archivo aparece como marcador de primer nivel y
-    sus marcadores originales quedan anidados debajo.
+    Los marcadores originales se conservan; con `add_bookmarks` cada archivo aparece
+    además como marcador de primer nivel y los suyos quedan anidados debajo.
     """
     if not sources:
         raise EmptyInputError("no hay archivos que unir")
@@ -37,14 +37,16 @@ def merge_documents(
         try:
             start = result.page_count
             result.insert_pdf(doc)
+            # Con `add_bookmarks`, los marcadores del archivo bajan un nivel bajo el suyo. Los que no
+            # llevan a ninguna página (carpetas, enlaces externos) se conservan: sus hijos cuelgan de ellos.
+            depth = 1 if add_bookmarks else 0
             if add_bookmarks:
                 toc.append([1, source_stem(source, f"Documento {position + 1}"), start + 1])
-                for level, title, page, *_ in doc.get_toc(simple=True):
-                    if page >= 1:
-                        toc.append([level + 1, title, page + start])
+            for level, title, page, *_ in doc.get_toc(simple=True):
+                toc.append([level + depth, title, page + start if page >= 1 else -1])
         finally:
             doc.close()
-    if add_bookmarks and toc:
+    if toc:
         result.set_toc(toc)
     report(progress, total, total + 1)
     return result

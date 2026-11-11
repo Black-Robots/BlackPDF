@@ -28,8 +28,8 @@ PDF_EXTENSIONS = (".pdf",)
 CONVERTIBLE_EXTENSIONS = (
     ".xps", ".oxps", ".epub", ".cbz", ".fb2", ".mobi", ".md", ".markdown",
     ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".tif", ".tiff",
-    ".pnm", ".pgm", ".ppm", ".pbm", ".jxr", ".psd", ".webp",
-)
+    ".pnm", ".pgm", ".ppm", ".pbm", ".jxr", ".psd",
+)  # WebP no: MuPDF no lo lee
 OPENABLE_EXTENSIONS = PDF_EXTENSIONS + CONVERTIBLE_EXTENSIONS
 
 pymupdf.TOOLS.mupdf_display_errors(False)
@@ -37,8 +37,24 @@ pymupdf.TOOLS.mupdf_display_warnings(False)
 
 
 def _filetype_for(path: Path) -> str:
-    suffix = path.suffix.lower().lstrip(".")
-    return suffix or "pdf"
+    if is_pdf_file(path):
+        return "pdf"
+    return path.suffix.lower().lstrip(".") or "pdf"
+
+
+def is_pdf_file(path: str | os.PathLike) -> bool:
+    """Si es un PDF: por la extensión o, si no tiene una conocida, por la cabecera. El gestor de archivos manda a
+    BlackPDF cualquier PDF, también uno sin extensión («factura») o con otra («scan.dat»)."""
+    suffix = Path(path).suffix.lower()
+    if suffix in PDF_EXTENSIONS:
+        return True
+    if suffix in CONVERTIBLE_EXTENSIONS:
+        return False
+    try:
+        with open(path, "rb") as handle:
+            return b"%PDF-" in handle.read(1024)
+    except OSError:
+        return False
 
 
 def read_file(path: str | os.PathLike) -> bytes:
@@ -97,7 +113,37 @@ def open_pdf(source: PdfSource, password: str | None = None) -> pymupdf.Document
     if doc.page_count == 0:
         doc.close()
         raise NotPdfError("sin páginas", path=label)
+    if password:
+        keep_protection(doc, password)
     return doc
+
+
+_PASSWORD = "_blackpdf_password"
+
+
+def keep_protection(doc: pymupdf.Document, source: pymupdf.Document | str) -> None:
+    """`save_pdf` guardará `doc` pidiendo la contraseña de apertura indicada o la de `source`.
+
+    `open_pdf` la anota en lo que abre con contraseña: el resultado de una herramienta sigue protegido
+    como el original. Vale también la copia ya descifrada del documento abierto, que llega con la suya.
+    Los documentos nuevos hechos a partir de otro la heredan con `keep_protection(nuevo, original)`.
+    """
+    password = source if isinstance(source, str) else getattr(source, _PASSWORD, None)
+    if password:
+        setattr(doc, _PASSWORD, password)
+
+
+def kept_protection(doc: pymupdf.Document) -> dict:
+    """Opciones de guardado (AES-256) con la contraseña que se anotó con `keep_protection`, o vacío."""
+    password = getattr(doc, _PASSWORD, None)
+    if not password:
+        return {}
+    if (doc.metadata or {}).get("encryption"):
+        # Sigue siendo el archivo cifrado que se abrió: guardarlo con su propio cifrado (KEEP; sin indicarlo, MuPDF
+        # lo quita) conserva sus dos contraseñas y sus permisos. Cifrarlo con la que se tecleó dejaría fuera la otra.
+        return {"encryption": pymupdf.PDF_ENCRYPT_KEEP}
+    # Una copia nueva o ya descifrada: solo se conoce la contraseña tecleada, que sirve para abrir y para todo.
+    return {"encryption": pymupdf.PDF_ENCRYPT_AES_256, "user_pw": password, "owner_pw": password}
 
 
 def needs_password(path: str | os.PathLike) -> bool:
@@ -114,8 +160,13 @@ def needs_password(path: str | os.PathLike) -> bool:
 
 
 def save_pdf(doc: pymupdf.Document, path: str | os.PathLike, **options) -> Path:
-    """Guarda `doc` en `path` de forma atómica y con compresión razonable."""
+    """Guarda `doc` en `path` de forma atómica y con compresión razonable.
+
+    Si se abrió con contraseña, el resultado la sigue pidiendo, salvo que `options` diga otro cifrado.
+    """
     settings = {"garbage": 3, "deflate": True}
+    if "encryption" not in options:
+        settings.update(kept_protection(doc))
     settings.update(options)
     try:
         return atomic_write(path, lambda tmp: doc.save(tmp, **settings))
@@ -214,7 +265,34 @@ def page_copy(doc: pymupdf.Document, index: int) -> pymupdf.Document:
     """Un documento nuevo con solo esa página (y sus anotaciones), para probar un cambio sin tocar el original."""
     copy = pymupdf.open()
     copy.insert_pdf(doc, from_page=index, to_page=index)
+    _copy_layer_states(doc, copy)
     return copy
+
+
+def _copy_layer_states(source: pymupdf.Document, copy: pymupdf.Document) -> None:
+    """insert_pdf copia las capas (OCG) de la página pero no el catálogo que dice cuáles se ven: sin él, MuPDF
+    las pinta todas, también las ocultas. Se copia lo que se ve ahora en el visor."""
+    try:
+        states = source.get_ocgs()
+    except (RuntimeError, ValueError):
+        return
+    if not states:
+        return
+    by_object: dict[str, set[bool]] = {}
+    by_name: dict[str, set[bool]] = {}
+    for xref, item in states.items():
+        by_object.setdefault(source.xref_object(xref, compressed=True), set()).add(bool(item.get("on")))
+        by_name.setdefault(item.get("name", ""), set()).add(bool(item.get("on")))
+    on, off = [], []
+    for xref in range(1, copy.xref_length()):
+        if copy.xref_get_key(xref, "Type") != ("name", "/OCG"):
+            continue
+        seen = by_object.get(copy.xref_object(xref, compressed=True)) or by_name.get(copy.xref_get_key(xref, "Name")[1])
+        (off if seen == {False} else on).append(xref)
+    if on or off:
+        refs = " ".join(f"{xref} 0 R" for xref in on + off)
+        hidden = " ".join(f"{xref} 0 R" for xref in off)
+        copy.xref_set_key(copy.pdf_catalog(), "OCProperties", f"<</OCGs[{refs}]/D<</BaseState/ON/OFF[{hidden}]>>>>")
 
 
 def restore(data: bytes) -> pymupdf.Document:

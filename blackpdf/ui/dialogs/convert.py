@@ -166,9 +166,7 @@ class PdfToImagesDialog(_SingleSourceDialog):
 
     def job(self):
         source = self.require_source()
-        folder = self.output.path()
-        if not folder:
-            raise ValidationError(self.tr("Elige la carpeta de destino."))
+        folder = self.require_folder(self.output, [self.source.original_path()])
         return "blackpdf.core.images:pdf_to_images", (source, folder), {
             "fmt": self.format.value(),
             "dpi": int(self.resolution.currentData()),
@@ -220,9 +218,7 @@ class ExtractImagesDialog(_SingleSourceDialog):
 
     def job(self):
         source = self.require_source()
-        folder = self.output.path()
-        if not folder:
-            raise ValidationError(self.tr("Elige la carpeta de destino."))
+        folder = self.require_folder(self.output, [self.source.original_path()])
         return "blackpdf.core.images:extract_images", (source, folder), {
             "pages": self.ranges.text(),
             "min_size": 64 if self.skip_small.isChecked() else 0,
@@ -296,6 +292,7 @@ class TablesDialog(_SingleSourceDialog):
         output = self.output.path()
         if not output:
             raise ValidationError(self.tr("Elige dónde guardar el resultado."))
+        output = self.absolute_path(output, [self.source.original_path()])
         return "blackpdf.core.tables:export_tables", (source, output), {
             "fmt": self.format.value(),
             "pages": self.ranges.text(),
@@ -383,7 +380,7 @@ class ImagesToPdfDialog(ToolDialog):
         files = self.files.files()
         if not files:
             raise ValidationError(self.tr("Añade al menos una imagen."))
-        output = self.require_output(self.output)
+        output = self.require_output(self.output, files)
         return "blackpdf.core.images:images_to_pdf", (files, output), {
             "page_size": self.page_size.currentData(),
             "orientation": self.orientation.value() if self.page_size.currentData() != "original" else "auto",

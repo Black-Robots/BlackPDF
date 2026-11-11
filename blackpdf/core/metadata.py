@@ -6,6 +6,7 @@ documentales, PDF/A), también ahí, sin tocar el resto del XMP.
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from xml.etree import ElementTree
 
@@ -23,6 +24,19 @@ _NS = {
 _XML = "http://www.w3.org/XML/1998/namespace"
 
 
+def pdf_date(when: dt.datetime | None = None) -> str:
+    """Fecha PDF («D:20260115103000+01'00'») con el desfase horario de ese momento.
+
+    pymupdf.get_pdf_now() pone siempre el del horario de verano: en invierno la hora sale una hora atrasada.
+    """
+    when = when or dt.datetime.now()
+    if when.tzinfo is None:
+        when = when.astimezone()  # hora local con su desfase de ese día
+    minutes = int(when.utcoffset().total_seconds() // 60)
+    sign = "+" if minutes >= 0 else "-"
+    return when.strftime("D:%Y%m%d%H%M%S") + f"{sign}{abs(minutes) // 60:02d}'{abs(minutes) % 60:02d}'"
+
+
 def read_metadata(doc: pymupdf.Document) -> dict[str, str]:
     meta = doc.metadata or {}
     return {field: (meta.get(field) or "").strip() for field in FIELDS}
@@ -34,7 +48,7 @@ def set_metadata(doc: pymupdf.Document, values: dict[str, str]) -> None:
     for field in FIELDS:
         if field in values:
             meta[field] = (values[field] or "").strip()
-    meta["modDate"] = pymupdf.get_pdf_now()
+    meta["modDate"] = pdf_date()
     doc.set_metadata({k: v or "" for k, v in meta.items()})
     xml = doc.get_xml_metadata()
     if xml.strip():

@@ -356,8 +356,9 @@ def test_palette_opens_and_runs(qapp, opened):
     pump(qapp, 0.05)
     window.palette_overlay.edit.setText("girar páginas a la derecha")
     item = window.palette_overlay.list.item(0)
-    window.palette_overlay._run_item(item)
-    assert tab.document.doc[0].rotation == 90
+    window.palette_overlay.list.itemClicked.emit(item)
+    window.palette_overlay.list.itemActivated.emit(item)  # «un clic para abrir» de KDE emite las dos
+    assert tab.document.doc[0].rotation == 90, "una sola vez"
 
 
 def test_home_tools_and_theme(qapp, window):
@@ -386,6 +387,8 @@ def test_organizer_mode_reorders_and_acts(qapp, opened):
     view.select_pages([0, 1])
     tab.delete_pages()
     assert tab.document.page_count == 2
+    tab.set_sidebar_visible(True)  # lo que pasa al volver a esta pestaña o al salir de pantalla completa
+    assert tab.splitter.sizes()[0] == 0, "organizando, sin el panel de miniaturas al lado de la cuadrícula"
     view.openPage.emit(1)
     assert tab.view_stack.currentWidget() is tab.view_splitter
     assert tab.viewer.current_page == 1
@@ -1216,6 +1219,9 @@ def test_attachments_panel(qapp, window, tmp_path, monkeypatch):
     assert opened and opened[0][0].endswith("anexo.pdf"), "un PDF adjunto se abre en BlackPDF"
     pump(qapp, 0.4)
     assert window.current_tab() is not tab, "en una pestaña nueva"
+    from blackpdf.ui.settings import settings
+
+    assert not any("BlackPDF-adjuntos" in p for p in settings().recent_files()), "la copia temporal no va a recientes"
     window.tab_bar.setCurrentIndex(window._tabs.index(tab))
     pump(qapp, 0.3)
 
@@ -2076,9 +2082,15 @@ def test_live_tool_panel_review_cases(qapp, window, tmp_path):
     # Con la ventana estrecha, el panel lateral se aparta mientras el panel está abierto, y vuelve.
     window.resize(1000, 760)
     pump(qapp, 0.3)
-    if not tab._sidebar_open():
+    if tab._sidebar_open():
         tab.toggle_sidebar()
         pump(qapp, 0.4)
+    # Abierto arrastrando el divisor, no con F4: también cuenta como abierto y vuelve al cerrar.
+    sizes = tab.splitter.sizes()
+    tab.splitter.setSizes([216, sizes[1] - 216, sizes[2], sizes[3]])
+    tab.splitter.splitterMoved.emit(216, 1)
+    pump(qapp, 0.1)
+    assert tab._sidebar_open()
     if not tab._comments_shown:
         tab.set_comments_visible(True)
         pump(qapp, 0.4)
@@ -2086,6 +2098,8 @@ def test_live_tool_panel_review_cases(qapp, window, tmp_path):
     pump(qapp, 0.6)
     assert not tab._sidebar_open() and not tab._comments_shown
     assert tab.viewer.viewport().width() >= 400
+    from blackpdf.ui.settings import settings
+    assert settings().sidebar_visible and settings().comments_visible, "apartarlos no cambia la preferencia"
     tab.cancel_live_tool()
     pump(qapp, 0.6)
     assert tab._sidebar_open() and tab._comments_shown
@@ -2100,6 +2114,277 @@ def test_live_tool_panel_review_cases(qapp, window, tmp_path):
         assert tab.viewer.horizontalScrollBar().maximum() == 0, width
     tab.document._modified = False
     window.close_current_tab()
+
+
+def test_saving_with_the_live_panel_open_asks_first(qapp, window, tmp_path, monkeypatch):
+    """Las páginas ya enseñan el cambio: guardar sin preguntar dejaría un archivo distinto de lo que se ve."""
+    import blackpdf.ui.document_tab as document_tab
+    from PySide6.QtWidgets import QMessageBox
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(3).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    answers = []
+    monkeypatch.setattr(document_tab, "confirm_unapplied", lambda parent, tool: answers.pop(0))
+    window.launch_tool("page_numbers")
+    pump(qapp, 0.4)
+    form = tab.live_panel.tool.form
+    form.format.setCurrentIndex(form.format.findData("custom"))
+    form.custom.setText("Hoja {n}")
+    pump(qapp, 0.2)
+
+    answers.append(QMessageBox.StandardButton.Cancel)
+    assert not tab.save() and tab.live_panel is not None
+    answers.append(QMessageBox.StandardButton.Discard)
+    tab.save()
+    assert tab.live_panel is not None and "Hoja" not in pymupdf.open(path)[1].get_text()
+    answers.append(QMessageBox.StandardButton.Save)
+    assert tab.save()
+    pump(qapp, 0.4)
+    assert tab.live_panel is None and not answers
+    assert "Hoja 2" in pymupdf.open(path)[1].get_text() and not tab.document.is_modified
+    window.close_current_tab()
+
+
+def test_save_as_asks_before_replacing_and_refuses_a_file_open_elsewhere(qapp, window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+    a, b, report = tmp_path / "a.pdf", tmp_path / "b.pdf", tmp_path / "informe.pdf"
+    build_pdf(2).save(a)
+    build_pdf(3).save(b)
+    build_pdf(7).save(report)
+    window.open_files([str(a), str(b)])
+    pump(qapp, 0.4)
+    tab = next(t for t in window.document_tabs() if t.document.path == str(a))
+    chosen, asked, warned = [], [], []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (chosen.pop(0), ""))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: warned.append(args[2]))
+
+    # «informe» sin extensión: el diálogo no sabía que «informe.pdf» existe, así que se pregunta.
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: asked.append(box.text()) or 0)
+    chosen.append(str(tmp_path / "informe"))
+    assert not tab.save_as() and asked
+    assert pymupdf.open(report).page_count == 7, "cancelado: no se toca"
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: next(
+        button for button in box.buttons() if button.text() == "Sustituir").click() or 0)
+    chosen.append(str(tmp_path / "informe"))
+    assert tab.save_as() and pymupdf.open(report).page_count == 2
+
+    # Encima de un archivo abierto en otra pestaña, no.
+    chosen.append(str(b))
+    assert not tab.save_as() and warned
+    assert pymupdf.open(b).page_count == 3
+    for document_tab in window.document_tabs():
+        document_tab.document._modified = False
+
+
+def test_settings_survive_odd_values_and_remember_the_output_folder(qapp, tmp_path):
+    from blackpdf.ui.settings import settings
+
+    store = settings()
+    store._qs.setValue("files/recent", "5")
+    store._qs.setValue("annotate/signatures", "3")
+    assert store.recent_files() == [] and store.signatures() == []
+    pdf = tmp_path / "a.pdf"
+    build_pdf(1).save(pdf)
+    store.set_reading_position(str(pdf), 0, 1.0, "width")
+    positions = store._json("files/positions", {})
+    positions[os.path.normcase(str(pdf.resolve()))] = {"page": "dos", "fit": "hola"}
+    store._set_json("files/positions", positions)
+    assert store.reading_position(str(pdf)) is None
+    store.clear_recents()
+
+    # «Guardar como» un archivo nuevo: se recuerda su carpeta, aunque el archivo aún no exista.
+    (tmp_path / "destino").mkdir()
+    store.last_directory = str(tmp_path / "destino" / "nuevo.pdf")
+    assert store.last_directory == str(tmp_path / "destino")
+
+
+def test_opening_names_the_broken_file_and_accepts_pdfs_without_extension(qapp, window, tmp_path, monkeypatch):
+    from blackpdf.ui import main_window
+
+    shown = []
+    monkeypatch.setattr(main_window, "show_error", lambda parent, exc, *args: shown.append(exc))
+    broken = tmp_path / "roto.pdf"
+    broken.write_bytes(b"")
+    from blackpdf.ui.settings import settings
+
+    settings().add_recent(broken)
+    window.home.refresh_recents()
+    assert str(broken) in [card.path for card in window.home.recent_grid.cards]
+    window.open_files([str(broken)])
+    assert shown and shown[0].params["path"] == str(broken)
+    assert str(broken) not in settings().recent_files()
+    assert str(broken) not in [card.path for card in window.home.recent_grid.cards], "su tarjeta se quita ya"
+    gone = tmp_path / "borrada"  # sin extensión y ya no existe: se dice que no está y sale de recientes
+    build_pdf(1).save(gone)
+    settings().add_recent(gone)
+    gone.unlink()
+    window.open_files([str(gone)])
+    assert str(gone) not in settings().recent_files() and shown[-1].params["path"] == str(gone)
+    bare = tmp_path / "factura"
+    build_pdf(2).save(bare)
+    window.open_files([str(bare)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    assert tab is not None and tab.document.page_count == 2 and tab.document.path == str(bare)
+    window.close_current_tab()
+
+
+def test_printing_turns_landscape_pages_and_warns_when_it_cannot_start(qapp, window, tmp_path, monkeypatch):
+    from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+    from PySide6.QtWidgets import QMessageBox
+
+    from blackpdf.ui import printing
+    from blackpdf.ui.document import PdfDocument
+
+    from .conftest import dark_bbox
+
+    doc = pymupdf.open()
+    doc.new_page(width=595, height=842)
+    wide = doc.new_page(width=842, height=595)
+    wide.draw_rect(wide.rect, color=(0, 0, 0), fill=(0, 0, 0))
+    source = tmp_path / "mixto.pdf"
+    doc.save(source)
+    document = PdfDocument.open(str(source))
+    output = tmp_path / "impreso.pdf"
+
+    class FakeDialog:
+        def __init__(self, printer, parent):
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(output))
+            printer.setPageOrientation(printing.QPageLayout.Orientation.Portrait)
+
+        def __getattr__(self, name):
+            return lambda *args: QPrintDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(printing, "QPrintDialog", FakeDialog)
+    FakeDialog.PrintDialogOption = QPrintDialog.PrintDialogOption
+    FakeDialog.DialogCode = QPrintDialog.DialogCode
+    assert printing.print_document(window, document)
+    printed = pymupdf.open(output)
+    x0, y0, x1, y1 = dark_bbox(printed[1])
+    assert printed[1].rect.height > printed[1].rect.width and (y1 - y0) > (x1 - x0), "la apaisada, girada en la hoja"
+
+    warned = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: warned.append(args[2]))
+    output = tmp_path / "no-existe" / "impreso.pdf"
+    assert not printing.print_document(window, document) and warned
+
+
+def test_single_instance_receives_many_files_at_once(qapp, monkeypatch, tmp_path):
+    """Muchas rutas a la vez llegan en varios trozos: antes se perdían todas."""
+    import subprocess
+
+    import blackpdf.ui.single_instance as single_instance
+
+    name = f"BlackPDF-test-{os.getpid()}"
+    monkeypatch.setattr(single_instance, "_server_name", lambda: name)
+    server = single_instance.SingleInstance()
+    server.listen()
+    received = []
+    server.filesReceived.connect(received.append)
+    client = tmp_path / "cliente.py"
+    client.write_text(
+        "import os, sys\n"
+        "os.environ['QT_QPA_PLATFORM'] = 'offscreen'\n"
+        "from PySide6.QtCore import QCoreApplication\n"
+        "app = QCoreApplication([])\n"
+        "import blackpdf.ui.single_instance as si\n"
+        f"si._server_name = lambda: {name!r}\n"
+        "paths = [f'/home/usuario/Documentos/carpeta con nombre largo/archivo {i:05d}.pdf' for i in range(3000)]\n"
+        "sys.exit(0 if si.SingleInstance().send_to_running(paths) else 1)\n"
+    )
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
+    process = subprocess.Popen([sys.executable, str(client)], env=env)
+    assert wait_until(qapp, lambda: process.poll() is not None and received, timeout=20)
+    server.close()
+    # Se libera dentro del bucle de Qt: si lo hiciera el recolector de Python, sus sockets se irían a medias.
+    server.deleteLater()
+    pump(qapp, 0.2)
+    assert process.returncode == 0 and len(received[0]) == 3000
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="permisos de carpeta POSIX")
+def test_saving_into_a_read_only_folder_says_it_is_a_permission_problem(qapp, tmp_path):
+    from blackpdf.core.document import save_pdf
+    from blackpdf.core.errors import WriteError
+    from blackpdf.ui.errors import user_message
+
+    folder = tmp_path / "solo-lectura"
+    folder.mkdir()
+    folder.chmod(0o500)
+    try:
+        with pytest.raises(WriteError) as caught:
+            save_pdf(build_pdf(1), folder / "a.pdf")
+    finally:
+        folder.chmod(0o700)
+    assert "permiso" in user_message(caught.value)[1]
+    import pickle
+
+    travelled = pickle.loads(pickle.dumps(caught.value))  # como vuelve del subproceso de una herramienta
+    assert travelled.params["path"] and "permiso" in user_message(travelled)[1]
+
+
+def test_an_image_opened_twice_uses_one_tab_and_saves_beside_itself(qapp, window, tmp_path):
+    image = tmp_path / "fotos" / "foto.png"
+    image.parent.mkdir()
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 30), False)
+    pix.clear_with(200)
+    pix.save(image)
+    tabs = window.tab_bar.count()
+    window.open_files([str(image)])
+    pump(qapp, 0.3)
+    window.open_files([str(image)])
+    pump(qapp, 0.3)
+    assert window.tab_bar.count() == tabs + 1
+    assert window.current_tab().document.suggested_path == str(tmp_path / "fotos" / "foto.pdf")
+    window.current_tab().document._modified = False
+    window.close_current_tab()
+
+
+def test_page_actions_follow_what_is_on_screen(qapp, window, tmp_path):
+    path = tmp_path / "doc.pdf"
+    build_pdf(6).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    if not tab._sidebar_open():
+        tab.toggle_sidebar()
+        pump(qapp, 0.4)
+    tab.thumbnails.select_pages([0, 1])
+    tab.toggle_sidebar()
+    pump(qapp, 0.4)
+    tab.viewer.go_to_page(4, smooth=False)
+    pump(qapp, 0.2)
+    tab.rotate_pages(90)
+    assert [page.rotation for page in tab.document.doc] == [0, 0, 0, 0, 90, 0], "gira la que se ve"
+    tab.undo()
+    tab.toggle_sidebar()
+    pump(qapp, 0.4)
+
+    # Soltar una miniatura en su sitio no cambia nada ni deja un paso de deshacer.
+    tab.document._modified = False
+    tab.move_pages([2], 2)
+    tab.move_pages([2], 3)
+    assert not tab.document.is_modified and page_labels(tab.document.doc)[2] == "P3"
+    window.close_current_tab()
+
+
+def test_inserting_a_protected_pdf_asks_again_after_a_wrong_password(qapp, opened, tmp_path, monkeypatch):
+    import blackpdf.ui.document_tab as document_tab
+
+    _, tab, _ = opened
+    locked = tmp_path / "cerrado.pdf"
+    build_pdf(2).save(locked, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="buena", owner_pw="dueño")
+    answers, asked = ["mala", "buena"], []
+    monkeypatch.setattr(document_tab, "ask_password",
+                        lambda parent, path, retry=False: asked.append(retry) or answers.pop(0))
+    tab.insert_files([str(locked)], 0)
+    assert asked == [False, True] and tab.document.page_count == 6
 
 
 def test_magnifier_opens_and_closes_search(qapp, opened):
@@ -2306,3 +2591,395 @@ def theme_color_in_document(document, name) -> bool:
                         return True
         block = block.next()
     return False
+
+
+# ---------- arreglos de la auditoría de herramientas ----------
+def test_page_labels_dialog_keeps_the_prefix_as_written(qapp):
+    from blackpdf.core.page_labels import LabelRule
+    from blackpdf.ui.dialogs.page_labels import PageLabelsDialog
+
+    dialog = PageLabelsDialog([LabelRule(0, "D", "Apéndice ", 1)], 2, None)
+    assert dialog.rules()[0].prefix == "Apéndice ", "el espacio final separa el prefijo del número"
+    assert dialog.preview.text() == "Apéndice 1, Apéndice 2"
+
+
+# ---------- arreglos de la auditoría de edición ----------
+def test_form_dialog_shared_field_flatten_and_no_changes(qapp, window, tmp_path):
+    from tests.test_forms import _shared_field_pdf
+
+    from blackpdf.core.comments import add_page_comment, count_comments
+    from blackpdf.ui.dialogs.forms import FormFillDialog
+
+    doc = _shared_field_pdf()
+    add_page_comment(doc[0], "Revisar", "Ana", (400, 400))
+    path = tmp_path / "formulario.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    dialog = FormFillDialog(tab.document, tab)
+    assert len(dialog._editors) == 1, "el campo con un widget en cada página sale una vez"
+    dialog._apply()
+    assert not tab.document.is_modified, "aplicar sin cambios no marca el documento como modificado"
+    dialog = FormFillDialog(tab.document, tab)
+    [(_kind, editor)] = dialog._editors.values()
+    editor.setText("Beatriz")
+    dialog.flatten.setChecked(True)
+    dialog._apply()
+    doc = tab.document.doc
+    assert [doc[i].get_text().strip() for i in range(2)] == ["Beatriz", "Beatriz"]
+    assert not list(doc[0].widgets()) and not list(doc[1].widgets())
+    assert count_comments(doc) == 1, "aplanar el formulario no aplana los comentarios"
+
+
+def test_editing_with_search_open_keeps_the_current_result(qapp, window, tmp_path):
+    doc = pymupdf.open()
+    for number in range(6):
+        page = doc.new_page(width=595, height=842)
+        page.insert_text((72, 100), f"P{number + 1}", fontsize=24)
+        if number in (0, 5):
+            page.insert_text((72, 140), "palabra clave", fontsize=12)
+    path = tmp_path / "busqueda.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    viewer, search = tab.viewer, tab.search_controller
+    tab.find()
+    tab.search_bar.edit.setText("clave")
+    search.start("clave")
+    assert wait_until(qapp, lambda: len(search.hits) == 2 and search.current == 0, 10)
+    pump(qapp, 0.6)  # que acabe el desplazamiento hasta el resultado
+    viewer.go_to_page(2, smooth=False)
+    pump(qapp, 0.3)
+    assert viewer.current_page == 2
+    scroll = viewer.verticalScrollBar().value()
+    tab.set_tool("rect")
+    drag(viewer, 2, QPointF(100, 300), QPointF(250, 400))
+    pump(qapp, 0.6)
+    assert annots(tab, 2) == ["Square"]
+    assert search.hits[search.current] == (0, 0), "sigue el mismo resultado"
+    assert viewer.current_page == 2 and abs(viewer.verticalScrollBar().value() - scroll) < 2, "el visor no salta"
+    tab.undo()
+    pump(qapp, 0.6)
+    assert search.hits[search.current] == (0, 0) and viewer.current_page == 2
+    tab.set_tool("select")
+    tab.search_bar.close_bar()
+
+
+def test_rotating_a_page_clears_its_text_selection(qapp, opened):
+    _, tab, _ = opened
+    viewer = tab.viewer
+    viewer.select_page_text(1)
+    tab.thumbnails.select_pages([0])
+    tab.rotate_pages(90)
+    pump(qapp, 0.2)
+    assert viewer.selection()[0] == 1 and viewer.selection()[1], "girar otra página no la toca"
+    viewer.select_page_text(0)
+    tab.rotate_pages(90, [0])
+    pump(qapp, 0.2)
+    assert viewer.selection() == (-1, []), "la selección de la página girada ya no vale"
+    tab._markup_selection("highlight")
+    assert annots(tab, 0) == []
+
+
+def test_page_comment_box_closes_when_pages_change(qapp, opened):
+    _, tab, _ = opened
+    tab.show_comments()
+    pump(qapp, 0.2)
+    panel = tab.comments
+    tab.viewer.go_to_page(3, smooth=False)
+    pump(qapp, 0.2)
+    panel.start_page_comment()
+    pump(qapp, 0.05)
+    tab.document.edit("Nota", lambda doc: doc[0].add_text_annot((50, 50), "x"), pages=[0])
+    pump(qapp, 0.2)
+    assert panel._composer is not None, "un cambio en una página no cierra el campo"
+    tab.thumbnails.select_pages([2])
+    tab.delete_pages()
+    pump(qapp, 0.2)
+    assert panel._composer is None, "el campo era para la página 4, que ahora es la 3"
+
+
+def test_signature_and_stamp_clicked_near_the_edge_stay_inside(qapp, opened):
+    from blackpdf.core.annotations import list_annotations
+    from blackpdf.ui.interaction import SignatureTool
+
+    _, tab, _ = opened
+    size = tab.document.page_size(0)
+    viewport = tab.viewer.viewport()
+    tool = SignatureTool(tab.viewer)
+    tool.set_strokes([[(0, 0), (30, 10), (60, 0)], [(0, 20), (60, 20)]])
+    tab.viewer.set_tool(tool)
+    point = tab.viewer.page_to_viewport(0, QPointF(size.width() - 4, 300))
+    mouse(viewport, "move", point)
+    mouse(viewport, "press", point)
+    mouse(viewport, "release", point)
+    tab.set_tool("stamp")
+    point = tab.viewer.page_to_viewport(0, QPointF(4, 4))
+    mouse(viewport, "move", point)
+    mouse(viewport, "press", point)
+    mouse(viewport, "release", point)
+    page = tab.document.doc[0]
+    assert sorted(item.kind for item in list_annotations(page)) == ["Ink", "Stamp"]
+    for annot in page.annots():
+        if annot.type[1] == "Ink":
+            points = [p for stroke in annot.vertices for p in stroke]
+            assert all(0 <= x <= size.width() and 0 <= y <= size.height() for x, y in points), points
+        else:
+            assert page.rect.contains(annot.rect), annot.rect
+    tab.set_tool("select")
+
+
+def test_ctrl_click_to_unselect_a_thumbnail_does_not_move_the_viewer(qapp, opened):
+    from PySide6.QtTest import QTest
+
+    _, tab, _ = opened
+    view = tab.thumbnails
+    tab.viewer.go_to_page(0, smooth=False)
+    pump(qapp, 0.2)
+    view.select_pages([0, 2])
+    pump(qapp, 0.2)
+    rect = view.visualRect(tab.thumb_model.index(2, 0))
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, rect.center())
+    pump(qapp, 0.5)
+    assert view.selected_pages() == [0]
+    assert tab.viewer.current_page == 0, "quitar una página de la selección no lleva a ella"
+
+
+def test_shapes_with_points_in_line_warn(qapp, opened, monkeypatch):
+    from blackpdf.ui import interaction
+
+    _, tab, _ = opened
+    toasts = []
+    monkeypatch.setattr(interaction.Toast, "show_message", classmethod(
+        lambda cls, parent, text, *args, **kwargs: toasts.append(text) if kwargs.get("kind") == "warning" else None))
+    viewport = tab.viewer.viewport()
+
+    def clicks(*points):
+        for x, y in points:
+            point = tab.viewer.page_to_viewport(0, QPointF(x, y))
+            mouse(viewport, "press", point)
+            mouse(viewport, "release", point)
+
+    tab.set_tool("polygon")
+    clicks((100, 300), (200, 300), (300, 300))
+    tab.viewer.tool.finish()
+    assert len(toasts) == 1 and annots(tab) == []
+    tab.set_tool("measure")
+    tab.viewer.tool.set_mode("area")
+    clicks((100, 300), (200, 300), (300, 300))
+    tab.viewer.tool.finish()
+    assert len(toasts) == 2 and annots(tab) == []
+    tab.viewer.tool.set_mode("distance")
+    clicks((100, 300), (100, 300))
+    assert len(toasts) == 3 and annots(tab) == []
+    tab.set_tool("select")
+
+
+def test_tool_on_the_open_protected_document_keeps_its_password(qapp, tmp_path):
+    """El documento abierto llega descifrado a la herramienta; su contraseña viaja aparte para volver a ponerla."""
+    from blackpdf.core.security import protect_pdf
+    from blackpdf.ui import tools
+    from blackpdf.ui.dialogs.base import SourceContext
+    from blackpdf.ui.document import PdfDocument
+
+    path = tmp_path / "protegido.pdf"
+    protect_pdf(build_pdf(2).tobytes(), path, "clave")
+    model = PdfDocument.open(str(path), "clave")
+    assert model.is_encrypted and model.password == "clave"
+    from types import SimpleNamespace
+
+    from blackpdf.ui.main_window import MainWindow
+
+    context = MainWindow._context_for(None, SimpleNamespace(document=model))  # el mismo que usa la ventana
+    assert isinstance(context, SourceContext) and context.password == "clave"
+    dialog = tools.dialog_class("rotate")(None, context, {})
+    output = tmp_path / "girado.pdf"
+    dialog.output.picker.set_path(str(output))
+    dialog.run()
+    assert wait_until(qapp, lambda: dialog.pages.currentWidget() is dialog.result_panel, 60)
+    result = pymupdf.open(output)
+    assert result.needs_pass and result.authenticate("clave")
+    dialog.close()
+
+
+def test_signature_error_has_its_own_message(qapp):
+    from blackpdf.core.signatures import SignatureError
+    from blackpdf.ui.errors import user_message
+
+    title, text = user_message(SignatureError("lo que diga pyHanko"))
+    assert title == "No se ha podido firmar" and "firma" in text
+
+
+def test_restricted_pdf_counts_as_encrypted_for_tools(qapp, tmp_path):
+    """Con solo contraseña de propietario MuPDF no pide nada, pero las herramientas deben recibir la copia descifrada."""
+    from blackpdf.ui.dialogs.base import SourceContext, SourcePicker
+    from blackpdf.ui.document import PdfDocument
+
+    path = tmp_path / "restringido.pdf"
+    build_pdf(1).save(path, encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="dueño", user_pw="",
+                      permissions=pymupdf.PDF_PERM_PRINT)
+    model = PdfDocument.open(str(path))
+    assert model.is_encrypted
+    context = SourceContext(name=model.display_name, path=model.path, page_count=1, modified=False,
+                            encrypted=model.is_encrypted, snapshot=model.snapshot, document=model.doc)
+    value = SourcePicker(context).value()
+    assert isinstance(value, bytes) and not pymupdf.open("pdf", value).metadata.get("encryption")
+
+
+def test_file_filters_do_not_offer_webp(qapp):
+    from blackpdf.ui.widgets import image_filter, open_any_filter, open_filter
+
+    assert not any("webp" in text for text in (image_filter(), open_filter(), open_any_filter()))
+
+
+def test_protect_dialog_password_limits_and_useless_restrictions(qapp, tmp_path):
+    from blackpdf.core.errors import InvalidOptionError
+    from blackpdf.ui import tools
+    from blackpdf.ui.errors import user_message
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(1).save(path)
+    dialog = tools.dialog_class("protect")(None, None, {})
+    dialog.source.set_file(str(path))
+    assert all(field.edit.maxLength() == 40 for field in (dialog.password, dialog.confirm, dialog.owner))
+    title, text = user_message(InvalidOptionError("larga", option="password_length", limit=40))
+    assert "40" in text and title == "Contraseña demasiado larga"
+
+    # Al desplegar las restricciones, el diálogo crece en vez de esconderlas tras una barra de desplazamiento.
+    dialog.show()
+    pump(qapp, 0.1)
+    height = dialog.height()
+    dialog.restrict.setChecked(True)
+    pump(qapp, 0.1)
+    assert dialog.height() > height
+    # Contraseña de propietario igual a la de apertura: quien abra el PDF puede quitar las restricciones.
+    for field in (dialog.password, dialog.confirm, dialog.owner):
+        field.edit.setText("clave")
+    assert dialog.same_owner.isVisibleTo(dialog)
+    dialog.owner.edit.setText("otra")
+    assert not dialog.same_owner.isVisibleTo(dialog)
+    dialog.owner.edit.setText("clave")
+    dialog.restrict.setChecked(False)
+    assert not dialog.same_owner.isVisibleTo(dialog), "sin restricciones da igual"
+    dialog.close()
+
+
+def test_unlock_dialog_says_when_there_is_nothing_to_unlock(qapp, tmp_path):
+    from blackpdf.ui import tools
+
+    plain = tmp_path / "libre.pdf"
+    build_pdf(1).save(plain)
+    restricted = tmp_path / "restringido.pdf"
+    build_pdf(1).save(restricted, encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="dueño", user_pw="",
+                      permissions=pymupdf.PDF_PERM_PRINT)
+    dialog = tools.dialog_class("unlock")(None, None, {})
+    dialog.source.set_file(str(plain))
+    assert not dialog.run_button.isEnabled() and "no tiene contraseña" in dialog.status.text()
+    dialog.source.set_file(str(restricted))
+    assert dialog.run_button.isEnabled() and not dialog.status.text()
+    dialog.close()
+
+
+def test_output_follows_the_source_after_cancelling_browse(qapp, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+
+    from blackpdf.ui import tools
+
+    first, second = tmp_path / "primero.pdf", tmp_path / "segundo.pdf"
+    build_pdf(1).save(first)
+    build_pdf(1).save(second)
+    answer = [""]
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (answer[0], ""))
+    dialog = tools.dialog_class("compress")(None, None, {})
+    dialog.source.set_file(str(first))
+    assert Path(dialog.output.path()).name.startswith("primero")
+    dialog.output.picker.button.click()  # Examinar... y cancelar
+    dialog.source.set_file(str(second))
+    assert Path(dialog.output.path()).name.startswith("segundo"), "cancelar no fija la salida"
+    answer[0] = str(tmp_path / "elegido.pdf")
+    dialog.output.picker.button.click()
+    dialog.source.set_file(str(first))
+    assert Path(dialog.output.path()).name == "elegido.pdf", "lo elegido se respeta"
+    dialog.close()
+
+
+def test_typed_output_without_folder_goes_next_to_the_original(qapp, tmp_path):
+    from blackpdf.ui import tools
+
+    folder = tmp_path / "origen"
+    folder.mkdir()
+    source = folder / "informe.pdf"
+    build_pdf(2).save(source)
+    dialog = tools.dialog_class("compress")(None, None, {})
+    dialog.source.set_file(str(source))
+    dialog.output.picker.set_path("salida")
+    assert dialog.job()[1][1] == str(folder / "salida.pdf"), "no en la carpeta desde la que se lanzó BlackPDF"
+    dialog.output.picker.set_path("~/salida.pdf")
+    assert dialog.job()[1][1] == str(Path.home() / "salida.pdf")
+    dialog.output.picker.set_path("informe")
+    assert "distinto" in (dialog.run() or dialog.status.text()), "y tampoco sobrescribe el original así"
+    dialog.close()
+
+    dialog = tools.dialog_class("split")(None, None, {})
+    dialog.source.set_file(str(source))
+    dialog.output.picker.set_path("partes")
+    assert dialog.job()[1][-1] == str(folder / "partes")
+    dialog.close()
+
+
+def test_image_errors_have_their_own_messages(qapp):
+    from blackpdf.core.errors import ImageReadError, ImageTooLargeError
+    from blackpdf.procworker import run_blocking
+    from blackpdf.ui.errors import user_message
+
+    assert user_message(ImageReadError(path="/fotos/gato.jpg")) == (
+        "No se puede leer la imagen",
+        "«gato.jpg» está dañada o no es una imagen en un formato compatible (PNG, JPG, TIFF, BMP, GIF...).")
+    title, text = user_message(ImageTooLargeError(page=3, dpi=600))
+    assert title == "Página demasiado grande" and "página 3" in text and "600 ppp" in text
+    # Los datos del error sobreviven al viaje desde el subproceso.
+    with pytest.raises(ImageReadError) as caught:
+        run_blocking("blackpdf.core.images:images_to_pdf", [str(Path(__file__))], "/nunca/x.pdf")
+    assert caught.value.params["path"] == str(Path(__file__))
+
+
+def test_crop_dialog_needs_some_margin_in_manual_mode(qapp, tmp_path):
+    from blackpdf.ui import tools
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(1).save(path)
+    dialog = tools.dialog_class("crop")(None, None, {})
+    dialog.source.set_file(str(path))
+    dialog.mode.set_value("manual")
+    for spin in dialog.margins.values():
+        spin.setValue(0)
+    assert not dialog.run_button.isEnabled() and "mayor que 0" in dialog.status.text()
+    dialog.margins["top"].setValue(5)
+    assert dialog.run_button.isEnabled() and not dialog.status.text()
+    dialog.margins["top"].setValue(0)
+    dialog.mode.set_value("auto")
+    assert dialog.run_button.isEnabled() and not dialog.status.text(), "en automático no hacen falta"
+    dialog.close()
+
+
+def test_page_numbers_dialog_preview_follows_the_plan(qapp, tmp_path):
+    """Sin documento abierto: la vista previa decía «Página 1 de 1» y numeraba la portada."""
+    from blackpdf.ui import tools
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(3).save(path)
+    dialog = tools.dialog_class("page_numbers")(None, None, {})
+    dialog.source.set_file(str(path))
+    form = dialog.fields
+    form.format.setCurrentIndex(form.format.findData("page-of"))
+    index, doc = dialog.preview_target()
+    assert index == 0 and "Página 1 de 3" in doc[0].get_text()
+    form.skip_first.setChecked(True)
+    index, doc = dialog.preview_target()
+    assert index == 1 and "Página 1 de 2" in doc[0].get_text(), "la portada no se numera: se ve la siguiente"
+    form.ranges.setText("3")
+    index, doc = dialog.preview_target()
+    assert index == 2 and "Página 1 de 1" in doc[0].get_text()
+    dialog.close()

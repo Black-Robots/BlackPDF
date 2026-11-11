@@ -288,9 +288,14 @@ class ThumbnailView(QListView):
         self.setMouseTracking(True)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self.contextMenuAt)
-        self.clicked.connect(lambda index: self.pageActivated.emit(index.row()))
+        self.clicked.connect(self._on_clicked)
         self.setSpacing(0)
         self.setFrameShape(QListView.Shape.NoFrame)
+
+    def _on_clicked(self, index) -> None:
+        # Ctrl+clic para quitar una página de la selección no lleva el visor a ella.
+        if self.selectionModel().isSelected(index):
+            self.pageActivated.emit(index.row())
 
     def selected_pages(self) -> list[int]:
         return sorted(index.row() for index in self.selectionModel().selectedIndexes())
