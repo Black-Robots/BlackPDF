@@ -1536,67 +1536,67 @@
     <context>
         <name>CompressDialog</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="80" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="82" />
             <source>Comprimir PDF</source>
             <translation>Compress PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="83" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="85" />
             <source>Reduce el tamaño del archivo optimizando imágenes, fuentes y estructura.</source>
             <translation>Reduces the file size by optimizing images, fonts and structure.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="86" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="88" />
             <source>Comprimir</source>
             <translation>Compress</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="91" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="93" />
             <source>Baja</source>
             <translation>Low</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="91" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="93" />
             <source>Sin pérdida de calidad. Limpia y reorganiza el archivo.</source>
             <translation>No quality loss. Cleans up and reorganizes the file.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="92" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="94" />
             <source>Recomendada</source>
             <translation>Recommended</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="92" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="94" />
             <source>Imágenes a 150 ppp. Buena calidad en pantalla e impresión.</source>
             <translation>Images at 150 dpi. Good quality on screen and in print.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="93" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="95" />
             <source>Extrema</source>
             <translation>Extreme</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="93" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="95" />
             <source>Imágenes a 96 ppp. El tamaño mínimo para enviar por correo.</source>
             <translation>Images at 96 dpi. The smallest size, for sending by email.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="96" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="98" />
             <source>Nivel de compresión</source>
             <translation>Compression level</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="108" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="110" />
             <source>El archivo ya estaba optimizado y no se ha podido reducir más ({0}).</source>
             <translation>The file was already optimized and could not be reduced further ({0}).</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="110" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="112" />
             <source>{0} → {1}  ·  {2} % más pequeño</source>
             <translation>{0} → {1}  ·  {2}% smaller</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="113" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="115" />
             <source>PDF comprimido</source>
             <translation>PDF compressed</translation>
         </message>
@@ -2943,62 +2943,62 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>ExtractImagesDialog</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="193" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="195" />
             <source>Extraer imágenes</source>
             <translation>Extract images</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="196" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="198" />
             <source>Guarda las fotos e ilustraciones del PDF con su calidad original, cada una una sola vez.</source>
             <translation>Saves the PDF's photos and illustrations at their original quality, each one only once.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="199" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="201" />
             <source>Extraer</source>
             <translation>Extract</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="206" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="208" />
             <source>Páginas</source>
             <translation>Pages</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="206" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="208" />
             <source>Déjalo vacío para buscar en todas.</source>
             <translation>Leave it empty to search all of them.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="207" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="209" />
             <source>Omitir imágenes pequeñas (iconos y viñetas de menos de 64 px)</source>
             <translation>Skip small images (icons and bullets under 64 px)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="232" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="234" />
             <source>Sin imágenes</source>
             <translation>No images</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="232" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="234" />
             <source>El PDF no tiene imágenes en esas páginas.</source>
             <translation>The PDF has no images on those pages.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="233" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="235" />
             <source>Se ha guardado 1 imagen.</source>
             <translation>1 image has been saved.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="233" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="235" />
             <source>Se han guardado {0} imágenes.</source>
             <translation>{0} images have been saved.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="234" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="236" />
             <source>Carpeta: {0}</source>
             <translation>Folder: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="235" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="237" />
             <source>Imágenes extraídas</source>
             <translation>Images extracted</translation>
         </message>
@@ -3324,87 +3324,87 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>ImagesToPdfDialog</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="334" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="442" />
             <source>Imagen a PDF</source>
             <translation>Image to PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="337" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="445" />
             <source>Convierte fotos y escaneos (JPG, PNG, TIFF...) en un único PDF, una imagen por página.</source>
             <translation>Turns photos and scans (JPG, PNG, TIFF...) into a single PDF, one image per page.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="340" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="448" />
             <source>Crear PDF</source>
             <translation>Create PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="345" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="453" />
             <source>Imágenes</source>
             <translation>Images</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="347" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="455" />
             <source>Tamaño de la imagen</source>
             <translation>Image size</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="347" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="455" />
             <source>Carta</source>
             <translation>Letter</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="352" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="460" />
             <source>Automática</source>
             <translation>Automatic</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="352" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="460" />
             <source>Vertical</source>
             <translation>Portrait</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="352" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="460" />
             <source>Horizontal</source>
             <translation>Landscape</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="354" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="462" />
             <source>Tamaño de página</source>
             <translation>Page size</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="355" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="463" />
             <source>Orientación</source>
             <translation>Orientation</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="356" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="464" />
             <source>Sin margen</source>
             <translation>No margin</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="356" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="464" />
             <source>Pequeño</source>
             <translation>Small</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="356" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="464" />
             <source>Grande</source>
             <translation>Large</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="358" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="466" />
             <source>Margen</source>
             <translation>Margin</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="361" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="469" />
             <source>Guardar como</source>
             <translation>Save as</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="382" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="490" />
             <source>Añade al menos una imagen.</source>
             <translation>Add at least one image.</translation>
         </message>
@@ -4944,67 +4944,67 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
             <translation>Dutch</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="36" />
-            <source>Reconocer texto (OCR)</source>
-            <translation>Recognize text (OCR)</translation>
-        </message>
-        <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="39" />
-            <source>Convierte las páginas escaneadas en texto que se puede buscar, seleccionar y copiar. Todo se procesa en tu equipo.</source>
-            <translation>Turns scanned pages into text that can be searched, selected and copied. Everything is processed on your computer.</translation>
-        </message>
-        <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="45" />
-            <source>Reconocer texto</source>
-            <translation>Recognize text</translation>
-        </message>
-        <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="60" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="44" />
             <source>{0} + {1}</source>
             <translation>{0} + {1}</translation>
         </message>
         <message>
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="55" />
+            <source>Reconocer texto (OCR)</source>
+            <translation>Recognize text (OCR)</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="58" />
+            <source>Convierte las páginas escaneadas en texto que se puede buscar, seleccionar y copiar. Todo se procesa en tu equipo.</source>
+            <translation>Turns scanned pages into text that can be searched, selected and copied. Everything is processed on your computer.</translation>
+        </message>
+        <message>
             <location filename="../blackpdf/ui/dialogs/ocr.py" line="64" />
+            <source>Reconocer texto</source>
+            <translation>Recognize text</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="70" />
             <source>Rápida (200 ppp)</source>
             <translation>Fast (200 dpi)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="65" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="71" />
             <source>Precisa (300 ppp)</source>
             <translation>Accurate (300 dpi)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="67" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="73" />
             <source>Idioma del documento</source>
             <translation>Document language</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="68" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="74" />
             <source>Calidad</source>
             <translation>Quality</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="69" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="75" />
             <source>Omitir las páginas que ya tienen texto</source>
             <translation>Skip pages that already contain text</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="74" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="80" />
             <source>Páginas</source>
             <translation>Pages</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="74" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="80" />
             <source>Déjalo vacío para todas.</source>
             <translation>Leave empty for all pages.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="75" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="81" />
             <source>Las páginas reconocidas se guardan como imagen con el texto encima, igual que hace un escáner con OCR.</source>
             <translation>Recognized pages are saved as an image with the text on top, just like a scanner with OCR does.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/ocr.py" line="90" />
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="96" />
             <source>No hay idiomas de reconocimiento instalados.</source>
             <translation>No text recognition languages are installed.</translation>
         </message>
@@ -5403,84 +5403,172 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>PdfToImagesDialog</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="122" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="124" />
             <source>PDF a imagen</source>
             <translation>PDF to image</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="125" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="127" />
             <source>Convierte cada página en una imagen PNG o JPG.</source>
             <translation>Turns every page into a PNG or JPG image.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="128" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="130" />
             <source>Convertir</source>
             <translation>Convert</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="134" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="136" />
             <source>Pantalla (72 ppp)</source>
             <translation>Screen (72 dpi)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="134" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="136" />
             <source>Estándar (150 ppp)</source>
             <translation>Standard (150 dpi)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="135" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="137" />
             <source>Alta (300 ppp)</source>
             <translation>High (300 dpi)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="135" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="137" />
             <source>Máxima (600 ppp)</source>
             <translation>Maximum (600 dpi)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="138" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="140" />
             <source>Formato</source>
             <translation>Format</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="139" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="141" />
             <source>Resolución</source>
             <translation>Resolution</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="151" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="153" />
             <source>Calidad JPG</source>
             <translation>JPG quality</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="157" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="159" />
             <source>Páginas</source>
             <translation>Pages</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="157" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="159" />
             <source>Déjalo vacío para convertir todas.</source>
             <translation>Leave empty to convert all pages.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="181" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="183" />
             <source>Se ha creado 1 imagen.</source>
             <translation>1 image has been created.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="181" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="183" />
             <source>Se han creado {0} imágenes.</source>
             <translation>{0} images have been created.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="183" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="185" />
             <source>Carpeta: {0}</source>
             <translation>Folder: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="184" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="186" />
             <source>Conversión terminada</source>
             <translation>Conversion finished</translation>
+        </message>
+    </context>
+    <context>
+        <name>PdfToWordDialog</name>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="340" />
+            <source>PDF a Word</source>
+            <translation>PDF to Word</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="343" />
+            <source>Convierte el PDF en un documento de Word (.docx) que se puede editar, con su formato, listas, tablas e imágenes en su sitio.</source>
+            <translation>Turns the PDF into a Word document (.docx) you can edit, with its formatting, lists, tables and images in place.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="347" />
+            <source>Convertir a Word</source>
+            <translation>Convert to Word</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="354" />
+            <source>Páginas</source>
+            <translation>Pages</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="354" />
+            <source>Déjalo vacío para convertir todas.</source>
+            <translation>Leave empty to convert all pages.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="363" />
+            <source>Este PDF parece escaneado: sin reconocer el texto, sus páginas saldrán como imagen y no se podrán editar.</source>
+            <translation>This PDF looks scanned: without recognizing the text, its pages will come out as images and you won't be able to edit them.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="368" />
+            <source>Reconocer el texto de las páginas escaneadas (OCR)</source>
+            <translation>Recognize the text of scanned pages (OCR)</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="372" />
+            <source>Idioma del documento</source>
+            <translation>Document language</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="376" />
+            <source>Guardar como</source>
+            <translation>Save as</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="408" />
+            <source>Elige dónde guardar el resultado.</source>
+            <translation>Choose where to save the result.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="421" />
+            <source>Se ha convertido 1 página.</source>
+            <translation>1 page converted.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="422" />
+            <source>Se han convertido {0} páginas.</source>
+            <translation>{0} pages converted.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="423" />
+            <source>Archivo: {0}</source>
+            <translation>File: {0}</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="425" />
+            <source>Se ha reconocido el texto de las páginas escaneadas: revísalo, el OCR puede confundir alguna letra.</source>
+            <translation>The text of the scanned pages was recognized: check it, OCR can mistake some letters.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="428" />
+            <source>Hay páginas escaneadas que han quedado como imagen. Para poder editarlas, convierte de nuevo con «Reconocer el texto» activado.</source>
+            <translation>Some scanned pages came out as images. To edit them, convert again with “Recognize the text” turned on.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="430" />
+            <source>Documento de Word creado</source>
+            <translation>Word document created</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="434" />
+            <source>Documento de Word (*.docx)</source>
+            <translation>Word document (*.docx)</translation>
         </message>
     </context>
     <context>
@@ -6862,104 +6950,104 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>TablesDialog</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="239" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="247" />
+            <source>Abrir</source>
+            <translation>Open</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="257" />
             <source>Libro de Excel (*.xlsx)</source>
             <translation>Excel workbook (*.xlsx)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="240" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="258" />
             <source>Texto CSV (*.csv)</source>
             <translation>CSV text (*.csv)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="248" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="266" />
             <source>Tablas a Excel</source>
             <translation>Tables to Excel</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="251" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="269" />
             <source>Saca las tablas del PDF a una hoja de cálculo, con los números listos para sumar.</source>
             <translation>Gets the PDF's tables into a spreadsheet, with the numbers ready to add up.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="254" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="272" />
             <source>Exportar</source>
             <translation>Export</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="261" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="279" />
             <source>Páginas</source>
             <translation>Pages</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="261" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="279" />
             <source>Déjalo vacío para buscar en todas.</source>
             <translation>Leave it empty to search all of them.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="264" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="282" />
             <source>Formato</source>
             <translation>Format</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="265" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="283" />
             <source>Excel: una hoja por tabla. CSV: un archivo por tabla, para cualquier programa.</source>
             <translation>Excel: one sheet per table. CSV: one file per table, for any program.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="267" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="285" />
             <source>Guardar como</source>
             <translation>Save as</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="294" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="312" />
             <source>Elige dónde guardar el resultado.</source>
             <translation>Choose where to save the result.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="300" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="318" />
             <source>Página {0}</source>
             <translation>Page {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="306" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="324" />
             <source>Sin tablas</source>
             <translation>No tables</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="306" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="324" />
             <source>No se han encontrado tablas en esas páginas. Si el PDF es un escaneo, pasa antes «Reconocer texto (OCR)».</source>
             <translation>No tables were found on those pages. If the PDF is a scan, run “Recognize text (OCR)” first.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="310" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="328" />
             <source>Se ha exportado 1 tabla.</source>
             <translation>1 table was exported.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="310" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="328" />
             <source>Se han exportado {0} tablas.</source>
             <translation>{0} tables were exported.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="312" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="330" />
             <source>Archivo: {0}</source>
             <translation>File: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="314" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="332" />
             <source>Carpeta: {0}</source>
             <translation>Folder: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="315" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="333" />
             <source>Tablas exportadas</source>
             <translation>Tables exported</translation>
-        </message>
-        <message>
-            <location filename="../blackpdf/ui/dialogs/convert.py" line="320" />
-            <source>Abrir</source>
-            <translation>Open</translation>
         </message>
     </context>
     <context>
@@ -7048,7 +7136,7 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>Tools</name>
         <message>
-            <location filename="../blackpdf/selftest.py" line="125" />
+            <location filename="../blackpdf/selftest.py" line="136" />
             <location filename="../blackpdf/ui/tools.py" line="37" />
             <source>Unir PDF</source>
             <translation>Merge PDF</translation>
@@ -7155,201 +7243,211 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
         </message>
         <message>
             <location filename="../blackpdf/ui/tools.py" line="45" />
+            <source>PDF a Word</source>
+            <translation>PDF to Word</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/tools.py" line="45" />
+            <source>Convierte el PDF en un Word editable, con su formato.</source>
+            <translation>Turns the PDF into an editable Word document, keeping its formatting.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/tools.py" line="46" />
             <source>PDF a imagen</source>
             <translation>PDF to image</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="45" />
+            <location filename="../blackpdf/ui/tools.py" line="46" />
             <source>Convierte cada página en PNG o JPG.</source>
             <translation>Turns each page into PNG or JPG.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="46" />
+            <location filename="../blackpdf/ui/tools.py" line="47" />
             <source>Extraer imágenes</source>
             <translation>Extract images</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="46" />
+            <location filename="../blackpdf/ui/tools.py" line="47" />
             <source>Guarda las fotos del PDF con su calidad original.</source>
             <translation>Saves the PDF's photos at their original quality.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="47" />
+            <location filename="../blackpdf/ui/tools.py" line="48" />
             <source>Tablas a Excel</source>
             <translation>Tables to Excel</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="47" />
+            <location filename="../blackpdf/ui/tools.py" line="48" />
             <source>Pasa las tablas del PDF a Excel o CSV.</source>
             <translation>Turns the PDF's tables into Excel or CSV.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="48" />
+            <location filename="../blackpdf/ui/tools.py" line="49" />
             <source>Imagen a PDF</source>
             <translation>Image to PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="48" />
+            <location filename="../blackpdf/ui/tools.py" line="49" />
             <source>Convierte fotos y escaneos en un PDF.</source>
             <translation>Turns photos and scans into a PDF.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="49" />
+            <location filename="../blackpdf/ui/tools.py" line="50" />
             <source>Anotar y dibujar</source>
             <translation>Annotate and draw</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="49" />
+            <location filename="../blackpdf/ui/tools.py" line="50" />
             <source>Lápiz, resaltador, formas, texto y notas.</source>
             <translation>Pen, highlighter, shapes, text and notes.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="50" />
+            <location filename="../blackpdf/ui/tools.py" line="51" />
             <source>Firmar PDF</source>
             <translation>Sign PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="50" />
+            <location filename="../blackpdf/ui/tools.py" line="51" />
             <source>Dibuja tu firma una vez y estámpala donde quieras.</source>
             <translation>Draw your signature once and stamp it wherever you want.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="51" />
+            <location filename="../blackpdf/ui/tools.py" line="52" />
             <source>Modelo 3D en PDF</source>
             <translation>3D model in PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="51" />
+            <location filename="../blackpdf/ui/tools.py" line="52" />
             <source>Mete piezas STEP, STL, OBJ... para verlas en 3D en el PDF.</source>
             <translation>Puts STEP, STL, OBJ... parts in the PDF to view them in 3D.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="52" />
+            <location filename="../blackpdf/ui/tools.py" line="53" />
             <source>Rellenar formulario</source>
             <translation>Fill in form</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="52" />
+            <location filename="../blackpdf/ui/tools.py" line="53" />
             <source>Completa formularios PDF y, si quieres, aplánalos.</source>
             <translation>Fill in PDF forms and, if you want, flatten them.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="53" />
+            <location filename="../blackpdf/ui/tools.py" line="54" />
             <source>Marca de agua</source>
             <translation>Watermark</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="53" />
+            <location filename="../blackpdf/ui/tools.py" line="54" />
             <source>Estampa texto o una imagen con opacidad y giro.</source>
             <translation>Stamps text or an image with opacity and rotation.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="54" />
+            <location filename="../blackpdf/ui/tools.py" line="55" />
             <source>Números de página</source>
             <translation>Page numbers</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="54" />
+            <location filename="../blackpdf/ui/tools.py" line="55" />
             <source>Numera las páginas con el formato que elijas.</source>
             <translation>Numbers the pages with the format you choose.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="55" />
+            <location filename="../blackpdf/ui/tools.py" line="56" />
             <source>Encabezado y pie de página</source>
             <translation>Header and footer</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="55" />
+            <location filename="../blackpdf/ui/tools.py" line="56" />
             <source>Texto arriba y abajo: número, fecha, nombre del archivo...</source>
             <translation>Text at the top and bottom: number, date, file name...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="56" />
+            <location filename="../blackpdf/ui/tools.py" line="57" />
             <source>Numeración Bates</source>
             <translation>Bates numbering</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="56" />
+            <location filename="../blackpdf/ui/tools.py" line="57" />
             <source>Un código en cada página (EXP-000001) que sigue de un archivo a otro.</source>
             <translation>A code on each page (EXP-000001) that continues from one file to the next.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="57" />
+            <location filename="../blackpdf/ui/tools.py" line="58" />
             <source>Recortar márgenes</source>
             <translation>Crop margins</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="57" />
+            <location filename="../blackpdf/ui/tools.py" line="58" />
             <source>Elimina márgenes blancos de forma automática o manual.</source>
             <translation>Removes blank margins automatically or manually.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="58" />
+            <location filename="../blackpdf/ui/tools.py" line="59" />
             <source>Cambiar tamaño</source>
             <translation>Change size</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="58" />
+            <location filename="../blackpdf/ui/tools.py" line="59" />
             <source>Ajusta las páginas a A4, Carta y otros tamaños.</source>
             <translation>Fits pages to A4, Letter and other sizes.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="59" />
+            <location filename="../blackpdf/ui/tools.py" line="60" />
             <source>Aplanar PDF</source>
             <translation>Flatten PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="59" />
+            <location filename="../blackpdf/ui/tools.py" line="60" />
             <source>Fija anotaciones y formularios en el contenido.</source>
             <translation>Fixes annotations and forms into the content.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="60" />
+            <location filename="../blackpdf/ui/tools.py" line="61" />
             <source>Comparar archivos</source>
             <translation>Compare files</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="60" />
+            <location filename="../blackpdf/ui/tools.py" line="61" />
             <source>Mira qué ha cambiado entre dos versiones de un PDF.</source>
             <translation>See what has changed between two versions of a PDF.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="61" />
+            <location filename="../blackpdf/ui/tools.py" line="62" />
             <source>Firma digital</source>
             <translation>Digital signature</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="61" />
+            <location filename="../blackpdf/ui/tools.py" line="62" />
             <source>Firma con tu certificado (FNMT, DNIe, empresa) con validez legal.</source>
             <translation>Sign with your digital certificate (eID, qualified or company) with legal validity.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="62" />
+            <location filename="../blackpdf/ui/tools.py" line="63" />
             <source>Proteger PDF</source>
             <translation>Protect PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="62" />
+            <location filename="../blackpdf/ui/tools.py" line="63" />
             <source>Cifra con contraseña AES de 256 bits.</source>
             <translation>Encrypts with a 256-bit AES password.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="63" />
+            <location filename="../blackpdf/ui/tools.py" line="64" />
             <source>Limpiar datos ocultos</source>
             <translation>Remove hidden data</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="63" />
+            <location filename="../blackpdf/ui/tools.py" line="64" />
             <source>Quita autor, fechas, JavaScript y adjuntos antes de enviar.</source>
             <translation>Removes author, dates, JavaScript and attachments before sending.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="64" />
+            <location filename="../blackpdf/ui/tools.py" line="65" />
             <source>Desbloquear PDF</source>
             <translation>Unlock PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/tools.py" line="64" />
+            <location filename="../blackpdf/ui/tools.py" line="65" />
             <source>Quita la contraseña y las restricciones.</source>
             <translation>Removes the password and restrictions.</translation>
         </message>

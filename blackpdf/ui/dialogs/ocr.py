@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication
 from PySide6.QtWidgets import QCheckBox, QComboBox
 
 from ...core.ocr import available_languages
@@ -28,6 +28,25 @@ OCR_NAMES = {
 UI_TO_OCR = {"es": "spa", "en": "eng", "pt": "por", "fr": "fra"}
 
 
+def language_name(code: str) -> str:
+    return QCoreApplication.translate("OcrDialog", OCR_NAMES[code]) if code in OCR_NAMES else code
+
+
+def language_combo() -> QComboBox:
+    """Idiomas de reconocimiento instalados: el de la interfaz primero, y con el inglés para textos mezclados."""
+    languages = available_languages()
+    combo = QComboBox()
+    first = UI_TO_OCR.get(i18n.current(), "eng")
+    for code in sorted(languages, key=lambda c: (c != first, c != "eng", language_name(c))):
+        combo.addItem(language_name(code), [code])
+    if first != "eng" and first in languages and "eng" in languages:
+        # Documentos mezclados (p. ej. español con términos en inglés).
+        combo.insertItem(1, QCoreApplication.translate("OcrDialog", "{0} + {1}").format(
+            language_name(first), language_name("eng")), [first, "eng"])
+    combo.setCurrentIndex(0)
+    return combo
+
+
 class OcrDialog(_SingleSourceDialog):
     icon_name = "scan-text"
     output_suffix = "ocr"
@@ -44,22 +63,9 @@ class OcrDialog(_SingleSourceDialog):
     def action_text(self):
         return self.tr("Reconocer texto")
 
-    def _name(self, code: str) -> str:
-        return self.tr(OCR_NAMES[code]) if code in OCR_NAMES else code
-
     def build(self):
         self.add_source()
-        self.languages = available_languages()
-        self.language = QComboBox()
-        first = UI_TO_OCR.get(i18n.current(), "eng")
-        codes = sorted(self.languages, key=lambda c: (c != first, c != "eng", self._name(c)))
-        for code in codes:
-            self.language.addItem(self._name(code), [code])
-        if first != "eng" and first in self.languages and "eng" in self.languages:
-            # Documentos mezclados (p. ej. español con términos en inglés).
-            self.language.insertItem(1, self.tr("{0} + {1}").format(self._name(first), self._name("eng")),
-                                     [first, "eng"])
-        self.language.setCurrentIndex(0)
+        self.language = language_combo()
         self.quality = QComboBox()
         self.quality.addItem(self.tr("Rápida (200 ppp)"), 200)
         self.quality.addItem(self.tr("Precisa (300 ppp)"), 300)

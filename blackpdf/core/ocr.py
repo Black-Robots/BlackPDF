@@ -53,7 +53,7 @@ def ocr_available() -> bool:
     return bool(available_languages())
 
 
-def _tessdata_for(languages: list[str]) -> str:
+def tessdata_for(languages: list[str]) -> str:
     available = available_languages()
     missing = [code for code in languages if code not in available]
     if not languages or missing:
@@ -89,7 +89,7 @@ def ocr_pdf(
     languages = languages or ["spa"]
     if not 72 <= dpi <= 600:
         raise InvalidOptionError("resolución", option="dpi")
-    tessdata = _tessdata_for(languages)
+    tessdata = tessdata_for(languages)
     language = "+".join(languages)
     doc = open_pdf(source, password)
     out = pymupdf.open()
