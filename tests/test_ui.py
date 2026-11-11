@@ -486,7 +486,7 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
                     encoding="utf-8")
     renders = []
     original = MarkdownTab.render
-    monkeypatch.setattr(MarkdownTab, "render", lambda self: (renders.append(1), original(self)))
+    monkeypatch.setattr(MarkdownTab, "render", lambda self, point=None: (renders.append(1), original(self, point)))
     tabs = len(window._tabs)
     window.open_files([str(path)])
     tab = window._current_widget()
@@ -556,6 +556,33 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     unchanged = [text for text in normal if bigger.get(text) == normal[text]]
     assert not unchanged, f"todo el texto sigue el zoom (títulos, tablas, listas, citas, código): {unchanged[:5]}"
     assert picture_width == 300 and image_width() > picture_width * 1.2, "las imágenes también"
+    tab.zoom_reset()
+
+    # Lo que está bajo el ratón no se mueve al hacer zoom (antes se iba hacia abajo o hacia arriba).
+    from PySide6.QtGui import QTextCursor
+
+    browser = tab.browser
+    browser.verticalScrollBar().setValue(browser.verticalScrollBar().maximum() // 2)
+    target = QPoint(200, 150)
+
+    def top_of(position):
+        cursor = QTextCursor(browser.document())
+        cursor.setPosition(position)
+        return browser.cursorRect(cursor).top()
+
+    for delta in (120, 120, -120):
+        character = browser.cursorForPosition(target).position()
+        before_top = top_of(character)
+        QApplication.sendEvent(viewport, QWheelEvent(
+            QPointF(target), QPointF(viewport.mapToGlobal(target)), QPoint(), QPoint(0, delta), Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ControlModifier, Qt.ScrollPhase.NoScrollPhase, False))
+        assert abs(top_of(character) - before_top) <= 2
+    zoom = tab._zoom
+    for _ in range(4):  # Un touchpad: movimientos pequeños que se suman hasta un paso.
+        QApplication.sendEvent(viewport, QWheelEvent(
+            QPointF(target), QPointF(viewport.mapToGlobal(target)), QPoint(), QPoint(0, 30), Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ControlModifier, Qt.ScrollPhase.NoScrollPhase, False))
+    assert tab._zoom == zoom + 1
     tab.zoom_reset()
 
     # Enlaces: a otro título (se queda), a otro .md (se abre en BlackPDF).

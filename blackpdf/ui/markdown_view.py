@@ -11,8 +11,16 @@ import html as html_text
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QImage, QImageReader, QKeySequence, QShortcut, QTextDocument
+from PySide6.QtCore import QFileSystemWatcher, QPoint, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QDesktopServices,
+    QImage,
+    QImageReader,
+    QKeySequence,
+    QShortcut,
+    QTextCursor,
+    QTextDocument,
+)
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -33,6 +41,10 @@ from .widgets import Button, IconButton, Toast, label, pdf_filter
 
 PADDING = 26
 """Margen a los lados del texto, en píxeles: el de la vista previa de VS Code, que usa todo el ancho."""
+LIST_INDENT = 28
+"""Sangría de cada nivel de lista, en píxeles."""
+WHEEL_STEP = 120
+"""Un clic de la rueda. Un touchpad manda muchos movimientos pequeños: se suman hasta hacer un paso de zoom."""
 RELAYOUT_STEP = 40
 """Lo que tiene que cambiar el ancho para volver a ajustar las imágenes. Menos que eso es la barra de
 desplazamiento, que aparece o desaparece al poner el texto: volver a ponerlo la haría parpadear sin fin."""
@@ -54,8 +66,8 @@ class _Reader(QTextBrowser):
     """El texto formateado, de lado a lado, como la vista previa de VS Code."""
 
     columnChanged = Signal()
-    zoomRequested = Signal(int)
-    """+1 acercar, -1 alejar, 0 volver al tamaño normal."""
+    zoomRequested = Signal(int, QPoint)
+    """+1 acercar, -1 alejar, 0 volver al tamaño normal; y el punto que se queda quieto (el del ratón)."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -63,6 +75,7 @@ class _Reader(QTextBrowser):
         self.setFrameShape(QTextBrowser.Shape.NoFrame)
         self.folder = Path.cwd()
         self._column = 0
+        self._wheel = 0
         self.image_widths: dict[str, int] = {}
         """Ancho de cada imagen con el zoom actual, por su dirección (con «?zoom=» para no reusar la anterior)."""
 
@@ -105,11 +118,14 @@ class _Reader(QTextBrowser):
     # lo hace la pestaña (Ctrl+rueda, Ctrl+más, Ctrl+menos y Ctrl+0).
     def wheelEvent(self, event) -> None:
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            delta = event.angleDelta().y()
-            if delta:
-                self.zoomRequested.emit(1 if delta > 0 else -1)
+            self._wheel += event.angleDelta().y()
+            while abs(self._wheel) >= WHEEL_STEP:
+                step = 1 if self._wheel > 0 else -1
+                self._wheel -= step * WHEEL_STEP
+                self.zoomRequested.emit(step, event.position().toPoint())
             event.accept()
             return
+        self._wheel = 0
         super().wheelEvent(event)
 
     def _zoom_key(self, event) -> int | None:
@@ -133,7 +149,7 @@ class _Reader(QTextBrowser):
     def keyPressEvent(self, event) -> None:
         step = self._zoom_key(event)
         if step is not None:
-            self.zoomRequested.emit(step)
+            self.zoomRequested.emit(step, QPoint(0, 0))
             event.accept()
             return
         super().keyPressEvent(event)
@@ -180,6 +196,7 @@ class MarkdownTab(QWidget):
 
         self.browser = _Reader(self)
         self.browser.document().setDocumentMargin(PADDING)
+        self.browser.document().setIndentWidth(LIST_INDENT)
         self.browser.zoomRequested.connect(self._zoom_step)
         self.browser.folder = Path(self.path).parent
         self.browser.anchorClicked.connect(self._follow)
@@ -229,14 +246,34 @@ class MarkdownTab(QWidget):
         if self._pending:
             self.render()
 
-    def render(self) -> None:
+    def _anchor(self, point: QPoint) -> tuple[int, int] | None:
+        """El carácter que hay en ``point`` (coordenadas de la vista) y a qué altura está de la vista."""
+        if not self.browser.document().characterCount() > 1:
+            return None
+        cursor = self.browser.cursorForPosition(point)
+        return cursor.position(), self.browser.cursorRect(cursor).top()
+
+    def _restore(self, anchor: tuple[int, int] | None) -> None:
+        """Vuelve a poner ese carácter a la misma altura: lo que se miraba no se mueve."""
+        if anchor is None:
+            return
+        position, top = anchor
+        cursor = QTextCursor(self.browser.document())
+        cursor.setPosition(min(position, self.browser.document().characterCount() - 1))
+        bar = self.browser.verticalScrollBar()
+        bar.setValue(bar.value() + self.browser.cursorRect(cursor).top() - top)
+
+    def render(self, point: QPoint | None = None) -> None:
+        """Pone el texto. Lo que había en ``point`` (por defecto, arriba del todo) se queda donde estaba."""
         if not self.isVisible():
             self._pending = True
             return
         self._pending = False
+        anchor = self._anchor(point if point is not None else QPoint(0, 0))
+        zoom = ZOOM_STEPS[self._zoom]
+        self.browser.document().setDocumentMargin(round(PADDING * zoom))
+        self.browser.document().setIndentWidth(round(LIST_INDENT * zoom))
         self._rendered_width = self.browser.text_width()
-        bar = self.browser.verticalScrollBar()
-        ratio = bar.value() / bar.maximum() if bar.maximum() else 0.0
         body, title = to_html(self.text, local_links=True)
         self.title = title or Path(self.path).name
         p = theme.current()
@@ -245,7 +282,9 @@ class MarkdownTab(QWidget):
         document = self.browser.document()
         document.setDefaultStyleSheet(self._css())
         self.browser.setHtml(self._for_qt(body))
-        bar.setValue(round(ratio * bar.maximum()))
+        # Antes de volver al sitio, todo maquetado: si no, la barra aún no llega hasta él.
+        document.documentLayout().documentSize()
+        self._restore(anchor)
 
     def _css(self) -> str:
         p = theme.current()
@@ -264,21 +303,26 @@ class MarkdownTab(QWidget):
         """Lo que el texto enriquecido de Qt no sabe hacer solo: títulos de cualquier tamaño, anclas,
         bloques de código y citas con fondo y margen, tablas con bordes y casillas de tareas."""
         p = theme.current()
+
+        def px(value: float) -> int:
+            """Un espacio (márgenes, rellenos, la barra de las citas) con el zoom: todo crece a la vez."""
+            return max(1, round(value * ZOOM_STEPS[self._zoom]))
+
         body = re.sub(r'<h([1-6])(?: id="([^"]*)")?>(.*?)</h\1>', self._heading, body, flags=re.DOTALL)
         self.browser.image_widths.clear()
         body = re.sub(r"<img\b[^>]*>", self._fit_image, body)
         body = re.sub(r"<pre><code[^>]*>", (
-            f'<table width="100%" cellspacing="0" cellpadding="12" style="background-color:{p.surface_alt};'
-            f' margin-top:4px; margin-bottom:12px;"><tr><td><pre style="margin:0">'), body)
+            f'<table width="100%" cellspacing="0" cellpadding="{px(12)}" style="background-color:{p.surface_alt};'
+            f' margin-top:{px(4)}px; margin-bottom:{px(12)}px;"><tr><td><pre style="margin:0">'), body)
         body = body.replace("</code></pre>", "</pre></td></tr></table>")
         body = body.replace("<blockquote>", (
-            f'<table cellspacing="0" cellpadding="0" style="margin-bottom:12px;"><tr>'
-            f'<td width="3" style="background-color:{p.border_strong};"></td>'
-            f'<td style="padding-left:14px; color:{p.text_secondary};">'))
+            f'<table cellspacing="0" cellpadding="0" style="margin-bottom:{px(12)}px;"><tr>'
+            f'<td width="{px(3)}" style="background-color:{p.border_strong};"></td>'
+            f'<td style="padding-left:{px(14)}px; color:{p.text_secondary};">'))
         body = body.replace("</blockquote>", "</td></tr></table>")
         body = body.replace("<table>", (
-            f'<table cellspacing="0" cellpadding="6" style="border-collapse:collapse; border-color:{p.border};'
-            f' border-style:solid; border-width:1px; margin-bottom:12px;">'))
+            f'<table cellspacing="0" cellpadding="{px(6)}" style="border-collapse:collapse; border-color:{p.border};'
+            f' border-style:solid; border-width:1px; margin-bottom:{px(12)}px;">'))
         body = re.sub(r"<li>(<p>)?\[ \] ", lambda m: f"<li>{m.group(1) or ''}☐ ", body)
         body = re.sub(r"<li>(<p>)?\[[xX]\] ", lambda m: f"<li>{m.group(1) or ''}☑ ", body)
         if not body.strip():
@@ -384,17 +428,15 @@ class MarkdownTab(QWidget):
     def zoom_reset(self) -> None:
         self._set_zoom(ZOOM_STEPS.index(1.0))
 
-    def _zoom_step(self, step: int) -> None:
-        if step == 0:
-            self.zoom_reset()
-        else:
-            self._set_zoom(self._zoom + step)
+    def _zoom_step(self, step: int, point: QPoint) -> None:
+        self._set_zoom(ZOOM_STEPS.index(1.0) if step == 0 else self._zoom + step, point)
 
-    def _set_zoom(self, step: int) -> None:
+    def _set_zoom(self, step: int, point: QPoint | None = None) -> None:
+        """Con la rueda, se queda quieto lo que hay bajo el ratón; con el teclado, la línea de arriba."""
         step = max(0, min(len(ZOOM_STEPS) - 1, step))
         if step != self._zoom:
             self._zoom = step
-            self.render()
+            self.render(point)
 
     def save_as(self) -> None:
         """Exportar a PDF (páginas A4), en otro proceso: un archivo largo tarda un poco."""
