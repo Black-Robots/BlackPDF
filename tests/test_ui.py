@@ -211,6 +211,19 @@ def test_highlight_selected_text(qapp, opened):
     assert annots(tab) == ["Highlight"]
 
 
+def test_markup_over_blank_space_marks_nothing(qapp, opened):
+    _, tab, _ = opened
+    tab.set_tool("highlight")
+    drag(tab.viewer, 0, QPointF(300, 500), QPointF(450, 620))
+    assert annots(tab) == []
+    # Empezando sobre el texto y soltando lejos sigue marcando hasta el final de la línea.
+    drag(tab.viewer, 0, QPointF(74, 134), QPointF(400, 600))
+    assert annots(tab) == ["Highlight"]
+    tab.set_tool("select")
+    drag(tab.viewer, 0, QPointF(300, 500), QPointF(450, 620))
+    assert tab.viewer.selected_text() == ""
+
+
 def test_eraser_removes_annotation(qapp, opened):
     _, tab, _ = opened
     tab.set_tool("rect")

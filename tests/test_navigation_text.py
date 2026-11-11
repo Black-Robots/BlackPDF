@@ -55,6 +55,17 @@ def test_word_selection_and_text():
     assert select_words([], pymupdf.Point(0, 0), pymupdf.Point(1, 1)) == []
 
 
+def test_dragging_over_blank_space_selects_nothing():
+    words = page_words(build_pdf(1)[0])
+    # Muy lejos del texto: antes salía elegida la palabra más cercana, a cientos de puntos.
+    assert select_words(words, pymupdf.Point(300, 500), pymupdf.Point(450, 620)) == []
+    # Del margen izquierdo hasta pasado el final de la línea sí elige la línea entera.
+    line = select_words(words, pymupdf.Point(50, 136), pymupdf.Point(560, 136))
+    assert words_text(line) == "texto de ejemplo para buscar"
+    # Empezando sobre el texto y soltando lejos, hasta el final.
+    assert words_text(select_words(words, pymupdf.Point(74, 134), pymupdf.Point(400, 600))).startswith("texto")
+
+
 def test_fonts():
     font, name, file = font_for("helv")
     assert name == "helv" and file is None

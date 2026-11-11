@@ -87,9 +87,21 @@ def _nearest_word(words: list[Word], point: pymupdf.Point) -> int:
     return best
 
 
+DRAG_MARGIN = 4.0
+"""Puntos de holgura para que un arrastre que pasa rozando una palabra cuente como sobre el texto."""
+
+
 def select_words(words: list[Word], start: pymupdf.Point, stop: pymupdf.Point) -> list[Word]:
-    """Palabras entre dos puntos siguiendo el orden de lectura."""
+    """Palabras entre dos puntos siguiendo el orden de lectura.
+
+    Si el recuadro que forman los dos puntos no toca ningún texto no se elige nada: arrastrando por
+    una zona en blanco no debe salir marcado un texto lejano.
+    """
     if not words:
+        return []
+    area = pymupdf.Rect(pymupdf.Point(start), pymupdf.Point(stop)).normalize()
+    area += (-DRAG_MARGIN, -DRAG_MARGIN, DRAG_MARGIN, DRAG_MARGIN)
+    if not any(area.intersects(word.rect) for word in words):
         return []
     a = _nearest_word(words, pymupdf.Point(start))
     b = _nearest_word(words, pymupdf.Point(stop))
