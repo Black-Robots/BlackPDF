@@ -3365,3 +3365,183 @@ def test_file_changed_on_disk_reloads_or_warns_and_reading_position_is_exact(qap
     page, offset = window.current_tab().viewer.position()
     assert page == expected[0] and abs(offset - expected[1]) < 2, (page, offset, expected)
     window.close_current_tab()
+
+
+# ======================================================================
+# Comparar archivos
+# ======================================================================
+def _versions(tmp_path, pages: int = 8):
+    """Dos versiones: en la nueva hay un dibujo en la página 1, una frase añadida en la 2 y una página nueva tras la 4."""
+    old_path, new_path = tmp_path / "antes.pdf", tmp_path / "despues.pdf"
+    build_pdf(pages).save(old_path)
+    new = build_pdf(pages)
+    new[0].draw_rect(pymupdf.Rect(300, 400, 500, 600), color=(0.1, 0.3, 0.8), width=3)
+    new[1].insert_text((72, 200), "Cláusula nueva sobre la fianza", fontsize=12)
+    extra = new.new_page(min(4, pages))
+    extra.insert_text((72, 100), "Anexo con las condiciones especiales del contrato", fontsize=14)
+    new.save(new_path)
+    return old_path, new_path
+
+
+def _open_comparison(window, old_path, new_path):
+    from blackpdf.core.compare import compare_documents
+    from blackpdf.ui.compare_view import CompareSession
+    from blackpdf.ui.document import PdfDocument
+
+    session = CompareSession(compare_documents(str(old_path), str(new_path)),
+                             PdfDocument.open(str(old_path)), PdfDocument.open(str(new_path)))
+    return window.open_comparison(session)
+
+
+def test_compare_files_from_the_open_document_opens_a_tab(qapp, window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from blackpdf.ui.compare_view import CompareTab
+    from blackpdf.ui.dialogs.compare import CompareDialog
+
+    old_path, new_path = _versions(tmp_path)
+    window.open_files([str(old_path)])
+    pump(qapp, 0.3)
+    document = window.current_tab()
+
+    def fake_exec(dialog):
+        assert dialog.old_source.context is not None, "el documento abierto va como versión anterior"
+        assert not dialog.run_button.isEnabled(), "falta la versión nueva"
+        assert dialog.new_source.set_file(str(new_path))
+        assert dialog.run_button.isEnabled()
+        dialog.run()
+        assert wait_until(qapp, lambda: dialog.result() == QDialog.DialogCode.Accepted, 60)
+        return 1
+
+    monkeypatch.setattr(CompareDialog, "exec", fake_exec)
+    window.launch_tool("compare")
+    view = window._current_widget()
+    assert isinstance(view, CompareTab)
+    assert window.tab_bar.tabText(window.tab_bar.currentIndex()) == "antes ↔ despues"
+    assert window.windowTitle().startswith("antes ↔ despues")
+    pump(qapp, 0.5)
+    assert [c.kind for c in view.changes] == ["visual", "added", "page_added"]
+    assert view.summary_label.text() == "3 cambios en 3 páginas"
+    assert view.current == 0 and view.position_label.text() == "1 de 3", "se abre en el primer cambio"
+    assert view.list.currentIndex().row() == 0
+    assert document in window.document_tabs(), "el documento sigue abierto en su pestaña"
+
+    view.next_change()
+    assert view.current == 1 and view.position_label.text() == "2 de 3" and view.list.currentIndex().row() == 1
+    view.previous_change()
+    view.previous_change()
+    assert view.current == 2, "desde el primero, «anterior» va al último"
+    titles = [c.title for c in window._commands()]
+    assert "Cambio siguiente" in titles and "Comparar archivos" in titles
+
+    from blackpdf.ui import theme
+
+    session = view.session
+    errors = []
+    previous = sys.excepthook
+    sys.excepthook = lambda *info: errors.append(info)
+    try:
+        assert window.close_tab(window.tab_bar.currentIndex())
+        pump(qapp, 0.1)
+        QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        theme.manager().apply("light")
+        pump(qapp, 0.1)
+        theme.manager().apply("dark")
+        pump(qapp, 0.1)
+    finally:
+        sys.excepthook = previous
+    assert not errors, "la pestaña cerrada ya no sigue al tema"
+    assert session.old.doc.is_closed and session.new.doc.is_closed
+
+
+def test_compare_view_marks_filters_and_clicks(qapp, window, tmp_path):
+    old_path, new_path = _versions(tmp_path)
+    view = _open_comparison(window, old_path, new_path)
+    pump(qapp, 0.6)
+    added = next(i for i, c in enumerate(view.changes) if c.kind == "added")
+    page_added = next(i for i, c in enumerate(view.changes) if c.kind == "page_added")
+    assert view.changes_on("new", 1) == [added] and view.changes_on("old", 1) == [added], "con la marca en la anterior"
+    assert view.changes_on("new", 4) == [page_added] and view.changes_on("old", 4) == []
+
+    # Clic sobre lo añadido en la versión nueva: se elige ese cambio.
+    view.select(page_added)
+    assert wait_until(qapp, lambda: not view._jumping, 5)
+    view.new_view.go_to_page(1, smooth=False)
+    pump(qapp, 0.2)
+    box = view.changes[added].new[0]
+    center = view.new_view.page_to_viewport(1, QPointF((box[1] + box[3]) / 2, (box[2] + box[4]) / 2))
+    mouse(view.new_view.viewport(), "press", center)
+    mouse(view.new_view.viewport(), "release", center)
+    assert view.current == added
+
+    # Ocultar un tipo: fuera de la lista, de las páginas y de la navegación.
+    view.chips["visual"].setChecked(False)
+    assert view.model.rowCount() == 2 and view.changes_on("new", 0) == []
+    assert view.count_label.text() == "2 de 3"
+    view.select(page_added)
+    view.next_change()
+    assert view.changes[view.current].kind != "visual"
+    for chip in view.chips.values():
+        chip.setChecked(False)
+    assert view.list_stack.currentWidget() is view.empty and not view.next_button.isEnabled()
+    view.set_list_visible(False)
+    assert view.list_frame.isHidden() and not view.list_button.isChecked()
+
+
+def test_compare_view_scrolls_both_versions_together(qapp, window, tmp_path):
+    old_path, new_path = _versions(tmp_path, pages=10)
+    view = _open_comparison(window, old_path, new_path)
+    pump(qapp, 0.6)
+    assert wait_until(qapp, lambda: not view._jumping, 5)
+    view.set_sync(False)
+    view.old_view.set_position(0, 0)
+    view.new_view.set_position(0, 0)
+    view.set_sync(True)
+    view.old_view.set_position(6, 0)
+    assert view.new_view.position()[0] == 7, "la página 7 de la anterior es la 8 de la nueva (hay una insertada antes)"
+    view.new_view.set_position(2, 0)
+    assert view.old_view.position()[0] == 2
+    view.set_sync(False)
+    view.old_view.set_position(8, 0)
+    assert view.new_view.position()[0] == 2, "sin sincronizar, cada una va por su lado"
+    view.set_sync(True)
+    view._step_zoom(1)
+    assert abs(view.old_view.zoom - view.new_view.zoom) < 1e-6, "el zoom también va a la par"
+
+
+def test_compare_identical_files_says_so(qapp, window, tmp_path):
+    path = tmp_path / "igual.pdf"
+    build_pdf(3).save(path)
+    view = _open_comparison(window, path, path)
+    pump(qapp, 0.4)
+    assert view.changes == [] and view.summary_label.text() == "Sin cambios"
+    assert view.list_stack.currentWidget() is view.empty
+    assert view.empty_title.text() == "Las dos versiones son iguales"
+    assert not view.next_button.isEnabled() and view.position_label.text() == "Sin cambios"
+
+
+def test_compare_dialog_from_home_and_swapping_versions(qapp, window, tmp_path, monkeypatch):
+    from blackpdf.ui.dialogs.compare import CompareDialog
+
+    old_path, new_path = _versions(tmp_path, pages=2)
+    seen = []
+
+    def fake_exec(dialog):
+        seen.append(dialog)
+        return 0
+
+    monkeypatch.setattr(CompareDialog, "exec", fake_exec)
+    window.launch_tool("compare", from_home=True)
+    dialog = seen[0]
+    assert dialog.old_source.context is None and not dialog.run_button.isEnabled(), "sin documento: las dos por elegir"
+    dialog.old_source.set_file(str(old_path))
+    dialog.new_source.set_file(str(new_path))
+    target, args, kwargs = dialog.job()
+    assert target == "blackpdf.core.compare:compare_documents" and args == (str(old_path), str(new_path))
+    assert kwargs["visual"] is True
+    dialog.swap()
+    dialog.what.set_value("text")
+    _, args, kwargs = dialog.job()
+    assert args == (str(new_path), str(old_path)) and kwargs["visual"] is False
+    assert dialog.old_block.layout().itemAt(1).widget() is dialog.old_source, "cada archivo bajo su título"
+    dialog.close()

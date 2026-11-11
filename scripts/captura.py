@@ -11,7 +11,9 @@
     --clics "x,y;x,y"       clics en esos puntos de la página (en pt), con la herramienta activa
     --raton x,y             deja el ratón en ese punto (vista previa del sello, cifra de la medida...)
     --dialogo ID            abre el diálogo de esa herramienta (ids de blackpdf/ui/tools.py) y captura solo el diálogo
-    --codigo PYTHON         con --dialogo, código que se ejecuta antes de capturar («dialogo» es el diálogo)
+    --codigo PYTHON         con --dialogo, código que se ejecuta antes de capturar («dialogo» es el diálogo);
+                            con --comparar, «comparacion» es la pestaña de la comparación
+    --comparar FILE         compara --pdf (versión anterior) con FILE (la nueva) y captura la ventana
     --desplegable NOMBRE    sellos o escala: abre ese desplegable de la barra de anotación y lo captura
     --claro                 tema claro
     --tamano 1280x800       tamaño de la ventana
@@ -50,6 +52,7 @@ def main() -> int:
     parser.add_argument("--raton")
     parser.add_argument("--dialogo")
     parser.add_argument("--codigo")
+    parser.add_argument("--comparar")
     parser.add_argument("--desplegable", choices=("sellos", "escala"))
     parser.add_argument("--claro", action="store_true")
     parser.add_argument("--tamano", default="1280x800")
@@ -126,7 +129,19 @@ def main() -> int:
         if args.raton:
             send("move", _points(args.raton)[0])
         pump(0.5)
-        if args.dialogo:
+        if args.comparar:
+            from blackpdf.core.compare import compare_documents
+            from blackpdf.ui.compare_view import CompareSession
+            from blackpdf.ui.document import PdfDocument
+
+            old, new = str(Path(args.pdf).resolve()), str(Path(args.comparar).resolve())
+            session = CompareSession(compare_documents(old, new), PdfDocument.open(old), PdfDocument.open(new))
+            comparison = window.open_comparison(session)
+            pump(1.5)
+            if args.codigo:
+                exec(args.codigo, {"comparacion": comparison, "ventana": window})
+                pump(1.0)
+        elif args.dialogo:
             dialog_class = tools.dialog_class(args.dialogo)
             if dialog_class is None:
                 print(f"No hay diálogo «{args.dialogo}».")

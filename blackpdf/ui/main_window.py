@@ -30,6 +30,7 @@ from ..core.errors import BlackPdfError, FileOpenError, PasswordRequiredError, W
 from ..core.markdown import MARKDOWN_EXTENSIONS
 from . import i18n, icons, platform, tasks, theme, tools
 from .command_palette import Command, CommandPalette
+from .compare_view import CompareTab
 from .dialogs.about import AboutDialog, ShortcutsDialog
 from .dialogs.base import SourceContext
 from .dialogs.common import ask_password
@@ -299,6 +300,8 @@ class MainWindow(QMainWindow):
                 QTimer.singleShot(0, widget.viewer.setFocus)
             elif isinstance(widget, MarkdownTab):
                 QTimer.singleShot(0, widget.browser.setFocus)
+            elif isinstance(widget, CompareTab):
+                QTimer.singleShot(0, widget.focus_view)
             else:
                 self.home.refresh_recents()
         self._update_window_title()
@@ -324,6 +327,9 @@ class MainWindow(QMainWindow):
         if isinstance(widget, MarkdownTab):
             self.setWindowTitle(f"{Path(widget.path).name} - {APP_NAME}")
             self.setWindowModified(False)
+        elif isinstance(widget, CompareTab):
+            self.setWindowTitle(f"{widget.title()} - {APP_NAME}")
+            self.setWindowModified(False)
         elif tab is None:
             self.setWindowTitle(APP_NAME)
             self.setWindowModified(False)
@@ -335,7 +341,7 @@ class MainWindow(QMainWindow):
         if index <= 0 or index >= len(self._tabs):
             return False
         tab = self._tabs[index]
-        if isinstance(tab, MarkdownTab):
+        if isinstance(tab, (MarkdownTab, CompareTab)):
             tab.shutdown()
         if isinstance(tab, DocumentTab):
             if not tab.maybe_close():
@@ -377,7 +383,7 @@ class MainWindow(QMainWindow):
 
     def _close_others(self, keep: QWidget) -> None:
         for widget in list(self._tabs):
-            if widget is not keep and isinstance(widget, (DocumentTab, MarkdownTab)):
+            if widget is not keep and isinstance(widget, (DocumentTab, MarkdownTab, CompareTab)):
                 if not self.close_tab(self._tabs.index(widget)):
                     return
 
@@ -562,8 +568,20 @@ class MainWindow(QMainWindow):
             return
         dialog = dialog_class(self, self._context_for(tab), preset or {})
         dialog.openFiles.connect(self.open_files)
+        if hasattr(dialog, "compared"):
+            dialog.compared.connect(self.open_comparison)
         dialog.exec()
         dialog.deleteLater()
+
+    def open_comparison(self, session) -> CompareTab:
+        """El resultado de «Comparar archivos», en su propia pestaña."""
+        tab = CompareTab(session, self)
+        tab.openRequested.connect(self.open_files)
+        index = self._add_page(tab, icons.icon("git-compare"), tab.title())
+        self.tab_bar.setTabToolTip(index, tab.tooltip())
+        self.header.layout().activate()
+        self.tab_bar.setCurrentIndex(index)
+        return tab
 
     def _launch_editor_tool(self, tool_id: str, tab: DocumentTab | None) -> None:
         if tab is None:
@@ -667,6 +685,8 @@ class MainWindow(QMainWindow):
                         shortcut_text("Ctrl+1")),
                 Command(tr("Exportar a PDF"), doc, "file-output", widget.save_as, shortcut_text("Ctrl+Shift+S")),
             ]
+        elif isinstance(widget, CompareTab):
+            commands += widget.commands()
         tab = self.current_tab()
         if tab is not None:
             doc = tr("Documento")
@@ -882,7 +902,7 @@ class MainWindow(QMainWindow):
                 event.ignore()
                 return
         for tab in self._tabs:
-            if isinstance(tab, (DocumentTab, MarkdownTab)):
+            if isinstance(tab, (DocumentTab, MarkdownTab, CompareTab)):
                 tab.shutdown()
         # Las ventanas 3D son ventanas aparte: abiertas, la aplicación no terminaría al cerrar esta.
         for window in list(self._model_windows.values()):

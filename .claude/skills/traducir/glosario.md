@@ -73,3 +73,8 @@ Términos de la interfaz tal como ya están traducidos. Si un texto nuevo usa un
 | Cifras (dígitos de un código) | Digits | Dígitos | Chiffres |
 | Pares / Impares (páginas) | Even / Odd | Pares / Ímpares | Paires / Impaires |
 | {fecha} y {archivo} (nombres de variable, sin espacios) | date / file | data / arquivo | date / fichier |
+| Comparar archivos | Compare files | Comparar arquivos | Comparer des fichiers |
+| Versión anterior / Versión nueva | Previous version / New version | Versão anterior / Versão nova | Version précédente / Nouvelle version |
+| Añadido / Eliminado / Cambiado (cambios) | Added / Removed / Changed | Adicionado / Removido / Alterado | Ajouté / Supprimé / Modifié |
+| Cambio(s) (diferencia entre versiones) | Change(s) | Alteração(ões) | Modification(s) |
+| Intercambiar (las dos versiones) | Swap | Trocar | Inverser |

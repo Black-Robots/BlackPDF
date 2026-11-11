@@ -57,6 +57,7 @@ def tool_specs() -> list[ToolSpec]:
         ToolSpec("crop", _tr("Recortar márgenes"), _tr("Elimina márgenes blancos de forma automática o manual."), "crop", "edit"),
         ToolSpec("resize", _tr("Cambiar tamaño"), _tr("Ajusta las páginas a A4, Carta y otros tamaños."), "scaling", "edit"),
         ToolSpec("flatten", _tr("Aplanar PDF"), _tr("Fija anotaciones y formularios en el contenido."), "layers", "edit"),
+        ToolSpec("compare", _tr("Comparar archivos"), _tr("Mira qué ha cambiado entre dos versiones de un PDF."), "git-compare", "security"),
         ToolSpec("sign_certificate", _tr("Firma digital"), _tr("Firma con tu certificado (FNMT, DNIe, empresa) con validez legal."), "shield-check", "security"),
         ToolSpec("protect", _tr("Proteger PDF"), _tr("Cifra con contraseña AES de 256 bits."), "lock", "security"),
         ToolSpec("clean", _tr("Limpiar datos ocultos"), _tr("Quita autor, fechas, JavaScript y adjuntos antes de enviar."), "eye-off", "security"),
@@ -69,7 +70,7 @@ def spec(tool_id: str) -> ToolSpec | None:
 
 
 def dialog_class(tool_id: str):
-    from .dialogs import certificate, convert, edit, ocr, organize, security
+    from .dialogs import certificate, compare, convert, edit, ocr, organize, security
 
     return {
         "merge": organize.MergeDialog,
@@ -94,13 +95,14 @@ def dialog_class(tool_id: str):
         "clean": security.CleanDialog,
         "ocr": ocr.OcrDialog,
         "sign_certificate": certificate.CertificateSignDialog,
+        "compare": compare.CompareDialog,
     }.get(tool_id)
 
 
 def document_menu_entries() -> list[tuple[str, str, str]]:
     """Herramientas aplicables al documento abierto, para su menú."""
     order = ["compress", "ocr", "-", "insert3d", "watermark", "page_numbers", "header_footer", "bates", "crop", "resize", "flatten", "forms", "-",
-             "split", "extract", "rotate", "merge", "alternate", "-", "to_images", "extract_images", "tables", "-", "sign_certificate", "protect", "unlock", "clean"]
+             "split", "extract", "rotate", "merge", "alternate", "-", "to_images", "extract_images", "tables", "-", "compare", "sign_certificate", "protect", "unlock", "clean"]
     specs = {t.id: t for t in tool_specs()}
     entries = []
     for tool_id in order:
