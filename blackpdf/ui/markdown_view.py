@@ -22,10 +22,13 @@ from PySide6.QtGui import (
     QTextDocument,
 )
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QSizePolicy,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -34,10 +37,11 @@ from PySide6.QtWidgets import (
 from ..core.errors import BlackPdfError
 from ..core.files import unique_path
 from ..core.markdown import MARKDOWN_EXTENSIONS, to_html
-from . import icons, tasks, theme
+from . import formatting, icons, tasks, theme
 from .errors import show_crash, show_error
 from .settings import settings
-from .widgets import Button, IconButton, Toast, label, pdf_filter
+from .keys import shortcut_text
+from .widgets import Button, IconButton, Toast, label, pdf_filter, separator
 
 PADDING = 26
 """Margen a los lados del texto, en píxeles: el de la vista previa de VS Code, que usa todo el ancho."""
@@ -169,34 +173,71 @@ class MarkdownTab(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        bar = QWidget(self)
+        # La barra, como la de los PDF: a la izquierda qué es; en el centro, el zoom; a la derecha, buscar y exportar.
+        bar = QFrame(self)
+        bar.setObjectName("DocToolbar")
+        bar.setFixedHeight(48)
         bar_layout = QHBoxLayout(bar)
-        bar_layout.setContentsMargins(theme.space(4), theme.space(2), theme.space(3), theme.space(2))
-        bar_layout.setSpacing(theme.space(2))
-        glyph = QLabel(bar)
+        bar_layout.setContentsMargins(theme.space(3), 0, theme.space(3), 0)
+        bar_layout.setSpacing(theme.space(1))
+        # Los dos lados miden lo mismo: así el zoom queda justo en el centro, tenga cada lado lo que tenga.
+        left, right = QWidget(bar), QWidget(bar)
+        for side in (left, right):
+            side.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        left_layout, right_layout = QHBoxLayout(left), QHBoxLayout(right)
+        for side_layout in (left_layout, right_layout):
+            side_layout.setContentsMargins(0, 0, 0, 0)
+            side_layout.setSpacing(theme.space(1))
+        glyph = QLabel(left)
         glyph.setPixmap(icons.pixmap("file-text", 18, icons.ROLE_MUTED, self.devicePixelRatioF()))
-        bar_layout.addWidget(glyph)
+        left_layout.addWidget(glyph)
+        left_layout.addSpacing(theme.space(1))
         self.caption = label(self.tr("Markdown  ·  se actualiza al guardar el archivo"), "muted")
-        bar_layout.addWidget(self.caption, 1)
-        self.find_edit = QLineEdit(bar)
-        self.find_edit.setPlaceholderText(self.tr("Buscar en el texto"))
-        self.find_edit.setClearButtonEnabled(True)
-        self.find_edit.setFixedWidth(theme.space(60))
-        self.find_edit.returnPressed.connect(lambda: self.find_next(backwards=False))
-        self.find_edit.textChanged.connect(lambda _text: self.find_next(backwards=False, restart=True))
-        self.find_edit.setVisible(False)
-        bar_layout.addWidget(self.find_edit)
-        self.fit_button = IconButton("move-horizontal", self.tr("Ajustar al ancho de la ventana (Ctrl+1)"), bar,
-                                     checkable=True)
+        self.caption.setMinimumWidth(0)
+        left_layout.addWidget(self.caption, 1)
+        bar_layout.addWidget(left, 1)
+        bar_layout.addSpacing(theme.space(2))
+
+        self.zoom_out_button = self._button("zoom-out", self.tr("Alejar"), self.zoom_out, "Ctrl+-")
+        bar_layout.addWidget(self.zoom_out_button)
+        self.zoom_box = QComboBox(bar)
+        self.zoom_box.setEditable(True)
+        self.zoom_box.setFixedWidth(112)
+        self.zoom_box.setObjectName("ZoomBox")
+        self.zoom_box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        for value in ZOOM_STEPS:
+            self.zoom_box.addItem(formatting.percent(value * 100), value)
+        self.zoom_box.activated.connect(lambda index: self._set_zoom(index))
+        self.zoom_box.lineEdit().returnPressed.connect(self._zoom_from_text)
+        self.zoom_box.lineEdit().setAlignment(Qt.AlignmentFlag.AlignCenter)
+        bar_layout.addWidget(self.zoom_box)
+        self.zoom_in_button = self._button("zoom-in", self.tr("Acercar"), self.zoom_in, "Ctrl++")
+        bar_layout.addWidget(self.zoom_in_button)
+        self.fit_button = self._button("move-horizontal", self.tr("Ajustar al ancho de la ventana"), None, "Ctrl+1",
+                                       checkable=True)
         self.fit_button.setChecked(settings().markdown_fit_width)
         self.fit_button.toggled.connect(self._fit_toggled)
         bar_layout.addWidget(self.fit_button)
-        self.find_button = IconButton("search", self.tr("Buscar (Ctrl+F)"), bar)
-        self.find_button.clicked.connect(self.find)
-        bar_layout.addWidget(self.find_button)
-        self.export_button = Button(self.tr("Exportar a PDF"), "ghost", "file-output", bar)
+        bar_layout.addSpacing(theme.space(2))
+        bar_layout.addWidget(right, 1)
+
+        right_layout.addStretch(1)
+        self.find_edit = QLineEdit(right)
+        self.find_edit.setPlaceholderText(self.tr("Buscar en el texto"))
+        self.find_edit.setClearButtonEnabled(True)
+        self.find_edit.setFixedWidth(theme.space(52))
+        self.find_edit.returnPressed.connect(lambda: self.find_next(backwards=False))
+        self.find_edit.textChanged.connect(lambda _text: self.find_next(backwards=False, restart=True))
+        self.find_edit.setVisible(False)
+        right_layout.addWidget(self.find_edit)
+        self.find_button = self._button("search", self.tr("Buscar"), self.find, "Ctrl+F")
+        right_layout.addWidget(self.find_button)
+        right_layout.addSpacing(theme.space(1))
+        right_layout.addWidget(separator(True))
+        right_layout.addSpacing(theme.space(1))
+        self.export_button = Button(self.tr("Exportar a PDF"), "ghost", "file-output", right)
         self.export_button.clicked.connect(self.save_as)
-        bar_layout.addWidget(self.export_button)
+        right_layout.addWidget(self.export_button)
         layout.addWidget(bar)
 
         self.browser = _Reader(self)
@@ -230,6 +271,7 @@ class MarkdownTab(QWidget):
         theme.manager().changed.connect(self.render)
         self.text = ""
         self.title = Path(self.path).name
+        self._show_zoom()
         self.reload()
 
     # ---------- contenido ----------
@@ -430,6 +472,32 @@ class MarkdownTab(QWidget):
         self.browser.setTextCursor(cursor)
         return self.browser.find(text, flags)
 
+    def _button(self, icon: str, tip: str, slot, shortcut: str = "", checkable: bool = False) -> IconButton:
+        """Un botón de la barra, como los de los PDF: con su atajo en la ayuda."""
+        button = IconButton(icon, f"{tip} ({shortcut_text(shortcut)})" if shortcut else tip, self, checkable=checkable)
+        if slot is not None:
+            button.clicked.connect(slot)
+        return button
+
+    def _zoom_from_text(self) -> None:
+        """Un porcentaje escrito a mano: el paso de zoom más cercano."""
+        digits = re.sub(r"[^\d.,]", "", self.zoom_box.currentText()).replace(",", ".")
+        try:
+            wanted = float(digits) / 100
+        except ValueError:
+            self._show_zoom()
+            return
+        self._set_zoom(min(range(len(ZOOM_STEPS)), key=lambda index: abs(ZOOM_STEPS[index] - wanted)))
+        self._show_zoom()
+
+    def _show_zoom(self) -> None:
+        self.zoom_box.blockSignals(True)
+        self.zoom_box.setCurrentIndex(self._zoom)
+        self.zoom_box.setEditText(formatting.percent(ZOOM_STEPS[self._zoom] * 100))
+        self.zoom_box.blockSignals(False)
+        self.zoom_out_button.setEnabled(self._zoom > 0)
+        self.zoom_in_button.setEnabled(self._zoom < len(ZOOM_STEPS) - 1)
+
     def _fit_toggled(self, on: bool) -> None:
         settings().markdown_fit_width = on
         self.render()
@@ -452,6 +520,7 @@ class MarkdownTab(QWidget):
         if step != self._zoom:
             self._zoom = step
             self.render(point)
+        self._show_zoom()
 
     def save_as(self) -> None:
         """Exportar a PDF (páginas A4), en otro proceso: un archivo largo tarda un poco."""

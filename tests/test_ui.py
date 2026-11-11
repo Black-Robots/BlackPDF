@@ -467,7 +467,7 @@ def test_reading_position_is_restored(qapp, window, tmp_path):
 
 def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch):
     """Un .md se lee como en la vista previa de un editor (sin páginas) y se puede exportar a PDF."""
-    from PySide6.QtCore import QUrl
+    from PySide6.QtCore import QPoint, QUrl
     from PySide6.QtWidgets import QFileDialog
 
     from blackpdf.ui.markdown_view import MarkdownTab
@@ -509,11 +509,25 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     assert tab.find_edit.isVisible()
     tab.find_edit.setText("zafiro")
     assert tab.browser.textCursor().selectedText() == "zafiro"
+    # La barra, como la de los PDF: alejar, el porcentaje y acercar, en el centro.
+    from blackpdf.ui import formatting
+
+    assert tab.zoom_box.currentText() == formatting.percent(100)
+    tab.zoom_in_button.click()
+    assert tab.zoom_box.currentText() == formatting.percent(110)
+    tab.zoom_out_button.click()
+    tab.zoom_box.setEditText("150")
+    tab.zoom_box.lineEdit().returnPressed.emit()
+    assert tab.zoom_box.currentText() == formatting.percent(140), "lo escrito, al paso más cercano"
+    tab.zoom_reset()
+    bar_center = tab.width() / 2
+    group = (tab.zoom_out_button.mapTo(tab, QPoint(0, 0)).x() + tab.fit_button.mapTo(tab, QPoint(tab.fit_button.width(), 0)).x()) / 2
+    assert abs(group - bar_center) <= 2, "el zoom, en el centro de la barra"
     before = tab._zoom
     window._on_tab("zoom_in")()
     assert tab._zoom == before + 1
     # Como lo haría alguien: Ctrl+rueda y Ctrl+más/menos/0 sobre el texto (Qt tiene su propio zoom, que aquí no vale).
-    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtCore import QPointF
     from PySide6.QtGui import QWheelEvent
 
     viewport = tab.browser.viewport()

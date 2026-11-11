@@ -3306,53 +3306,63 @@ Enregistrer quand même ? Avec « Enregistrer sous », l'original conserve ses s
     <context>
         <name>MarkdownTab</name>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="179" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="195" />
             <source>Markdown  ·  se actualiza al guardar el archivo</source>
             <translation>Markdown  ·  se met à jour quand le fichier est enregistré</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="182" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="201" />
+            <source>Alejar</source>
+            <translation>Zoom arrière</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/markdown_view.py" line="214" />
+            <source>Acercar</source>
+            <translation>Zoom avant</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/markdown_view.py" line="216" />
+            <source>Ajustar al ancho de la ventana</source>
+            <translation>Ajuster à la largeur de la fenêtre</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/markdown_view.py" line="226" />
             <source>Buscar en el texto</source>
             <translation>Rechercher dans le texte</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="189" />
-            <source>Ajustar al ancho de la ventana (Ctrl+1)</source>
-            <translation>Ajuster à la largeur de la fenêtre (Ctrl+1)</translation>
+            <location filename="../blackpdf/ui/markdown_view.py" line="233" />
+            <source>Buscar</source>
+            <translation>Rechercher</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="194" />
-            <source>Buscar (Ctrl+F)</source>
-            <translation>Rechercher (Ctrl+F)</translation>
-        </message>
-        <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="197" />
-            <location filename="../blackpdf/ui/markdown_view.py" line="461" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="238" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="530" />
             <source>Exportar a PDF</source>
             <translation>Exporter en PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="242" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="284" />
             <source>*No se ha podido leer el archivo.*</source>
             <translation>*Impossible de lire le fichier.*</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="337" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="379" />
             <source>El archivo está vacío.</source>
             <translation>Le fichier est vide.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="397" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="439" />
             <source>No se encuentra «{0}»</source>
             <translation>« {0} » introuvable</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="477" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="546" />
             <source>Exportado como «{0}»</source>
             <translation>Exporté sous « {0} »</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="477" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="546" />
             <source>Abrir</source>
             <translation>Ouvrir</translation>
         </message>

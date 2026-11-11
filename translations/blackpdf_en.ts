@@ -3306,53 +3306,63 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
     <context>
         <name>MarkdownTab</name>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="179" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="195" />
             <source>Markdown  ·  se actualiza al guardar el archivo</source>
             <translation>Markdown  ·  updates when the file is saved</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="182" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="201" />
+            <source>Alejar</source>
+            <translation>Zoom out</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/markdown_view.py" line="214" />
+            <source>Acercar</source>
+            <translation>Zoom in</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/markdown_view.py" line="216" />
+            <source>Ajustar al ancho de la ventana</source>
+            <translation>Fit to window width</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/markdown_view.py" line="226" />
             <source>Buscar en el texto</source>
             <translation>Search in the text</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="189" />
-            <source>Ajustar al ancho de la ventana (Ctrl+1)</source>
-            <translation>Fit to window width (Ctrl+1)</translation>
+            <location filename="../blackpdf/ui/markdown_view.py" line="233" />
+            <source>Buscar</source>
+            <translation>Search</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="194" />
-            <source>Buscar (Ctrl+F)</source>
-            <translation>Search (Ctrl+F)</translation>
-        </message>
-        <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="197" />
-            <location filename="../blackpdf/ui/markdown_view.py" line="461" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="238" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="530" />
             <source>Exportar a PDF</source>
             <translation>Export to PDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="242" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="284" />
             <source>*No se ha podido leer el archivo.*</source>
             <translation>*The file could not be read.*</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="337" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="379" />
             <source>El archivo está vacío.</source>
             <translation>The file is empty.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="397" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="439" />
             <source>No se encuentra «{0}»</source>
             <translation>“{0}” not found</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="477" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="546" />
             <source>Exportado como «{0}»</source>
             <translation>Exported as “{0}”</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/markdown_view.py" line="477" />
+            <location filename="../blackpdf/ui/markdown_view.py" line="546" />
             <source>Abrir</source>
             <translation>Open</translation>
         </message>
