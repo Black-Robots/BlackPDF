@@ -1785,3 +1785,99 @@ def test_number_fields_have_the_same_inner_margin_as_text_fields(qapp):
     assert editor.textMargins().left() == theme.FIELD_PADDING, "también después de cambiar de tema"
     theme.manager().apply("dark")
     spin.close()
+
+
+def test_viewer_keyboard_like_other_readers(qapp, opened):
+    """← → desplazan a los lados si la página no cabe; Inicio/Fin; Av Pág seguidos; F3."""
+    window, tab, _ = opened
+    viewer = tab.viewer
+    viewer.set_zoom(4.0)
+    pump(qapp, 0.2)
+    page = viewer.current_page
+    bar = viewer.horizontalScrollBar()
+    assert bar.maximum() > 0
+    before = bar.value()
+    tab._arrow(1)
+    assert bar.value() > before and viewer.current_page == page, "con zoom, → desplaza en vez de pasar de página"
+    viewer.set_fit_mode("width")
+    pump(qapp, 0.2)
+    tab._arrow(1)
+    pump(qapp, 0.4)
+    assert viewer.current_page == page + 1, "sin nada a los lados, → pasa de página"
+    viewer.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_End, Qt.KeyboardModifier.NoModifier))
+    assert viewer.current_page == tab.document.page_count - 1
+    viewer.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Home, Qt.KeyboardModifier.NoModifier))
+    assert viewer.current_page == 0
+    pump(qapp, 0.5)
+    vbar = viewer.verticalScrollBar()
+    start = vbar.value()
+    for _ in range(2):
+        viewer.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_PageDown, Qt.KeyboardModifier.NoModifier))
+    assert abs(viewer._scroll_target - (start + 2 * vbar.pageStep() * 0.9)) < 2, "dos Av Pág seguidos, dos pantallas"
+
+    tab.find()
+    tab.search_bar.edit.setText("texto")
+    tab.search_controller.start("texto")
+    assert wait_until(qapp, lambda: len(tab.search_controller.hits) >= 2, 10)
+    tab.search_controller.next()
+    first = tab.search_controller.current
+    tab.viewer.setFocus()
+    tab._find_step(1)
+    assert tab.search_controller.current == first + 1, "F3 pasa al siguiente aunque el foco no esté en la búsqueda"
+    tab._find_step(-1)
+    assert tab.search_controller.current == first
+    tab.search_bar.close_bar()
+
+
+def test_search_count_is_not_cut(qapp, opened):
+    _, tab, _ = opened
+    tab.find()
+    label = tab.search_bar.count
+    label.setText("Sin resultados")
+    pump(qapp, 0.05)
+    assert label.width() >= label.fontMetrics().horizontalAdvance("Sin resultados"), "antes salía «resultados»"
+    tab.search_bar.close_bar()
+
+
+def test_damaged_pdf_shows_a_warning(qapp, window, tmp_path):
+    path = tmp_path / "danado.pdf"
+    data = build_pdf(40).tobytes()
+    path.write_bytes(data[: len(data) // 2])
+    window.open_files([str(path)])
+    tab = window.current_tab()
+    assert tab is not None and tab.document.repaired
+    assert tab.repair_banner.isVisibleTo(tab) and "dañado" in tab.repair_banner.text.text()
+    window.close_current_tab()
+
+
+def test_fit_width_ignores_one_odd_wide_page(qapp, window, tmp_path):
+    doc = build_pdf(5)
+    doc.new_page(width=2000, height=800)
+    path = tmp_path / "mezcla.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    tab = window.current_tab()
+    pump(qapp, 0.3)
+    tab.viewer.set_fit_mode("width")
+    pump(qapp, 0.2)
+    a4 = tab.viewer.page_rect(0).width()
+    assert a4 >= tab.viewer.viewport().width() * 0.8, "las A4 ocupan el ancho; el plano se desplaza a los lados"
+    window.close_current_tab()
+
+
+def test_fullscreen_keeps_bars_hidden_in_other_tabs(qapp, window, tmp_path):
+    paths = []
+    for name in ("a.pdf", "b.pdf"):
+        build_pdf(2).save(tmp_path / name)
+        paths.append(str(tmp_path / name))
+    window.open_files(paths)
+    window.toggle_fullscreen()
+    pump(qapp, 0.2)
+    other = window.document_tabs()[0]
+    window.tab_bar.setCurrentIndex(window._tabs.index(other))
+    pump(qapp, 0.1)
+    assert not other.toolbar.isVisible(), "al cambiar de pestaña en pantalla completa no vuelve la barra"
+    window.toggle_fullscreen()
+    pump(qapp, 0.1)
+    for _ in paths:
+        window.close_current_tab()

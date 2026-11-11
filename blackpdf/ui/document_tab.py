@@ -154,6 +154,13 @@ class DocumentTab(QWidget):
         self.signature_banner = SignatureBanner(self)
         self.signature_banner.detailsRequested.connect(self.show_signatures)
         root.addWidget(self.signature_banner)
+        self.repair_banner = SignatureBanner(self)
+        root.addWidget(self.repair_banner)
+        if document.repaired:
+            # MuPDF lo ha reconstruido al abrirlo: puede que falten páginas, y si se guarda se perderían.
+            self.repair_banner.show_state("warning", "triangle-alert", self.tr(
+                "Este archivo estaba dañado y BlackPDF lo ha reparado al abrirlo: puede que falten páginas o "
+                "partes. Guarda una copia con otro nombre antes de cambiar el original."), details=False)
         self._signatures: list = []
         self._signature_task = None
 
@@ -794,8 +801,10 @@ class DocumentTab(QWidget):
             ("Ctrl+D", self.show_properties),
             ("F4", self.toggle_sidebar),
             ("Escape", self._escape),
-            ("Right", self.viewer.next_page),
-            ("Left", self.viewer.previous_page),
+            ("Right", lambda: self._arrow(1)),
+            ("Left", lambda: self._arrow(-1)),
+            ("F3", lambda: self._find_step(1)),
+            ("Shift+F3", lambda: self._find_step(-1)),
             ("Alt+Left", self.viewer.go_back),
             ("Alt+Right", self.viewer.go_forward),
         ):
@@ -1044,6 +1053,27 @@ class DocumentTab(QWidget):
         text = self.viewer.selected_text().strip()
         self.search_bar.open_bar(text if text and "\n" not in text else "")
         self.area.layout_overlays()
+
+    def _arrow(self, step: int) -> None:
+        """← y →: con la página más ancha que la ventana, desplazan a los lados; si no, pasan de página."""
+        bar = self.viewer.horizontalScrollBar()
+        if bar.maximum() > 0 and (step < 0 < bar.value() or step > 0 and bar.value() < bar.maximum()):
+            bar.setValue(bar.value() + step * max(40, bar.pageStep() // 8))
+        elif step > 0:
+            self.viewer.next_page()
+        else:
+            self.viewer.previous_page()
+
+    def _find_step(self, step: int) -> None:
+        """F3 y Mayús+F3: resultado siguiente o anterior, con la barra de búsqueda abierta o no."""
+        controller = self.search_controller
+        if not controller.hits:
+            self.find()
+            return
+        if not self.search_bar.isVisible():
+            self.search_bar.show()
+            self.area.layout_overlays()
+        controller.next() if step > 0 else controller.previous()
 
     def _select_all(self) -> None:
         """Ctrl+A: todas las páginas si el foco está en las miniaturas; si no, el texto de la página."""

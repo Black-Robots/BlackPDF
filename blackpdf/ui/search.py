@@ -134,7 +134,11 @@ class SearchBar(FloatingPanel):
         layout.addWidget(self.edit, 1)
         self.count = QLabel("")
         self.count.setProperty("role", "caption")
-        self.count.setMinimumWidth(64)
+        # Que quepa la frase más larga: si no, «Sin resultados» se corta y queda «resultados».
+        metrics = self.count.fontMetrics()
+        widest = max(metrics.horizontalAdvance(text) for text in (
+            self.tr("Sin resultados"), self.tr("Buscando..."), self.tr("{0} de {1}").format(9999, 9999)))
+        self.count.setMinimumWidth(widest + 8)
         self.count.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.count)
         self.prev_button = IconButton("chevron-up", self.tr("Anterior (Mayús+Intro)"), size=28, icon_size=16)

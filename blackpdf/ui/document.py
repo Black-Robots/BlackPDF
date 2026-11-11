@@ -41,6 +41,8 @@ class PdfDocument(QObject):
         self._permissions = doc.permissions if encrypted else -1
         self._history = History()
         self._modified = False
+        self.repaired = False
+        """MuPDF tuvo que reconstruir el archivo al abrirlo (estaba dañado): puede que falten partes."""
         self._sizes: list[QSizeF] = []
         self._labels: list[str] | None | bool = False
         self._untitled_name = ""
@@ -66,6 +68,7 @@ class PdfDocument(QObject):
         doc = core_document.open_pdf(data if Path(path).suffix.lower() == ".pdf" else path, password)
         is_pdf = Path(path).suffix.lower() == ".pdf"
         model = cls(doc, path if is_pdf else None, password, encrypted)
+        model.repaired = bool(is_pdf and doc.is_repaired)
         if is_pdf:
             from ..core.signatures import has_signatures
 

@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 import pymupdf
 from PySide6.QtCore import (
+    QAbstractAnimation,
     QEasingCurve,
     QPointF,
     QRectF,
@@ -307,7 +308,10 @@ class PdfViewer(QAbstractScrollArea):
         if not self._rects:
             return None
         size = self.model.page_size(min(self._current, self.model.page_count - 1))
-        widest = max(s.width() for s in self.model.page_sizes())
+        # El ancho de las páginas normales del documento: una sola página apaisada o un plano no dejan
+        # diminutas todas las demás (esas se desplazan a los lados, como en Acrobat).
+        widths = sorted(s.width() for s in self.model.page_sizes())
+        widest = widths[len(widths) // 2]
         avail_w = max(50, self.viewport().width() - 2 * MARGIN - (0 if self.verticalScrollBar().isVisible() else 12))
         avail_h = max(50, self.viewport().height() - 2 * MARGIN - self._top_inset)
         by_width = avail_w / (widest * PX_PER_PT)
@@ -363,6 +367,11 @@ class PdfViewer(QAbstractScrollArea):
         self._scroll_to(target, smooth)
         self._current = index
         self.currentPageChanged.emit(index)
+        if self._fit == "page":
+            # Con páginas de tamaños distintos, la que se abre tiene que caber entera también.
+            zoom = self._fit_zoom("page")
+            if zoom is not None and abs(zoom - self._zoom) > self._zoom * 0.01:
+                self._refit_timer.start()
 
     # ---------- historial de navegación ----------
     def _position(self) -> tuple[int, float]:
@@ -969,13 +978,15 @@ class PdfViewer(QAbstractScrollArea):
             return
         key = event.key()
         bar = self.verticalScrollBar()
+        # Si ya se está desplazando (Av Pág pulsado dos veces), se sigue desde donde iba a llegar.
+        base = self._scroll_target if self._scroll_anim.state() == QAbstractAnimation.State.Running else bar.value()
         if key in (Qt.Key.Key_PageDown, Qt.Key.Key_Space) and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-            self._scroll_to(bar.value() + bar.pageStep() * 0.9, True)
+            self._scroll_to(base + bar.pageStep() * 0.9, True)
         elif key == Qt.Key.Key_PageUp or (key == Qt.Key.Key_Space and event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
-            self._scroll_to(bar.value() - bar.pageStep() * 0.9, True)
-        elif key == Qt.Key.Key_Home and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self._scroll_to(base - bar.pageStep() * 0.9, True)
+        elif key == Qt.Key.Key_Home:
             self.go_to_page(0)
-        elif key == Qt.Key.Key_End and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+        elif key == Qt.Key.Key_End:
             self.go_to_page(self.model.page_count - 1)
         elif key == Qt.Key.Key_Escape:
             self.clear_selection()

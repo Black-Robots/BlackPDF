@@ -290,6 +290,8 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self._tabs[index])
             widget = self._tabs[index]
             if isinstance(widget, DocumentTab):
+                # En pantalla completa, también la pestaña a la que se pasa va sin barras.
+                widget.set_sidebar_visible(not self.isFullScreen())
                 QTimer.singleShot(0, widget.viewer.setFocus)
             elif isinstance(widget, MarkdownTab):
                 QTimer.singleShot(0, widget.browser.setFocus)
