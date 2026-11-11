@@ -1916,9 +1916,6 @@ class DocumentTab(QWidget):
                 info = editor.info
                 if info.kind == "FreeText" and info.styles:
                     menu.addAction(icons.icon("text-cursor-input"), self.tr("Cambiar el texto"), editor.edit_text)
-                if editor.is_note():
-                    menu.addAction(icons.icon("message-square-text"), self.tr("Ver el comentario"),
-                                   lambda: self.show_comments(reveal_xref=info.xref))
                 if info.copyable:
                     menu.addAction(icons.icon("copy"), self.tr("Copiar la anotación"), QKeySequence("Ctrl+C"), editor.copy)
                     if info.deletable:
@@ -1946,6 +1943,7 @@ class DocumentTab(QWidget):
             note = xref is not None and any(x == xref and kind == pymupdf.PDF_ANNOT_TEXT
                                             for x, kind, _id in page.annot_xrefs())
             if note and editor is None:
+                # Con la herramienta de selección basta un clic en la nota; con las de dibujar, no.
                 menu.addAction(icons.icon("message-square-text"), self.tr("Ver el comentario"),
                                lambda: self.show_comments(reveal_xref=xref))
             menu.addAction(icons.icon("sticky-note"), self.tr("Añadir nota aquí"),
