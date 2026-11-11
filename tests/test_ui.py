@@ -2515,6 +2515,101 @@ def test_printing_turns_landscape_pages_and_warns_when_it_cannot_start(qapp, win
     assert not printing.print_document(window, document) and warned
 
 
+def test_printing_is_vector_with_highlights_as_images_and_without_hidden_layers(qapp, window, tmp_path, monkeypatch):
+    from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+
+    from blackpdf.ui import printing
+    from blackpdf.ui.document import PdfDocument
+
+    from .conftest import dark_bbox
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 100), "Texto vectorial", fontsize=24)
+    page.insert_text((72, 400), "OCULTO", fontsize=40, oc=doc.add_ocg("Oculta", on=False))
+    page = doc.new_page(width=595, height=842)
+    page.insert_text((72, 100), "Resaltado", fontsize=24)
+    page.add_highlight_annot(page.search_for("Resaltado"))
+    source = tmp_path / "vectorial.pdf"
+    doc.save(source)
+    document = PdfDocument.open(str(source))
+    output = tmp_path / "impreso.pdf"
+
+    class FakeDialog:
+        PrintDialogOption = QPrintDialog.PrintDialogOption
+        DialogCode = QPrintDialog.DialogCode
+
+        def __init__(self, printer, parent):
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(output))
+
+        def __getattr__(self, name):
+            return lambda *args: QPrintDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(printing, "QPrintDialog", FakeDialog)
+    assert printing.print_document(window, document)
+    printed = pymupdf.open(output)
+    text, marked = printed[0], printed[1]
+    assert not text.get_images() and len(text.get_drawings()) >= len("Textovectorial"), "letras en trazados, no en imagen"
+    assert dark_bbox(text)[3] < 200, "la capa oculta no se imprime"
+    (patch,) = marked.get_image_info()
+    assert pymupdf.Rect(patch["bbox"]).width < 200 and marked.get_drawings(), \
+        "el resaltado (fusión «multiplicar») va como imagen solo en su zona; el resto, en trazados"
+    pix = marked.get_pixmap(dpi=144, alpha=False)
+    yellow, dark = [], 0
+    for y in range(0, pix.height, 2):
+        for x in range(0, pix.width, 2):
+            r, g, b = pix.pixel(x, y)
+            if r > 200 and g > 200 and b < 120:
+                yellow.append((x, y))
+    assert yellow, "se ve el amarillo"
+    x0, y0 = min(p[0] for p in yellow), min(p[1] for p in yellow)
+    x1, y1 = max(p[0] for p in yellow), max(p[1] for p in yellow)
+    dark = sum(1 for y in range(y0, y1) for x in range(x0, x1) if max(pix.pixel(x, y)) < 90)
+    assert dark > 50, "el texto se ve a través del resaltado"
+
+
+def test_vector_printing_looks_like_the_viewer(qapp):
+    """Lo que se imprime en vectorial coincide con el render de MuPDF: ingletes, recortes, grupos, texto."""
+    from PySide6.QtGui import QImage, QPainter
+
+    from blackpdf.ui import printing
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=300, height=300)
+    form = doc.get_new_xref()
+    doc.update_object(form, "<< /Type /XObject /Subtype /Form /BBox [0 0 300 300] "
+                            "/Group << /S /Transparency >> /Resources << >> >>")
+    doc.update_stream(form, b"0 g 200 200 60 60 re f 230 230 60 60 re f")  # el solape no se oscurece más
+    content = doc.get_new_xref()
+    doc.update_object(content, "<<>>")
+    doc.update_stream(content, (
+        b"q 10 w 10 M 0 g 10 25 m 190 30 l 10 35 l S Q "                        # ángulo agudo: bisel, no punta
+        b"q 40 100 80 60 re W n 1 0 0 rg 0 0 300 300 re f Q "                    # recorte rectangular
+        b"q BT /F1 36 Tf 7 Tr 130 120 Td (Clip) Tj ET 0 0.5 0 rg 0 0 300 300 re f Q "  # texto que recorta
+        b"BT /F1 20 Tf 20 250 Td (Texto) Tj ET q /GSa gs /Fm0 Do Q"))           # texto y grupo transparente
+    doc.xref_set_key(page.xref, "Contents", f"{content} 0 R")
+    doc.xref_set_key(page.xref, "Resources",
+                     "<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> "
+                     f"/ExtGState << /GSa << /ca 0.5 /CA 0.5 >> >> /XObject << /Fm0 {form} 0 R >> >>")
+    page = doc[0]
+    ref = page.get_pixmap(dpi=72, alpha=False)
+    image = QImage(ref.width, ref.height, QImage.Format.Format_RGB888)
+    image.fill(0xFFFFFFFF)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    printing.print_page(painter, page, 72)
+    painter.end()
+    wrong = 0
+    for y in range(ref.height):
+        for x in range(ref.width):
+            got = image.pixelColor(x, y)
+            want = ref.pixel(x, y)
+            if abs(got.red() - want[0]) + abs(got.green() - want[1]) + abs(got.blue() - want[2]) > 150:
+                wrong += 1
+    assert wrong < 0.002 * ref.width * ref.height, f"{wrong} píxeles distintos"
+
+
 def test_single_instance_receives_many_files_at_once(qapp, monkeypatch, tmp_path):
     """Muchas rutas a la vez llegan en varios trozos: antes se perdían todas."""
     import subprocess
