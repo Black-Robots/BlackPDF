@@ -189,6 +189,20 @@ class PdfDocument(QObject):
         """Contenido actual (incluye cambios sin guardar), para herramientas."""
         return self._doc.tobytes()
 
+    def _history_bytes(self) -> bytes:
+        """Copia para deshacer. La de un archivo cifrado, con su cifrado: al deshacer sigue siendo el mismo
+        archivo cifrado, y al guardar se conservan sus dos contraseñas y sus permisos (sin él, se guardaría
+        con la contraseña tecleada para todo, o sin cifrar si solo tenía contraseña de propietario)."""
+        if self._encrypted and (self._doc.metadata or {}).get("encryption"):
+            return self._doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_KEEP)
+        return self._doc.tobytes()
+
+    def _from_history(self, data: bytes) -> pymupdf.Document:
+        doc = core_document.restore(data)
+        if doc.needs_pass:
+            doc.authenticate(self._password or "")
+        return doc
+
     # ---------- edición ----------
     @property
     def labels(self) -> list[str] | None:
@@ -232,11 +246,11 @@ class PdfDocument(QObject):
         (ni deshacer ni guardar), los dos se deshacen de una vez: los saltos de un deslizador
         o las flechas al mover una anotación.
         """
-        before = self._doc.tobytes()
+        before = self._history_bytes()
         try:
             result = operation(self._doc)
         except BaseException:
-            self._replace(core_document.restore(before))
+            self._replace(self._from_history(before))
             self.changed.emit(None)
             raise
         position = self._history.position
@@ -279,8 +293,8 @@ class PdfDocument(QObject):
     def undo(self) -> None:
         if not self._history.can_undo():
             return
-        data = self._history.undo(self._doc.tobytes())
-        self._replace(core_document.restore(data))
+        data = self._history.undo(self._history_bytes())
+        self._replace(self._from_history(data))
         # Deshacer hasta lo que hay en el archivo lo deja como sin cambios.
         self._set_modified(self._history.position != self._clean_position)
         self.historyChanged.emit()
@@ -289,8 +303,8 @@ class PdfDocument(QObject):
     def redo(self) -> None:
         if not self._history.can_redo():
             return
-        data = self._history.redo(self._doc.tobytes())
-        self._replace(core_document.restore(data))
+        data = self._history.redo(self._history_bytes())
+        self._replace(self._from_history(data))
         self._set_modified(self._history.position != self._clean_position)
         self.historyChanged.emit()
         self.changed.emit(None)
@@ -374,7 +388,13 @@ class PdfDocument(QObject):
 
     def _save_full(self, target: str) -> None:
         options: dict = {"garbage": 3, "deflate": True}
-        if self._encrypted and self._password:
+        if self._encrypted and (self._doc.metadata or {}).get("encryption"):
+            # Sigue siendo el archivo cifrado que se abrió: con su propio cifrado se conservan sus dos contraseñas y sus
+            # permisos. Cifrarlo con la que se tecleó haría dueño a quien solo podía abrirlo, y sin contraseña
+            # tecleada (uno con solo contraseña de propietario) se quedaba sin cifrar.
+            options["encryption"] = pymupdf.PDF_ENCRYPT_KEEP
+        elif self._encrypted and self._password:
+            # Una copia ya descifrada (tras deshacer, por ejemplo): solo se conoce la contraseña tecleada.
             options.update(
                 encryption=pymupdf.PDF_ENCRYPT_AES_256,
                 user_pw=self._password,

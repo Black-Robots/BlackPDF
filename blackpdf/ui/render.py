@@ -123,6 +123,16 @@ class PageRenderer(QObject):
             self._tile_bytes -= tile.image.sizeInBytes()
             self._stale[key] = tile
 
+    def release(self) -> None:
+        """La pestaña ha pasado a segundo plano: suelta las teselas y las listas de dibujo (lo que más memoria
+        ocupa). Las miniaturas se quedan: al volver se ven mientras se dibuja otra vez lo que se ve."""
+        self._tiles.clear()
+        self._tile_bytes = 0
+        self._stale.clear()
+        self._lists.clear()
+        self._preview_lists.clear()
+        self._tile_queue.clear()
+
     def invalidate(self, pages=None) -> None:
         if pages is None:
             self._retire_tiles(None)
@@ -278,8 +288,8 @@ class PageRenderer(QObject):
                 image = self._thumbs.get((index, night))
                 if (image is not None and self._thumbnail_fresh(image)) or index >= count:
                     continue
-                self._render_thumbnail(index, night)
-                done_thumbs.add(index)
+                if self._render_thumbnail(index, night):
+                    done_thumbs.add(index)
         if done_tiles and not self._tile_queue:
             # Ya está todo lo que se ve: lo de antes del cambio no hace falta.
             self._stale.clear()
@@ -337,14 +347,16 @@ class PageRenderer(QObject):
             self._tile_bytes -= old.image.sizeInBytes()
         return True
 
-    def _render_thumbnail(self, index: int, night: bool) -> None:
+    def _render_thumbnail(self, index: int, night: bool) -> bool:
+        """True si se ha hecho. Si falla no se avisa de que está lista: avisar haría que se volviera a pedir y a
+        fallar sin parar (la página se queda en blanco)."""
         try:
             dl = self._display_list(index)
             rect = dl.rect
             scale = self._thumb_width * self._thumb_dpr / max(rect.width, rect.height, 1)
             pix = dl.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
         except Exception:
-            return
+            return False
         image = self._pixmap_to_image(pix, night)
         image.setDevicePixelRatio(self._thumb_dpr)
         old = self._thumbs.pop((index, night), None)
@@ -356,3 +368,4 @@ class PageRenderer(QObject):
         while len(self._thumbs) > 1 and (len(self._thumbs) > MAX_THUMBS or self._thumb_bytes > MAX_THUMB_BYTES):
             _, dropped = self._thumbs.popitem(last=False)
             self._thumb_bytes -= dropped.sizeInBytes()
+        return True

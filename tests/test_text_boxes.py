@@ -258,3 +258,34 @@ def test_rendering_without_the_annotation_leaves_it_as_it_was(with_flags):
     hidden = edit.render_without(page, xref, clip, 1.0)
     assert shown.pixel(5, 5) != (255, 255, 255) and hidden.pixel(5, 5) == (255, 255, 255)
     assert doc.xref_object(xref) == before, "ni /F null ni nada: el documento no cambia"
+
+
+def test_rich_text_boxes_from_other_programs_keep_their_text():
+    """Un cuadro enriquecido sin /Contents (solo /RC) se lee con su texto: al reescribirlo no sale vacío."""
+    import pymupdf
+
+    from blackpdf.core import annotation_edit, annotations
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    annot = page.add_freetext_annot(pymupdf.Rect(100, 100, 300, 160), "<p>Hola <b>negrita</b></p><p>y otra</p>",
+                                    richtext=True, fill_color=(1, 1, 0.7), border_width=1)
+    xref = annot.xref
+    doc.xref_set_key(xref, "Contents", "null")
+    page = doc[0]
+    annot = page.load_annot(xref)
+    assert annotations.text_box_text(annot) == "Hola negrita\ny otra"
+    assert annotation_edit.describe(page, xref).text == "Hola negrita\ny otra"
+
+
+def test_cmyk_text_color_from_other_programs():
+    import pymupdf
+
+    from blackpdf.core import annotations
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    annot = page.add_freetext_annot(pymupdf.Rect(100, 100, 300, 140), "Rojo", fontsize=14)
+    doc.xref_set_key(annot.xref, "DA", "(0 1 1 0 k /Helv 14 Tf)")
+    color, size = annotations.text_box_style(doc, annot.xref)
+    assert color == pytest.approx((1.0, 0.0, 0.0)) and size == 14

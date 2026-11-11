@@ -75,12 +75,20 @@ def search_page(page: pymupdf.Page, query: str, match_case: bool = False, whole_
     return rects
 
 
-def search_snippet(page: pymupdf.Page, rect: pymupdf.Rect, width: int = 90) -> str:
-    """El trozo de la línea donde está un resultado (`rect` en coordenadas visibles), para la lista de resultados."""
+def search_snippet(page: pymupdf.Page, rect: pymupdf.Rect, width: int = 90, words: list | None = None) -> str:
+    """El trozo de la línea donde está un resultado (`rect` en coordenadas visibles), para la lista de resultados.
+
+    Con muchos resultados en la misma página conviene pasar sus `words` (page.get_text("words")), leídas una vez:
+    leer el texto de la página para cada resultado era lo que congelaba la lista (unos 30 ms cada uno).
+    """
+    if words is None:
+        words = page.get_text("words")
     area = pymupdf.Rect(rect) * ~page.rotation_matrix
-    line = pymupdf.Rect(-1e5, area.y0 + area.height * 0.25, 1e5, area.y1 - area.height * 0.25)
-    text = " ".join(page.get_textbox(line).split())
-    found = " ".join(page.get_textbox(area).split())
+    top, bottom = area.y0 + area.height * 0.25, area.y1 - area.height * 0.25
+    line = sorted((w for w in words if w[3] > top and w[1] < bottom), key=lambda w: (w[5], w[6], w[7], w[0]))
+    text = " ".join(" ".join(w[4] for w in line).split())
+    inside = [w[4] for w in line if pymupdf.Rect(w[:4]).intersect(area).get_area() > 0.5 * pymupdf.Rect(w[:4]).get_area()]
+    found = " ".join(" ".join(inside).split())
     position = text.lower().find(found.lower()) if found else -1
     if len(text) <= width or position < 0:
         return text[:width]

@@ -14,7 +14,7 @@ import pymupdf
 import pytest
 from PySide6.QtCore import QEvent, QLocale, QPoint, QPointF, QRectF, QSettings, Qt
 from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QTextCursor
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QTreeView
 
 from .conftest import build_pdf, page_labels
 
@@ -4771,8 +4771,10 @@ def test_comments_panel_keeps_what_you_are_writing(qapp, opened, monkeypatch):
     assert card._composer is not None and card._composer.edit.toPlainText() == "A medio escribir"
 
     # Dos cambios con la misma clave muy separados en el tiempo: dos pasos de deshacer.
+    from types import SimpleNamespace
+
     times = iter([1000.0, 1000.5, 1100.0])
-    monkeypatch.setattr(ui_document.time, "monotonic", lambda: next(times))
+    monkeypatch.setattr(ui_document, "time", SimpleNamespace(monotonic=lambda: next(times)))
     for color in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
         tab.document.edit("estilo", lambda doc, c=color: None, merge=("estilo", 1))
     steps = 0
@@ -4780,3 +4782,185 @@ def test_comments_panel_keeps_what_you_are_writing(qapp, opened, monkeypatch):
         tab.undo()
         steps += 1
     assert steps == 2, "los dos primeros, seguidos, se juntan; el tercero, mucho después, no"
+
+
+@pytest.mark.parametrize("user", ["clave", ""])
+def test_saving_an_encrypted_pdf_keeps_both_passwords_and_permissions(qapp, tmp_path, user):
+    """Rellenar, deshacer y guardar un PDF protegido: sigue con sus dos contraseñas y sus permisos."""
+    from blackpdf.ui.document import PdfDocument
+
+    source = pymupdf.open()
+    source.new_page().insert_text((72, 72), "hola")
+    path = tmp_path / "protegido.pdf"
+    source.save(path, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw=user, owner_pw="duena",
+                permissions=pymupdf.PDF_PERM_PRINT)
+    doc = PdfDocument.open(str(path), user or None)
+    doc.edit("x", lambda d: d[0].insert_text((72, 200), "cambio"), pages=[0])
+    doc.edit("y", lambda d: d[0].insert_text((72, 300), "otro"), pages=[0])
+    doc.undo()
+    out = tmp_path / "guardado.pdf"
+    doc.save(str(out))
+    saved = pymupdf.open(out)
+    if user:
+        assert saved.needs_pass and saved.authenticate(user) == 2, "la de usuario sigue siendo solo de usuario"
+    assert saved.permissions != -4 or saved.needs_pass, "siguen las restricciones"
+    restricted = pymupdf.open(out)
+    if restricted.needs_pass:
+        restricted.authenticate(user)
+    assert not restricted.permissions & pymupdf.PDF_PERM_MODIFY
+    owner = pymupdf.open(out)
+    assert owner.authenticate("duena") == 4, "la de propietario sigue valiendo"
+    assert "cambio" in owner[0].get_text() and "otro" not in owner[0].get_text()
+
+
+def test_form_dialog_leaves_untouched_lists_alone(qapp, window, tmp_path):
+    """Una lista sin nada elegido se queda así al aplicar sin tocarla (antes se le ponía la primera opción)."""
+    from blackpdf.ui.dialogs.forms import FormFillDialog
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    widget = pymupdf.Widget()
+    widget.field_type = pymupdf.PDF_WIDGET_TYPE_LISTBOX
+    widget.field_name = "talla"
+    widget.choice_values = ["S", "M", "L"]
+    widget.rect = pymupdf.Rect(50, 50, 150, 110)
+    page.add_widget(widget)
+    path = tmp_path / "lista.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    dialog = FormFillDialog(tab.document, tab)
+    assert dialog._values() == {}, "sin tocar nada, nada cambia"
+    dialog._apply()
+    assert not tab.document.is_modified
+
+
+def test_text_box_editor_undoes_typing_in_one_step(qapp, opened, monkeypatch):
+    """Ctrl+Z en el cuadro de texto deshace lo escrito seguido de una vez (antes hacían falta dos por letra)."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.ui import text_box_editor
+
+    _, tab, _ = opened
+    clock = [100.0]
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(text_box_editor, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    tab.set_tool("text")
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(100, 500)).toPoint())
+    editor = tab.viewer.tool._editor
+    QTest.keyClicks(editor, "abc")
+    clock[0] += 5  # una pausa
+    QTest.keyClicks(editor, " def")
+    QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert editor.toPlainText() == "abc"
+    QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    assert editor.toPlainText() == ""
+    QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    assert editor.toPlainText() == "abc"
+    tab.viewer.set_zoom(2.0)
+    pump(qapp, 0.1)
+    QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    assert editor.toPlainText() == "abc def", "cambiar el zoom no borra lo que se podía rehacer"
+    QTest.keyClick(editor, Qt.Key.Key_Escape)  # sin dejarlo a medias: al cerrar se guardaría y preguntaría
+
+
+def test_page_menu_acts_on_the_clicked_page_with_the_sidebar_closed(qapp, opened, monkeypatch):
+    from types import SimpleNamespace
+
+    from blackpdf.ui import document_tab as document_tab_module
+    from blackpdf.ui.viewer import PageHit
+
+    _, tab, _ = opened
+    tab.set_sidebar_visible(False)
+    pump(qapp, 0.3)
+
+    def run_delete(menu):
+        def exec_(*_args):
+            next(a for a in menu.actions() if a.text().startswith("Eliminar página")).trigger()
+
+        return SimpleNamespace(exec=exec_)
+
+    monkeypatch.setattr(document_tab_module, "shortcut_hints", run_delete)
+    tab._viewer_menu(QPoint(0, 0), PageHit(2, QPointF(100, 100)))
+    assert page_labels(tab.document.doc) == ["P1", "P2", "P4"], "se borra la página pulsada, no la que se ve"
+    assert tab._menu_pages is None
+
+
+def test_page_edits_finish_the_text_box_first(qapp, opened):
+    """Con un cuadro de texto a medio escribir, borrar su página no lo lleva a otra."""
+    from PySide6.QtTest import QTest
+
+    _, tab, _ = opened
+    tab.set_tool("text")
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(100, 500)).toPoint())
+    QTest.keyClicks(tab.viewer.tool._editor, "borrar")
+    tab.delete_pages([0])
+    pump(qapp, 0.1)
+    doc = tab.document.doc
+    assert all(not list(doc[i].annots()) for i in range(doc.page_count)), "el cuadro se fue con su página"
+
+
+def test_lists_keep_their_own_keys(qapp, window, tmp_path):
+    """En el índice, ←/→ pliegan y despliegan (no pasan de página), y una letra no cambia de herramienta."""
+    from PySide6.QtTest import QTest
+
+    doc = build_pdf(4)
+    doc.set_toc([[1, "Cap 1", 1], [2, "1.1", 2], [1, "Cap 2", 3]])
+    path = tmp_path / "indice.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    tab._sidebar_view_changed("outline")
+    pump(qapp, 0.2)
+    tree = tab.outline.findChild(QTreeView)
+    tree.setFocus()
+    tree.expandAll()
+    tree.setCurrentIndex(tree.model().index(0, 0))
+    pump(qapp, 0.1)
+    page = tab.viewer.current_page
+    QTest.keyClick(tree, Qt.Key.Key_Left)
+    pump(qapp, 0.1)
+    assert not tree.isExpanded(tree.model().index(0, 0)) and tab.viewer.current_page == page
+    QTest.keyClick(tree, Qt.Key.Key_P)
+    assert tab._tool_name == "select", "una letra en el índice no elige el lápiz"
+    tab.viewer.setFocus()
+    pump(qapp, 0.05)
+    QTest.keyClick(tab.viewer, Qt.Key.Key_P)
+    assert tab._tool_name == "pen", "en el visor, la letra sí cambia de herramienta"
+    tab.set_tool("select")
+
+
+def test_background_tabs_drop_rendering_and_odd_pdfs_can_be_dropped(qapp, opened, tmp_path):
+    from PySide6.QtCore import QMimeData, QUrl
+
+    from blackpdf.ui.presentation import PresentationWindow
+    from blackpdf.ui.widgets import dropped_paths
+
+    _, tab, _ = opened
+    pump(qapp, 0.5)
+    assert tab.renderer._tiles, "lo que se ve está dibujado"
+    tab.renderer.release()
+    assert not tab.renderer._tiles and not tab.renderer._lists
+
+    # Un PDF sin extensión se puede soltar (se reconoce por su cabecera); un texto, no.
+    odd = tmp_path / "factura"
+    build_pdf(1).save(odd)
+    note = tmp_path / "notas.dat"
+    note.write_text("hola")
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(odd)), QUrl.fromLocalFile(str(note))])
+    event = type("Drop", (), {"mimeData": lambda self: mime})()
+    assert dropped_paths(event, [".pdf", ".png"]) == [str(odd)]
+
+    # Presentación abierta y el documento cambia (se recarga con menos páginas): sigue en una página que existe.
+    show = PresentationWindow(tab.document, start=3)
+    tab.delete_pages([2, 3])
+    pump(qapp, 0.1)
+    assert show.page == tab.document.page_count - 1 and not show._cache
+    show.close()
+    show.deleteLater()

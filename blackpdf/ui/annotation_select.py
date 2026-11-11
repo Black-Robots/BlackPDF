@@ -860,11 +860,12 @@ class AnnotationEditor(QObject):
         self.viewer.setFocus()
         self.tool.update()
         if commit and self.info is not None and xref == self.info.xref:
+            before = core_annots.clean_text(self.info.text).rstrip()
             if not text.strip():
-                # Vaciarlo es quitarlo (se puede deshacer).
-                self.delete()
-                return
-            if text != self.info.text.rstrip():
+                if before.strip():
+                    self.delete()  # vaciarlo es quitarlo (se puede deshacer)
+                    return
+            elif text != before:  # abrirlo y soltarlo sin cambiar nada no cuenta como cambio
                 self._edit_page(page, self.tr("Cambiar el texto"),
                                 lambda doc: core_edit.set_text(doc[page], xref, text))
         if self.info is not None:

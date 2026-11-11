@@ -10,6 +10,7 @@ Intro hace un salto de línea; se termina con ✓, Ctrl+Intro o haciendo clic fu
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 
 import pymupdf
@@ -21,6 +22,7 @@ from PySide6.QtGui import (
     QFontMetricsF,
     QImage,
     QKeyEvent,
+    QKeySequence,
     QPainter,
     QPen,
     QTextBlockFormat,
@@ -88,6 +90,11 @@ def _qcolor(value) -> QColor | None:
     if isinstance(value, str):
         return QColor(value)
     return QColor.fromRgbF(*[float(v) for v in value[:3]])
+
+
+TYPING_SECONDS = 1.0
+"""Lo tecleado sin pausas más largas que esto se deshace de una vez."""
+MAX_UNDO = 200
 
 
 class TextBoxActions(FloatingPanel):
@@ -177,7 +184,14 @@ class TextBoxEditor(QTextEdit):
         document.setDefaultTextOption(option)
         self.placeholder = self.tr("Escribe aquí")
         self.setPlainText(core_annots.clean_text(text))
-        document.clearUndoRedoStacks()
+        # Deshacer propio, solo del texto: el de Qt apuntaba también cada ajuste del margen (dos Ctrl+Z por paso) y
+        # se perdía al cambiar el zoom. Lo tecleado seguido se deshace de una vez, como en cualquier editor.
+        document.setUndoRedoEnabled(False)
+        self._undo: list[tuple[str, int]] = [(self.toPlainText(), len(self.toPlainText()))]
+        self._redo: list[tuple[str, int]] = []
+        self._typed_at = 0.0
+        self._restoring = False
+        self.textChanged.connect(self._remember)
         self.action_bar = TextBoxActions(viewer.viewport())
         self.confirm = self.action_bar.done
         self.confirm.clicked.connect(self.committed)
@@ -272,10 +286,7 @@ class TextBoxEditor(QTextEdit):
         fmt.setLineHeight(height, fixed)
         cursor = QTextCursor(self.document())
         cursor.select(QTextCursor.SelectionType.Document)
-        # No es algo que se escriba: que Ctrl+Z no lo deshaga (al cambiar el zoom se pierde lo que se podía deshacer).
-        self.document().setUndoRedoEnabled(False)
-        cursor.mergeBlockFormat(fmt)
-        self.document().setUndoRedoEnabled(True)
+        cursor.mergeBlockFormat(fmt)  # no es algo que se escriba: no va a la lista de deshacer (que es solo del texto)
 
     def _first_baseline(self) -> float:
         """Dónde pone Qt la primera línea base bajo lo alto del texto (con el interlineado fijo, a 4/5 de él)."""
@@ -421,8 +432,49 @@ class TextBoxEditor(QTextEdit):
             return True
         return super().event(event)
 
+    # ---------- deshacer, solo del texto ----------
+    def _remember(self) -> None:
+        if self._restoring:
+            return
+        text = self.toPlainText()
+        if text == self._undo[-1][0]:
+            return
+        now = time.monotonic()
+        state = (text, self.textCursor().position())
+        if now - self._typed_at < TYPING_SECONDS and len(self._undo) > 1:
+            self._undo[-1] = state  # lo tecleado seguido, un solo paso
+        else:
+            self._undo.append(state)
+            del self._undo[:-MAX_UNDO]
+        self._typed_at = now
+        self._redo.clear()
+
+    def _step(self, back: bool) -> None:
+        source, target = (self._undo, self._redo) if back else (self._redo, self._undo)
+        if back and len(source) < 2 or not back and not source:
+            return
+        target.append(source.pop())
+        text, position = self._undo[-1]
+        self._restoring = True
+        try:
+            self.setPlainText(text)
+            self._line_px = 0.0  # setPlainText pierde el interlineado: se vuelve a poner
+            self.relayout()
+            cursor = self.textCursor()
+            cursor.setPosition(min(position, len(text)))
+            self.setTextCursor(cursor)
+        finally:
+            self._restoring = False
+        self._typed_at = 0.0
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key = event.key()
+        if event.matches(QKeySequence.StandardKey.Undo):
+            self._step(back=True)
+            return
+        if event.matches(QKeySequence.StandardKey.Redo):
+            self._step(back=False)
+            return
         if key == Qt.Key.Key_Escape:
             self.cancelled.emit()
             return

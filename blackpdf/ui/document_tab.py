@@ -21,18 +21,22 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QActionGroup, QCursor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
     QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMenu,
     QMessageBox,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
     QToolButton,
+    QTreeView,
     QVBoxLayout,
     QWidget,
 )
@@ -219,6 +223,8 @@ class DocumentTab(QWidget):
         self.viewer.set_page_layout(settings().page_layout)
         self._tools: dict[str, object] = {}
         self._tool_name = "select"
+        self._menu_pages: list[int] | None = None
+        """Las páginas del menú del botón derecho mientras está abierto (para sus acciones de página)."""
         self._sidebar_width = settings().sidebar_width
         self._comments_width = settings().comments_width
         self._comments_shown = settings().comments_visible
@@ -997,9 +1003,14 @@ class DocumentTab(QWidget):
 
     def _install_shortcuts(self) -> None:
         context = Qt.ShortcutContext.WidgetWithChildrenShortcut
+        # Las teclas sueltas (las de las herramientas) y las flechas no son de la pestaña cuando se está en una lista
+        # o en el índice: ahí sirven para moverse y plegar (y una «F» no debe abrir la firma).
+        self._letter_shortcuts: list[QShortcut] = []
+        self._arrow_shortcuts: list[QShortcut] = []
         for name, key in TOOL_SHORTCUTS.items():
             shortcut = QShortcut(QKeySequence(key), self, context=context)
             shortcut.activated.connect(lambda n=name: self.toggle_tool(n))
+            self._letter_shortcuts.append(shortcut)
         for view in (self.thumbnails, self.organizer):
             delete = QShortcut(QKeySequence(QKeySequence.StandardKey.Delete), view, context=Qt.ShortcutContext.WidgetShortcut)
             delete.activated.connect(self.delete_pages)
@@ -1030,6 +1041,18 @@ class DocumentTab(QWidget):
         ):
             shortcut = QShortcut(QKeySequence(key), self, context=context)
             shortcut.activated.connect(slot)
+            if key in ("Right", "Left"):
+                self._arrow_shortcuts.append(shortcut)
+        QApplication.instance().focusChanged.connect(self._focus_changed)
+
+    def _focus_changed(self, _old, new) -> None:
+        """Con una lista, el índice o cualquier vista de elementos enfocada, sus teclas son suyas."""
+        in_list = isinstance(new, QAbstractItemView)
+        in_tree_or_results = isinstance(new, (QTreeView, QListWidget))
+        for shortcut in self._arrow_shortcuts:
+            shortcut.setEnabled(not in_list)
+        for shortcut in self._letter_shortcuts:
+            shortcut.setEnabled(not in_tree_or_results)
 
     def _initial_layout(self) -> None:
         visible = settings().sidebar_visible
@@ -1568,8 +1591,14 @@ class DocumentTab(QWidget):
         """Ctrl+A: todas las páginas si el foco está en las miniaturas; si no, todo el texto del documento."""
         if self.thumbnails.hasFocus():
             self.thumbnails.selectAll()
-        else:
-            self.viewer.select_all_text()
+            return
+        if self.split_pane is not None and self.split_pane.viewer is not None and self.split_pane.viewer.hasFocus():
+            self.split_pane.viewer.select_all_text()  # el de la vista dividida, que es el que copiará Ctrl+C
+            return
+        editor = getattr(self.viewer.tool, "editor", None)
+        if editor is not None:
+            editor.clear()  # con todo el texto elegido, Ctrl+C copia el texto y no una anotación que siguiera elegida
+        self.viewer.select_all_text()
 
     def _escape(self) -> None:
         if self.window().isFullScreen():
@@ -1730,6 +1759,8 @@ class DocumentTab(QWidget):
     # Páginas
     # ======================================================================
     def target_pages(self) -> list[int]:
+        if self._menu_pages:
+            return list(self._menu_pages)  # el menú del botón derecho sobre una página: esa página
         view = self.page_view()
         # Una selección de miniaturas que no se ve (panel cerrado o en otra vista) no cuenta: Ctrl+Mayús+R giraría
         # páginas elegidas hace rato. Entonces vale la página que se está viendo.
@@ -1737,6 +1768,9 @@ class DocumentTab(QWidget):
         return selected if selected else [self.viewer.current_page]
 
     def _edit(self, label: str, operation, pages=None, rewrite: bool = False):
+        # Lo que se esté escribiendo en la página (un cuadro de texto, un campo) se termina antes: si no, al
+        # girar, borrar o mover páginas acabaría en otra.
+        self.finish_editing()
         try:
             return self.document.edit(label, operation, pages, rewrite=rewrite)
         except BlackPdfError as exc:
@@ -1751,10 +1785,14 @@ class DocumentTab(QWidget):
 
     def delete_pages(self, pages: list[int] | None = None) -> None:
         pages = pages or self.target_pages()
+        self.finish_editing()
         try:
             self.document.edit(self.tr("Eliminar páginas"), lambda doc: core_pages.delete_pages(doc, pages))
         except BlackPdfError as exc:
             show_error(self, exc)
+            return
+        except Exception as exc:
+            show_error(self, exc, self.tr("Eliminar páginas"))
             return
         count = len(pages)
         text = self.tr("Página eliminada") if count == 1 else self.tr("{0} páginas eliminadas").format(count)
@@ -1970,11 +2008,16 @@ class DocumentTab(QWidget):
                            lambda: self.viewer.select_page_text(hit.page))
             menu.addSeparator()
             self.page_view().select_pages([hit.page])
+            # Con el panel de páginas cerrado esa selección no se ve y no contaría: el menú es de esta página.
+            self._menu_pages = [hit.page]
             self._page_actions(menu)
             menu.addSeparator()
         menu.addAction(icons.icon("move-horizontal"), self.tr("Ajustar al ancho"), lambda: self.viewer.set_fit_mode("width"))
         menu.addAction(icons.icon("scan"), self.tr("Página completa"), lambda: self.viewer.set_fit_mode("page"))
-        shortcut_hints(menu).exec(global_pos)
+        try:
+            shortcut_hints(menu).exec(global_pos)
+        finally:
+            self._menu_pages = None
         menu.deleteLater()
 
     # ---------- notas ----------
@@ -2351,6 +2394,13 @@ class DocumentTab(QWidget):
             if self._edit(self.tr("Cambiar propiedades"), lambda doc: metadata.set_metadata(doc, changes) or True):
                 Toast.show_message(self.window(), self.tr("Propiedades cambiadas. Guarda el PDF para conservarlas."),
                                    kind="success")
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        if not event.spontaneous():
+            # Otra pestaña al frente: lo dibujado de esta no hace falta (con varias pestañas grandes se acumulaban
+            # cientos de MB). Las miniaturas se quedan y al volver se ve en seguida.
+            self.renderer.release()
 
     def shutdown(self) -> None:
         self.remember_position()

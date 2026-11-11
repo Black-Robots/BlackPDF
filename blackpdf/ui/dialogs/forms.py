@@ -108,6 +108,9 @@ class FormFillDialog(QDialog):
         if field.kind in ("combobox", "listbox"):
             combo = QComboBox()
             combo.setEditable(field.kind == "combobox")
+            if field.kind == "listbox" and str(field.value) not in field.options:
+                # Sin nada elegido: así se queda, si no se toca (si no, saldría la primera opción y se guardaría).
+                combo.addItem("")
             combo.addItems(field.options)
             combo.setCurrentText(str(field.value))
             return combo

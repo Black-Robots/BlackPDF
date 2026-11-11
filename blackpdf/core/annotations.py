@@ -8,6 +8,7 @@ usa PDF. Así la interfaz no tiene que saber nada de la rotación.
 from __future__ import annotations
 
 import functools
+import html
 import math
 import re
 from collections.abc import Sequence
@@ -200,6 +201,20 @@ class TextLayout:
     """El texto salta de línea solo (ancho fijo, o más largo que la página)."""
 
 
+def text_box_text(annot: pymupdf.Annot) -> str:
+    """Lo que pone un cuadro de texto: su /Contents o, si no lo tiene (texto enriquecido de otros programas), el
+    texto de su /RC sin las etiquetas."""
+    content = (annot.info or {}).get("content") or ""
+    if content.strip():
+        return content
+    kind, rich = annot.parent.parent.xref_get_key(annot.xref, "RC")
+    if kind not in ("string", "unicode") or not rich:
+        return content
+    text = re.sub(r"(?i)<br\s*/?>|</p\s*>|</div\s*>", "\n", rich)
+    text = html.unescape(re.sub(r"<[^>]*>", "", text))
+    return "\n".join(line.strip() for line in text.strip().splitlines())
+
+
 def clean_text(text: str) -> str:
     """El texto como se guarda: saltos de línea «\\n» y, en vez de tabuladores (MuPDF no los dibuja), espacios."""
     return text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
@@ -350,9 +365,14 @@ def text_box_style(doc: pymupdf.Document, xref: int) -> tuple[Color, float]:
     da = doc.xref_get_key(xref, "DA")[1]
     size = re.search(r"([\d.]+)\s+Tf", da)
     rgb = re.search(r"([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg", da)
+    cmyk = re.search(r"([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+k(?:\s|$)", da)
     gray = re.search(r"([\d.]+)\s+g(?:\s|$)", da)
     if rgb:
         color = tuple(float(v) for v in rgb.groups())
+    elif cmyk:
+        # CMYK (de otros programas), pasado a RGB: si no, se leía negro y al reescribirlo se volvía negro.
+        c, m, y, k = (float(v) for v in cmyk.groups())
+        color = ((1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k))
     elif gray:
         color = (float(gray.group(1)),) * 3
     else:

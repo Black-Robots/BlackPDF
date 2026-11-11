@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core.document import is_pdf_file
 from ..core.ranges import is_valid_spec
 from . import icons, theme
 from .settings import settings
@@ -783,8 +784,12 @@ def dropped_paths(event, extensions: Sequence[str] | None = None) -> list[str]:
         for url in event.mimeData().urls():
             if url.isLocalFile():
                 path = url.toLocalFile()
-                if os.path.isfile(path) and (extensions is None or Path(path).suffix.lower() in extensions):
+                if not os.path.isfile(path):
+                    continue
+                if extensions is None or Path(path).suffix.lower() in extensions:
                     paths.append(path)
+                elif ".pdf" in extensions and is_pdf_file(path):
+                    paths.append(path)  # un PDF sin extensión («factura») o con otra («scan.dat»), por su cabecera
     return paths
 
 

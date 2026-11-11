@@ -41,6 +41,8 @@ class PresentationWindow(QWidget):
         self._previous: QImage | None = None
         self._links: dict[int, list[navigation.PageLink]] = {}
         self._wheel = 0
+        # Si el archivo cambia mientras se presenta (se recarga del disco, se edita): lo de ahora, no lo de antes.
+        document.changed.connect(self._document_changed)
         self._fade = QVariantAnimation(self)
         self._fade.setDuration(theme.ANIMATION_MS)
         self._fade.setStartValue(0.0)
@@ -74,6 +76,13 @@ class PresentationWindow(QWidget):
         self._preload.start()
 
     # ---------- páginas ----------
+    def _document_changed(self, _pages) -> None:
+        self._cache.clear()
+        self._links.clear()
+        self._previous = None
+        self.page = max(0, min(self.page, self.document.page_count - 1))
+        self.update()
+
     def go_to(self, index: int) -> None:
         index = max(0, min(index, self.document.page_count - 1))
         if index == self.page:

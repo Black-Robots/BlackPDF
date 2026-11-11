@@ -41,6 +41,8 @@ class SearchController(QObject):
         self._next_page = 0
         self._order: list[int] = []
         self._restore: tuple[int, int] | None = None
+        self._snippet_page = None
+        """(página, la página de PyMuPDF, su texto) del último fragmento: los resultados de una página lo comparten."""
         """Resultado que había antes de que cambiara el documento: se conserva sin mover el visor."""
         self._timer = QTimer(self)
         self._timer.setInterval(0)
@@ -116,7 +118,11 @@ class SearchController(QObject):
     def snippet(self, position: int) -> str:
         page, index = self.hits[position]
         try:
-            return search_snippet(self.document.doc[page], self.rects[page][index])
+            if self._snippet_page is None or self._snippet_page[0] != page:
+                pdf_page = self.document.doc[page]
+                self._snippet_page = (page, pdf_page, pdf_page.get_text("words"))
+            _, pdf_page, words = self._snippet_page
+            return search_snippet(pdf_page, self.rects[page][index], words=words)
         except Exception:
             return ""
 
@@ -137,6 +143,7 @@ class SearchController(QObject):
             self._select(self.current - 1)
 
     def _on_changed(self, pages) -> None:
+        self._snippet_page = None  # el texto de la página puede haber cambiado
         if self.query:
             # Se busca de nuevo (el texto puede haber cambiado), pero sin saltar a otro resultado.
             keep = self.hits[self.current] if 0 <= self.current < len(self.hits) else self._restore

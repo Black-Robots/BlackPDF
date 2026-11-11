@@ -387,7 +387,7 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
         arrow=arrow,
         copyable=kind not in MARKUP and not page_comment,
         deletable=not locked,
-        text=info.get("content") or "",
+        text=annotations.text_box_text(annot) if kind == "FreeText" else info.get("content") or "",
         border=border,
         turn=turn,
         auto_width=auto_width,
@@ -542,7 +542,7 @@ def _text_box_target(page: pymupdf.Page, annot: pymupdf.Annot, frame: pymupdf.Re
     wanted = (pymupdf.Rect(frame).normalize() * to_text).normalize()
     anchor = wanted.tl * ~to_text  # lo alto a la izquierda del texto
     _, size = _da(page.parent, annot.xref)
-    text = (annot.info or {}).get("content") or ""
+    text = annotations.text_box_text(annot)
     least = 2 * annotations.TEXT_PADDING_X + annotations.TEXT_MIN_WIDTH * size
     return annotations.text_box_rect(page, anchor, text, size, turn, width=max(wanted.width, least))
 

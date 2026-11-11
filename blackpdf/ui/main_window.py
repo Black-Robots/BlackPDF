@@ -276,7 +276,9 @@ class MainWindow(QMainWindow):
         return index
 
     def _open_documents(self) -> list:
-        return [(tab.document.display_name, tab.document) for tab in self.document_tabs()]
+        # Sin el que se está cerrando (su pestaña aún está en la lista cuando avisa a las demás).
+        return [(tab.document.display_name, tab.document) for tab in self.document_tabs()
+                if not tab.document.doc.is_closed and not getattr(tab, "_closing", False)]
 
     def _tab_moved(self, origin: int, target: int) -> None:
         widget = self._tabs.pop(origin)
@@ -358,6 +360,7 @@ class MainWindow(QMainWindow):
             if not tab.maybe_close():
                 return False
             tab.shutdown()
+            tab._closing = True
             for other in self.document_tabs():
                 if other is not tab:
                     other.document_closing(tab.document)
