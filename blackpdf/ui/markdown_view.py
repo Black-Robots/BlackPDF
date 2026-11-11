@@ -20,6 +20,8 @@ from PySide6.QtGui import (
     QShortcut,
     QTextCursor,
     QTextDocument,
+    QTextLength,
+    QTextOption,
 )
 from PySide6.QtWidgets import (
     QComboBox,
@@ -331,10 +333,33 @@ class MarkdownTab(QWidget):
         self.browser.setStyleSheet(f"QTextBrowser {{ background: {p.surface}; border: none; }}")
         document = self.browser.document()
         document.setDefaultStyleSheet(self._css())
+        fit = self.fit_button.isChecked()
+        # Ajustado al ancho, una palabra o una dirección más larga que la ventana se parte donde haga falta.
+        self.browser.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere if fit
+                                     else QTextOption.WrapMode.WordWrap)
         self.browser.setHtml(self._for_qt(body))
+        if fit:
+            self._fit_tables()
         # Antes de volver al sitio, todo maquetado: si no, la barra aún no llega hasta él.
         document.documentLayout().documentSize()
         self._restore(anchor)
+
+    def _fit_tables(self) -> None:
+        """Las tablas más anchas que la ventana, a su ancho: el texto de sus celdas se reparte en líneas."""
+        document = self.browser.document()
+        layout = document.documentLayout()
+        available = self.browser.viewport().width() - 2 * document.documentMargin()
+        tables, block = {}, document.begin()
+        while block.isValid():
+            table = QTextCursor(block).currentTable()
+            if table is not None:
+                tables.setdefault(table.firstPosition(), table)
+            block = block.next()
+        for table in tables.values():
+            if layout.frameBoundingRect(table).width() > available:
+                fmt = table.format()
+                fmt.setWidth(QTextLength(QTextLength.Type.PercentageLength, 100))
+                table.setFormat(fmt)
 
     def _css(self) -> str:
         p = theme.current()
@@ -345,7 +370,8 @@ class MarkdownTab(QWidget):
             p {{ margin-top: 0px; margin-bottom: {size:.0f}px; }}
             a {{ color: {p.accent}; text-decoration: none; }}
             code {{ font-family: monospace; font-size: {size * 0.88:.0f}px; background-color: {p.surface_alt}; }}
-            pre {{ font-family: monospace; font-size: {size * 0.85:.0f}px; }}
+            pre {{ font-family: monospace; font-size: {size * 0.85:.0f}px;
+                   white-space: {"pre-wrap" if self.fit_button.isChecked() else "pre"}; }}
             th {{ font-weight: 600; background-color: {p.surface_alt}; }}
         """
 

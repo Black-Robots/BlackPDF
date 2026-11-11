@@ -634,6 +634,34 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     assert len(window._tabs) == tabs
 
 
+def test_markdown_fit_width_keeps_everything_inside(qapp, window, tmp_path):
+    """Ajustado al ancho, nada se sale por los lados: ni el código, ni las tablas, ni las palabras larguísimas."""
+    from blackpdf.ui.markdown_view import ZOOM_STEPS
+
+    code = "x = " + " + ".join(f"valor_{n}" for n in range(60))
+    table = ("| " + " | ".join(f"Columna larga {n}" for n in range(14)) + " |\n|" + "---|" * 14 + "\n| "
+             + " | ".join(f"dato {n}" for n in range(14)) + " |")
+    path = tmp_path / "ancho.md"
+    path.write_text(f"# Ancho\n\n```\n{code}\n```\n\n{table}\n\nhttps://example.com/{'segmento-' * 60}\n",
+                    encoding="utf-8")
+    window.open_files([str(path)])
+    tab = window._current_widget()
+    pump(qapp, 0.2)
+    document = tab.browser.document()
+
+    def overflow() -> bool:
+        return document.documentLayout().documentSize().width() > tab.browser.viewport().width() + 1
+
+    for zoom in (1.0, 2.0):
+        tab._set_zoom(ZOOM_STEPS.index(zoom))
+        assert tab.fit_button.isChecked() and not overflow(), f"ajustado, cabe todo (zoom {zoom})"
+    tab.fit_button.click()
+    assert overflow(), "sin ajustar, cada cosa a su tamaño: se desplaza a los lados"
+    tab.fit_button.click()
+    assert not overflow()
+    window.close_current_tab()
+
+
 def test_comments_panel_flow(qapp, opened):
     from blackpdf.core.comments import list_comments
 
