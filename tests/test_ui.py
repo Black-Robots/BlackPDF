@@ -472,12 +472,18 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
 
     from blackpdf.ui.markdown_view import MarkdownTab
 
+    from PySide6.QtGui import QImage
+
     (tmp_path / "otro.md").write_text("# Otro\n", encoding="utf-8")
+    picture = QImage(300, 120, QImage.Format.Format_RGB32)
+    picture.fill(0xE5484D)
+    picture.save(str(tmp_path / "foto.png"))
     path = tmp_path / "LEEME.md"
     filler = "".join(f"Párrafo {n} para que haga falta la barra de desplazamiento.\n\n" for n in range(80))
     path.write_text("# Léeme\n\nVer [abajo](#detalles) y [otro](otro.md).\n\n" + filler
                     + "## Detalles\n\nUna palabra rara: zafiro.\n\n### Más\n\n| Pieza | Ø |\n|---|---|\n| eje | 6 |\n\n"
-                    "> una cita\n\n- un punto\n- [ ] una tarea\n\n```\ncódigo\n```\n", encoding="utf-8")
+                    "> una cita\n\n- un punto\n- [ ] una tarea\n\n```\ncódigo\n```\n\n![foto](foto.png)\n",
+                    encoding="utf-8")
     renders = []
     original = MarkdownTab.render
     monkeypatch.setattr(MarkdownTab, "render", lambda self: (renders.append(1), original(self)))
@@ -531,12 +537,25 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
             block = block.next()
         return found
 
-    normal = sizes()
+    def image_width():
+        block = tab.browser.document().begin()
+        while block.isValid():
+            fragments = block.begin()
+            while not fragments.atEnd():
+                fragment = fragments.fragment()
+                if fragment.charFormat().isImageFormat():
+                    return fragment.charFormat().toImageFormat().width()
+                fragments += 1
+            block = block.next()
+        return None
+
+    normal, picture_width = sizes(), image_width()
     window._on_tab("zoom_in")()
     window._on_tab("zoom_in")()
     bigger = sizes()
     unchanged = [text for text in normal if bigger.get(text) == normal[text]]
     assert not unchanged, f"todo el texto sigue el zoom (títulos, tablas, listas, citas, código): {unchanged[:5]}"
+    assert picture_width == 300 and image_width() > picture_width * 1.2, "las imágenes también"
     tab.zoom_reset()
 
     # Enlaces: a otro título (se queda), a otro .md (se abre en BlackPDF).

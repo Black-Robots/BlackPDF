@@ -63,13 +63,15 @@ class _Reader(QTextBrowser):
         self.setFrameShape(QTextBrowser.Shape.NoFrame)
         self.folder = Path.cwd()
         self._column = 0
+        self.image_widths: dict[str, int] = {}
+        """Ancho de cada imagen con el zoom actual, por su dirección (con «?zoom=» para no reusar la anterior)."""
 
     def image_path(self, source: str) -> Path | None:
         """El archivo de una imagen con ruta relativa al Markdown (las de internet no se cargan)."""
         url = QUrl(source)
         if url.scheme() and not url.isLocalFile():
             return None
-        path = Path(url.toLocalFile() if url.isLocalFile() else QUrl.fromPercentEncoding(source.encode()))
+        path = Path(url.toLocalFile() if url.isLocalFile() else QUrl.fromPercentEncoding(url.path().encode()))
         return path if path.is_absolute() else self.folder / path
 
     def text_width(self) -> int:
@@ -84,10 +86,13 @@ class _Reader(QTextBrowser):
             if path is None:
                 return None
             image = QImage(str(path))
-            width = self.text_width()
-            if not image.isNull() and image.width() > width:
+            if image.isNull():
+                return None
+            # Escalada desde el original al ancho que tendrá con el zoom: nítida también al acercar.
+            width = self.image_widths.get(url.toString())
+            if width and width != image.width():
                 image = image.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
-            return None if image.isNull() else image
+            return image
         return super().loadResource(kind, url)
 
     def resizeEvent(self, event) -> None:
@@ -260,6 +265,7 @@ class MarkdownTab(QWidget):
         bloques de código y citas con fondo y margen, tablas con bordes y casillas de tareas."""
         p = theme.current()
         body = re.sub(r'<h([1-6])(?: id="([^"]*)")?>(.*?)</h\1>', self._heading, body, flags=re.DOTALL)
+        self.browser.image_widths.clear()
         body = re.sub(r"<img\b[^>]*>", self._fit_image, body)
         body = re.sub(r"<pre><code[^>]*>", (
             f'<table width="100%" cellspacing="0" cellpadding="12" style="background-color:{p.surface_alt};'
@@ -296,22 +302,29 @@ class MarkdownTab(QWidget):
                             f'</td></tr></table>')
 
     def _fit_image(self, match: re.Match) -> str:
-        """Cada imagen, como mucho del ancho del texto (Qt no entiende anchos en porcentaje como «49%»)."""
+        """Cada imagen, a tamaño normal como mucho del ancho del texto (Qt no entiende anchos en porcentaje como
+        «49%»), y con el zoom, más grande o más pequeña, como el texto (si no cabe, se desplaza a los lados)."""
         tag = match.group(0)
         source = re.search(r'\bsrc="([^"]*)"', tag)
         path = self.browser.image_path(html_text.unescape(source.group(1))) if source else None
         if path is None:
             return tag
+        zoom = ZOOM_STEPS[self._zoom]
         available = self.browser.text_width()
         percent = re.search(r'\bwidth="(\d+(?:\.\d+)?)%"', tag)
         pixels = re.search(r'\bwidth="(\d+)"', tag)
         if percent:
-            width = int(available * float(percent.group(1)) / 100) - 4
+            base = available * float(percent.group(1)) / 100 - 4
         else:
             natural = QImageReader(str(path)).size().width()
-            width = min(int(pixels.group(1)) if pixels else natural, available) if natural > 0 else 0
-        tag = re.sub(r'\s(width|height)="[^"]*"', "", tag)
-        return tag.replace("<img", f'<img width="{width}"', 1) if width > 0 else tag
+            base = min(int(pixels.group(1)) if pixels else natural, available) if natural > 0 else 0
+        width = round(base * zoom)
+        if width <= 0:
+            return tag
+        address = f"{html_text.unescape(source.group(1))}?zoom={zoom}"
+        self.browser.image_widths[address] = width
+        tag = re.sub(r'\s(width|height|src)="[^"]*"', "", tag)
+        return tag.replace("<img", f'<img src="{html_text.escape(address)}" width="{width}"', 1)
 
     # ---------- enlaces ----------
     def _follow(self, url: QUrl) -> None:
