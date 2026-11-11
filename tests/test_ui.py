@@ -1847,7 +1847,7 @@ def test_stamp_tool_places_stamp_in_interface_language(qapp, opened):
     _, tab, _ = opened
     tab.set_tool("stamp")
     bar = tab.annotation_bar
-    assert bar.stamp_button.isVisibleTo(bar) and not bar.color_button.isVisibleTo(bar)
+    assert bar.stamp_button.isVisibleTo(bar.options) and not bar.color_row.isVisibleTo(bar.options)
     popup = StampPopup(bar._stamp, bar)
     tiles = popup.findChildren(StampTile)
     assert len(tiles) >= 12 and not tiles[0]._image.isNull()
@@ -1959,7 +1959,7 @@ def test_measure_tool_with_scale_snapping_and_calibration(qapp, opened, monkeypa
     tab.document.edit("Línea", lambda d: d[0].draw_line((100, 260), (400, 260)) and None, pages=[0])
     tab.set_tool("measure")
     bar = tab.annotation_bar
-    assert bar.measure_button.isVisibleTo(bar) and bar.scale_button.text() == "1:1 · mm"
+    assert bar.measure_button.isVisibleTo(bar.options) and bar.scale_button.text() == "1:1 · mm"
     tab._set_measure_scale(core_measure.Scale.from_ratio(100, "m"))
     assert bar.scale_button.text() == "1:100 · m"
     viewport = tab.viewer.viewport()
@@ -4123,3 +4123,60 @@ def test_shapes_share_one_button_with_a_menu(qapp, opened):
     assert tab._tool_name == "arrow", "el botón vuelve a la última forma usada"
     drag(tab.viewer, 0, QPointF(300, 400), QPointF(420, 480))
     assert annots(tab) == ["Line"]
+
+
+def test_tool_options_strip_under_the_bar(qapp, opened):
+    """Colores y grosor en una franja bajo la barra de dibujar, solo con las herramientas que los tienen."""
+    from blackpdf.ui.interaction import load_style
+
+    _, tab, _ = opened
+    tab.set_tool("pen")
+    pump(qapp, 0.1)
+    bar = tab.annotation_bar
+    strip = bar.options
+    assert strip.isVisible() and strip.geometry().top() >= bar.geometry().top() + bar.panel_rect().bottom() - 20
+    assert abs(strip.geometry().center().x() - bar.geometry().center().x()) <= 2, "centrada bajo la barra"
+    swatch = next(s for s in bar.color_row._swatches if s.color.upper() == "#30A46C")
+    swatch.click()
+    bar.size_slider.slider.setValue(bar.size_slider.slider.maximum())
+    assert load_style("pen").color.upper() == "#30A46C" and load_style("pen").width == 16
+    assert swatch.selected and not bar.color_row.caption.isVisible()
+    tab.set_tool("text")
+    pump(qapp, 0.05)
+    assert bar.color_row.caption.isVisible() and bar.fill_button.isVisible()
+    assert bar.size_slider.value_label.text().endswith("pt")
+    tab.set_tool("select")
+    assert not strip.isVisible(), "con la selección no hay opciones"
+    tab.find()
+    pump(qapp, 0.1)
+    tab.set_tool("pen")
+    tab.area.layout_overlays()
+    assert tab.search_bar.geometry().top() >= bar.bottom() - 12, "la búsqueda no tapa la franja"
+
+
+def test_tool_options_fit_narrow_windows_and_leave_the_first_page_visible(qapp, window, opened):
+    from blackpdf.ui.settings import settings
+
+    _, tab, _ = opened
+    window.resize(900, 800)
+    pump(qapp, 0.3)
+    tab.set_comments_visible(True)
+    pump(qapp, 0.4)
+    tab.viewer.go_to_page(0, smooth=False)
+    for tool in ("pen", "text", "measure"):
+        tab.set_tool(tool)
+        pump(qapp, 0.1)
+        strip = tab.annotation_bar.options
+        panel = strip.panel_rect().translated(strip.pos())
+        area = strip.parentWidget().width()
+        assert panel.left() >= 0 and panel.right() <= area, f"{tool}: la franja cabe en {area} px"
+        assert tab.viewer.page_rect(0).top() >= panel.bottom() + 4, f"{tool}: no tapa la primera página"
+    assert tab.annotation_bar.color_row.compact.isVisible(), "sin sitio, los colores en un botón"
+    # Un color propio elegido en otro sitio (el fondo) aparece en la franja.
+    settings().custom_colors = ["#123456"]
+    tab.set_tool("pen")
+    window.resize(1400, 800)
+    pump(qapp, 0.3)
+    tab.set_tool("text")
+    assert any(s.color == "#123456" for s in tab.annotation_bar.color_row._swatches)
+    settings().custom_colors = []

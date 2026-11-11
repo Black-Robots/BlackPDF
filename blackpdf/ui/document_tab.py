@@ -42,7 +42,7 @@ from ..core.errors import BlackPdfError, WrongPasswordError
 from ..core.document import document_info, is_pdf_file, needs_password, open_pdf
 from ..core.ranges import format_page_ranges
 from . import formatting, icons, tasks, theme
-from .annotation_bar import TOOL_SHORTCUTS, AnnotationBar
+from .annotation_bar import OPTIONS_SPACE, TOOL_SHORTCUTS, AnnotationBar
 from .dialogs.common import PropertiesDialog, ask_password, confirm_discard, confirm_unapplied
 from .dialogs.signature import SignatureDialog
 from .document import PdfDocument
@@ -130,7 +130,7 @@ class ViewerArea(QWidget):
             bar.resize(width, bar.height())
             top = 12
             if self.annotation_bar is not None and not self.annotation_bar.isHidden():
-                top = int(self.annotation_bar.geometry().top() + self.annotation_bar.panel_rect().bottom()) + 10
+                top = self.annotation_bar.bottom() + 10
             bar.move(self.width() - width - 10, top - SHADOW_TOP)
 
 
@@ -1509,7 +1509,9 @@ class DocumentTab(QWidget):
         self.area.layout_overlays(animate=visible)
 
     def _update_top_inset(self) -> None:
-        self.viewer.set_top_inset(0 if self.annotation_bar.isHidden() else 56)
+        # Con la barra se reserva también el sitio de su franja de opciones: así no tapa el principio de la
+        # primera página y nada se mueve al cambiar de herramienta.
+        self.viewer.set_top_inset(0 if self.annotation_bar.isHidden() else 56 + OPTIONS_SPACE)
 
     def set_night_mode(self, enabled: bool) -> None:
         settings().night_mode = enabled
