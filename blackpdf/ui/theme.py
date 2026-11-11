@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
-from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QMenu
 
 RESOURCES = Path(__file__).resolve().parent.parent / "resources"
 FONTS_DIR = RESOURCES / "fonts"
@@ -624,6 +624,25 @@ class _SpinBoxPadding(QObject):
         return False
 
 
+class _RoundedPopups(QObject):
+    """Menús y desplegables de las listas con las esquinas redondeadas de verdad.
+
+    El redondeo está en la hoja de estilo, pero la ventana de un menú es opaca: fuera del redondeo se veían
+    esquinas cuadradas (y la sombra cuadrada del sistema). Antes de mostrarse por primera vez, cada uno pasa a
+    tener el fondo transparente y sin esa sombra; el panel lo pinta el estilo, redondeado.
+    """
+
+    def eventFilter(self, obj, event) -> bool:
+        if event.type() == QEvent.Type.Polish and obj.property("blackpdfRounded") is None and (
+                isinstance(obj, QMenu) or obj.metaObject().className() == "QComboBoxPrivateContainer"):
+            obj.setProperty("blackpdfRounded", True)
+            if not obj.isVisible():
+                obj.setWindowFlags(obj.windowFlags() | Qt.WindowType.FramelessWindowHint
+                                   | Qt.WindowType.NoDropShadowWindowHint)
+                obj.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        return False
+
+
 class ThemeManager(QObject):
     """Mantiene el tema activo y avisa cuando cambia."""
 
@@ -664,6 +683,8 @@ class ThemeManager(QObject):
             if getattr(self, "_spin_padding", None) is None:
                 self._spin_padding = _SpinBoxPadding(self)
                 app.installEventFilter(self._spin_padding)
+                self._rounded_popups = _RoundedPopups(self)
+                app.installEventFilter(self._rounded_popups)
         self.changed.emit()
 
     def toggle(self) -> None:

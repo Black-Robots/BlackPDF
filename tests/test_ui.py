@@ -5000,3 +5000,22 @@ def test_search_bar_stays_top_right_beside_the_drawing_bar(qapp, window, opened)
     area = tab.area.width()
     assert abs(centered.center().x() - area / 2) < 20, "al cerrar la búsqueda, la barra vuelve al centro"
     tab.set_tool("select")
+
+
+def test_menus_and_list_popups_have_round_corners(qapp, opened):
+    """Los menús (Herramientas, Más opciones...) y las listas desplegables: fondo transparente fuera del redondeo."""
+    from PySide6.QtWidgets import QComboBox
+
+    _, tab, _ = opened
+    menu = tab.tools_menu
+    menu.popup(tab.tools_button.mapToGlobal(QPoint(0, tab.tools_button.height())))
+    pump(qapp, 0.2)
+    corner = menu.grab().toImage().pixelColor(0, 0)
+    menu.hide()
+    assert menu.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground) and corner.alpha() == 0
+    combo = next(c for c in tab.findChildren(QComboBox) if c.isVisible())
+    combo.showPopup()
+    pump(qapp, 0.2)
+    container = combo.view().window()
+    assert container.grab().toImage().pixelColor(0, 0).alpha() == 0
+    combo.hidePopup()
