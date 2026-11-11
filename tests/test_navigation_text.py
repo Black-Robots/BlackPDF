@@ -109,3 +109,24 @@ def test_selection_anchor_between_pages():
     assert selection_anchor(words, pymupdf.Point(80, 800), forward=True) is None, "por debajo del texto: nada"
     assert selection_anchor(words, pymupdf.Point(80, 20), forward=False) is None, "por encima, hacia atrás: nada"
     assert selection_anchor([], pymupdf.Point(0, 0), forward=True) is None
+
+
+def test_search_options_case_and_whole_word_and_snippets():
+    from blackpdf.core.navigation import looks_scanned, search_page, search_snippet
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 100), "Casa casa CASA casamiento", fontsize=12)
+    page.insert_text((72, 140), "otra linea sin nada", fontsize=12)
+    assert len(search_page(page, "casa")) == 4, "por defecto: sin mayúsculas y dentro de palabras"
+    assert len(search_page(page, "casa", match_case=True)) == 2
+    assert len(search_page(page, "casa", whole_word=True)) == 3
+    assert len(search_page(page, "casa", match_case=True, whole_word=True)) == 1
+    hit = search_page(page, "CASA", match_case=True)[0]
+    assert "CASA" in search_snippet(page, hit) and "otra" not in search_snippet(page, hit)
+    assert not looks_scanned(doc)
+    scan = pymupdf.open()
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 50), False)
+    pix.clear_with(180)
+    scan.new_page().insert_image(pymupdf.Rect(0, 0, 200, 200), pixmap=pix)
+    assert looks_scanned(scan)

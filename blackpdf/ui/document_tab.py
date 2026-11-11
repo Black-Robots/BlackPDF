@@ -81,7 +81,7 @@ BUSY_PAGES = 20
 MIN_LIVE_VIEW = 520
 """Ancho mínimo para las páginas con el panel de una herramienta en directo abierto."""
 
-ZOOM_PRESETS = (50, 75, 100, 125, 150, 200, 300, 400)
+ZOOM_PRESETS = (50, 75, 100, 125, 150, 200, 300, 400, 800, 1600)
 
 
 
@@ -298,6 +298,8 @@ class DocumentTab(QWidget):
         self.search_bar.closed.connect(self.viewer.setFocus)
         self.search_bar.closed.connect(lambda: self.search_button.setChecked(False))
         self.search_bar.redactRequested.connect(self.redact_search_results)
+        self.search_bar.resized.connect(lambda: self.area.layout_overlays())
+        self.search_bar.ocrRequested.connect(lambda: self.request_tool("ocr"))
         self.area.search_bar = self.search_bar
 
         self.annotation_bar = AnnotationBar(self.area)
@@ -606,6 +608,7 @@ class DocumentTab(QWidget):
         self.thumb_model.insertFiles.connect(self.insert_files)
         self.outline = OutlinePanel(self.document, frame)
         self.outline.pageRequested.connect(lambda p: self.viewer.jump_to_page(p))
+        self.viewer.currentPageChanged.connect(self.outline.set_current_page)
         self.attachments = AttachmentsPanel(self.document, frame)
         self.attachments.openFiles.connect(self.openRequested)
         self.attachments.insert3dRequested.connect(lambda path: self.insert_model_3d(path, already_attached=True))

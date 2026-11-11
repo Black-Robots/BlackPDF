@@ -61,6 +61,15 @@ from .widgets import (
 class HeaderTabBar(QTabBar):
     """Pestañas de la cabecera: el «+» va justo detrás de la última."""
 
+    def mouseReleaseEvent(self, event) -> None:
+        # Clic con la rueda en una pestaña: se cierra, como en un navegador.
+        if event.button() == Qt.MouseButton.MiddleButton:
+            index = self.tabAt(event.position().toPoint())
+            if index > 0:
+                self.tabCloseRequested.emit(index)
+                return
+        super().mouseReleaseEvent(event)
+
 
     def minimumSizeHint(self) -> QSize:
         # Qt reserva siempre el sitio de las flechas de desplazamiento; si todas
@@ -87,6 +96,8 @@ class MainWindow(QMainWindow):
         self.restart_paths: list[str] | None = None
         """Documentos que reabrir si la ventana se cerró para reiniciar (cambio de idioma)."""
         self._tabs: list[QWidget] = []
+        self._closed_paths: list[str] = []
+        """Archivos de las pestañas cerradas, para reabrirlos (Ctrl+Mayús+T)."""
         self._actions: list[QAction] = []
         self._fullscreen_restore = False
         self._model_windows: dict[str, QWidget] = {}
@@ -350,6 +361,9 @@ class MainWindow(QMainWindow):
             for other in self.document_tabs():
                 if other is not tab:
                     other.document_closing(tab.document)
+        closed = tab.document.path if isinstance(tab, DocumentTab) else getattr(tab, "path", "")
+        if closed and isinstance(tab, (DocumentTab, MarkdownTab)):
+            self._closed_paths = [p for p in self._closed_paths if p != closed][-19:] + [closed]
         self._tabs.pop(index)
         self.tab_bar.removeTab(index)
         self.stack.removeWidget(tab)
@@ -365,6 +379,15 @@ class MainWindow(QMainWindow):
         if index > 0:
             self.close_tab(index)
 
+    def reopen_closed_tab(self) -> None:
+        """Vuelve a abrir la última pestaña cerrada (si su archivo sigue ahí)."""
+        while self._closed_paths:
+            path = self._closed_paths.pop()
+            if Path(path).exists():
+                self.open_files([path])
+                return
+        Toast.show_message(self, self.tr("No hay pestañas cerradas que reabrir"), duration=1800)
+
     def _tab_menu(self, pos) -> None:
         index = self.tab_bar.tabAt(pos)
         if index <= 0:
@@ -373,6 +396,9 @@ class MainWindow(QMainWindow):
         tab = self._tabs[index]
         menu.addAction(icons.icon("x"), self.tr("Cerrar"), lambda: self.close_tab(self._tabs.index(tab)))
         menu.addAction(self.tr("Cerrar las demás"), lambda: self._close_others(tab))
+        if self._closed_paths:
+            menu.addAction(self.tr("Reabrir la pestaña cerrada"), QKeySequence("Ctrl+Shift+T"), self.reopen_closed_tab)
+        shortcut_hints(menu)
         shown = tab.document.path if isinstance(tab, DocumentTab) else getattr(tab, "path", "")
         if shown:
             menu.addSeparator()
@@ -636,6 +662,7 @@ class MainWindow(QMainWindow):
         self._actions = [
             self._action(self.tr("Abrir"), "Ctrl+O", self.open_dialog),
             self._action(self.tr("Cerrar pestaña"), ["Ctrl+W", "Ctrl+F4"], self.close_current_tab),
+            self._action(self.tr("Reabrir la pestaña cerrada"), "Ctrl+Shift+T", self.reopen_closed_tab),
             self._action(self.tr("Pestaña siguiente"), ["Ctrl+Tab", "Ctrl+PgDown"], lambda: self.next_tab(1)),
             self._action(self.tr("Pestaña anterior"), ["Ctrl+Shift+Tab", "Ctrl+PgUp"], lambda: self.next_tab(-1)),
             self._action(self.tr("Paleta de comandos"), ["Ctrl+K", "Ctrl+Shift+P"], self.show_palette),
@@ -661,7 +688,25 @@ class MainWindow(QMainWindow):
                     isinstance(widget, MarkdownTab) and method in ("find", "zoom_in", "zoom_out", "save_as")))
 
     def show_palette(self) -> None:
-        self.palette_overlay.open(self._commands())
+        self.palette_overlay.open(self._commands(), self._commands_for)
+
+    def _commands_for(self, query: str) -> list[Command]:
+        """Órdenes que dependen de lo escrito: un número (o una etiqueta, «A-3») lleva a esa página."""
+        from ..core.page_labels import find_page
+
+        tab = self.current_tab()
+        text = query.strip()
+        if tab is None or not text:
+            return []
+        for prefix in (self.tr("página"), "pág.", "pag", "p."):
+            if text.lower().startswith(prefix):
+                text = text[len(prefix):].strip()
+                break
+        index = find_page(tab.document.labels, text, tab.document.page_count)
+        if index is None:
+            return []
+        title = self.tr("Ir a la página {0}").format(tab.document.page_label(index))
+        return [Command(title, self.tr("Navegación"), "file", lambda: tab.viewer.jump_to_page(index))]
 
     def _commands(self) -> list[Command]:
         tr = self.tr
@@ -753,6 +798,14 @@ class MainWindow(QMainWindow):
             if Path(path).exists():
                 commands.append(Command(Path(path).name, tr("Recientes"), "clock", lambda p=path: self.open_files([p]),
                                         keywords=path))
+        # Las pestañas abiertas, para saltar a una escribiendo su nombre.
+        for position, widget in enumerate(self._tabs[1:], start=1):
+            commands.append(Command(self.tab_bar.tabText(position), tr("Pestañas abiertas"), "files",
+                                    lambda w=widget: self.tab_bar.setCurrentIndex(self._tabs.index(w)),
+                                    keywords="pestaña tab documento abierto"))
+        if self._closed_paths:
+            commands.append(Command(tr("Reabrir la pestaña cerrada"), tr("Navegación"), "rotate-ccw",
+                                    self.reopen_closed_tab, shortcut_text("Ctrl+Shift+T")))
         return commands
 
     # ======================================================================

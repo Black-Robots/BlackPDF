@@ -182,8 +182,10 @@ class CommandPalette(QWidget):
         self.hide()
         parent.installEventFilter(self)
 
-    def open(self, commands: list[Command]) -> None:
+    def open(self, commands: list[Command], extra: Callable[[str], list[Command]] | None = None) -> None:
+        """`extra(texto)`: órdenes que dependen de lo escrito (ir a la página 12), siempre las primeras."""
         self.commands = commands
+        self.extra = extra
         self.setGeometry(self.parentWidget().rect())
         self._place_panel()
         self.edit.clear()
@@ -215,7 +217,9 @@ class CommandPalette(QWidget):
     def _filter(self, text: str) -> None:
         self.list.clear()
         ranked = sorted(((score(text, c), i, c) for i, c in enumerate(self.commands)), key=lambda t: (-t[0], t[1]))
-        for value, _, command in ranked:
+        extra = getattr(self, "extra", None)
+        first = [(1.0, -1, command) for command in (extra(text) if extra else [])]
+        for value, _, command in first + ranked:
             if value <= 0:
                 continue
             item = QListWidgetItem(command.title)

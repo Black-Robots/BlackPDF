@@ -3545,3 +3545,97 @@ def test_compare_dialog_from_home_and_swapping_versions(qapp, window, tmp_path, 
     assert args == (str(new_path), str(old_path)) and kwargs["visual"] is False
     assert dialog.old_block.layout().itemAt(1).widget() is dialog.old_source, "cada archivo bajo su título"
     dialog.close()
+
+
+def test_reopen_closed_tab_palette_go_to_page_and_current_chapter(qapp, window, tmp_path):
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QMouseEvent
+
+    path = tmp_path / "libro.pdf"
+    doc = build_pdf(6)
+    doc.set_toc([[1, "Uno", 1], [1, "Dos", 3], [2, "Dos y medio", 4], [1, "Tres", 6]])
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tabs = window.tab_bar.count()
+
+    # Clic con la rueda en la pestaña: se cierra. Ctrl+Mayús+T: vuelve.
+    rect = window.tab_bar.tabRect(tabs - 1)
+    for kind in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease):
+        QApplication.sendEvent(window.tab_bar, QMouseEvent(
+            kind, QPointF(rect.center()), QPointF(window.tab_bar.mapToGlobal(rect.center())),
+            Qt.MouseButton.MiddleButton, Qt.MouseButton.MiddleButton if kind == QEvent.Type.MouseButtonPress
+            else Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+    pump(qapp, 0.2)
+    assert window.tab_bar.count() == tabs - 1
+    window.reopen_closed_tab()
+    pump(qapp, 0.4)
+    assert window.tab_bar.count() == tabs and window.current_tab().document.path == str(path)
+    tab = window.current_tab()
+
+    # La paleta lleva a una página escribiendo su número.
+    window.show_palette()
+    window.palette_overlay.edit.setText("5")
+    item = window.palette_overlay.list.item(0)
+    assert "5" in item.text()
+    window.palette_overlay._run_item(item)
+    pump(qapp, 0.3)
+    assert tab.viewer.current_page == 4
+
+    # El índice marca el capítulo en el que se está (el más concreto).
+    tab.sidebar_switch.set_value("outline")
+    pump(qapp, 0.3)
+    tab.viewer.go_to_page(4, smooth=False)
+    pump(qapp, 0.2)
+    assert tab.outline.tree.currentItem().text(0) == "Dos y medio"
+    tab.viewer.go_to_page(5, smooth=False)
+    pump(qapp, 0.2)
+    assert tab.outline.tree.currentItem().text(0) == "Tres"
+    window.close_current_tab()
+
+
+def test_search_options_results_list_and_ocr_hint(qapp, window, tmp_path):
+    path = tmp_path / "casas.pdf"
+    doc = pymupdf.open()
+    for text in ("Casa grande", "casamiento", "otra casa"):
+        doc.new_page().insert_text((72, 100), text, fontsize=14)
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    tab.find()
+    bar = tab.search_bar
+    bar.edit.setText("casa")
+    assert wait_until(qapp, lambda: len(tab.search_controller.hits) == 3)
+    bar.word_action.setChecked(True)
+    assert wait_until(qapp, lambda: len(tab.search_controller.hits) == 2), "«casamiento» ya no cuenta"
+    bar.case_action.setChecked(True)
+    assert wait_until(qapp, lambda: len(tab.search_controller.hits) == 1), "y «Casa» tampoco"
+    assert bar.options_button.isChecked()
+    bar.case_action.setChecked(False)
+    assert wait_until(qapp, lambda: len(tab.search_controller.hits) == 2)
+    height = bar.height()
+    bar.list_button.setChecked(True)
+    pump(qapp, 0.1)
+    assert bar.results.count() == 2 and "Pág. 1" in bar.results.item(0).text() and "Casa grande" in bar.results.item(0).text()
+    assert bar.height() > height, "la barra crece con la lista"
+    bar.results.itemClicked.emit(bar.results.item(1))
+    assert tab.search_controller.current == 1
+    bar.close_bar()
+    window.close_current_tab()
+
+    # En un escaneo sin texto, se sugiere reconocer el texto.
+    scan_path = tmp_path / "escaneo.pdf"
+    scan = pymupdf.open()
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 60, 60), False)
+    pix.clear_with(200)
+    scan.new_page().insert_image(pymupdf.Rect(0, 0, 300, 300), pixmap=pix)
+    scan.save(scan_path)
+    window.open_files([str(scan_path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    tab.find()
+    tab.search_bar.edit.setText("contrato")
+    assert wait_until(qapp, lambda: not tab.search_bar.ocr_hint.isHidden())
+    tab.search_bar.close_bar()
+    window.close_current_tab()

@@ -49,8 +49,10 @@ SPREAD_GAP = 8
 PAGE_LAYOUTS = ("single", "two", "book")
 """Una página tras otra; dos páginas por fila; o como un libro, con la portada sola a la derecha."""
 MIN_ZOOM = 0.1
-MAX_ZOOM = 6.4
-ZOOM_STEPS = (0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.4)
+MAX_ZOOM = 16.0
+"""1600 %: para ver de cerca un detalle de un plano, como en Acrobat."""
+ZOOM_STEPS = (0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.4, 8.0,
+              12.0, 16.0)
 
 
 class PageHit(NamedTuple):

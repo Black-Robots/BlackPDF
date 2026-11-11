@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import pymupdf
@@ -44,13 +45,55 @@ def get_outline(doc: pymupdf.Document) -> list[OutlineItem]:
     return roots
 
 
-def search_page(page: pymupdf.Page, query: str) -> list[pymupdf.Rect]:
-    """Rectángulos visibles de cada aparición de `query` (sin distinguir mayúsculas)."""
+def search_page(page: pymupdf.Page, query: str, match_case: bool = False, whole_word: bool = False) -> list[pymupdf.Rect]:
+    """Rectángulos visibles de cada aparición de `query`.
+
+    Por defecto sin distinguir mayúsculas y también dentro de palabras (la búsqueda de MuPDF, que además
+    encuentra frases partidas entre líneas). Con `match_case` o `whole_word` se busca carácter a carácter
+    dentro de cada línea."""
     query = query.strip()
     if not query:
         return []
     matrix = page.rotation_matrix
-    return [pymupdf.Rect(rect) * matrix for rect in page.search_for(query)]
+    if not match_case and not whole_word:
+        return [pymupdf.Rect(rect) * matrix for rect in page.search_for(query)]
+    pattern = r"\s+".join(re.escape(part) for part in query.split())
+    if whole_word:
+        pattern = rf"(?<!\w){pattern}(?!\w)"
+    regex = re.compile(pattern, 0 if match_case else re.IGNORECASE)
+    rects = []
+    for block in page.get_text("rawdict")["blocks"]:
+        for line in block.get("lines", []):
+            chars = [char for span in line["spans"] for char in span["chars"]]
+            text = "".join(char["c"] for char in chars)
+            for match in regex.finditer(text):
+                area = pymupdf.Rect()
+                for char in chars[match.start():match.end()]:
+                    area |= pymupdf.Rect(char["bbox"])
+                if not area.is_empty:
+                    rects.append(area * matrix)
+    return rects
+
+
+def search_snippet(page: pymupdf.Page, rect: pymupdf.Rect, width: int = 90) -> str:
+    """El trozo de la línea donde está un resultado (`rect` en coordenadas visibles), para la lista de resultados."""
+    area = pymupdf.Rect(rect) * ~page.rotation_matrix
+    line = pymupdf.Rect(-1e5, area.y0 + area.height * 0.25, 1e5, area.y1 - area.height * 0.25)
+    text = " ".join(page.get_textbox(line).split())
+    found = " ".join(page.get_textbox(area).split())
+    position = text.lower().find(found.lower()) if found else -1
+    if len(text) <= width or position < 0:
+        return text[:width]
+    start = max(0, min(position - width // 3, len(text) - width))
+    return ("…" if start else "") + text[start:start + width].strip() + ("…" if start + width < len(text) else "")
+
+
+def looks_scanned(doc: pymupdf.Document, sample: int = 8) -> bool:
+    """Si el documento parece un escaneo sin texto (hay imágenes pero no se puede buscar en él): conviene OCR."""
+    pages = range(min(sample, doc.page_count))
+    if any(doc[index].get_text("text").strip() for index in pages):
+        return False
+    return any(doc[index].get_images() for index in pages)
 
 
 @dataclass(frozen=True)
