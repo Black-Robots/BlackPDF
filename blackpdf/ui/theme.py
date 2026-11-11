@@ -67,6 +67,14 @@ class Palette:
     axis_x: str
     axis_y: str
     axis_z: str
+    diff_added: str
+    """Comparar archivos: lo que solo está en la versión nueva."""
+    diff_removed: str
+    """Lo que solo estaba en la versión anterior."""
+    diff_changed: str
+    """Texto que ha cambiado."""
+    diff_visual: str
+    """Imágenes, dibujos o páginas que se ven distintas."""
 
     def qcolor(self, name: str) -> QColor:
         return parse_color(getattr(self, name))
@@ -109,6 +117,10 @@ DARK = Palette(
     axis_x="#F2555A",
     axis_y="#3DD68C",
     axis_z="#4C8DFF",
+    diff_added="#3DD68C",
+    diff_removed="#F2555A",
+    diff_changed="#F5A524",
+    diff_visual="#4C8DFF",
 )
 
 LIGHT = Palette(
@@ -148,6 +160,10 @@ LIGHT = Palette(
     axis_x="#DC3E42",
     axis_y="#16A05A",
     axis_z="#2F6FE0",
+    diff_added="#16A05A",
+    diff_removed="#DC3E42",
+    diff_changed="#D98A00",
+    diff_visual="#2F6FE0",
 )
 
 PALETTES = {"dark": DARK, "light": LIGHT}

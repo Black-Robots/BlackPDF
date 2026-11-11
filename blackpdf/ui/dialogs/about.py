@@ -115,6 +115,9 @@ SHORTCUTS = (
         ("F", _n("Firma")), ("E", _n("Goma")), ("Ctrl+E", _n("Mostrar u ocultar la barra de anotación")),
         ("Esc", _n("Volver a seleccionar")),
     )),
+    (_n("Comparar archivos"), (
+        ("F7", _n("Cambio siguiente")), ("Shift+F7", _n("Cambio anterior")),
+    )),
 )
 
 _TEXT_KEYS = {"Ctrl+rueda", "Flechas"}
