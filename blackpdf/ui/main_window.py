@@ -481,10 +481,18 @@ class MainWindow(QMainWindow):
             return None
         tab = MarkdownTab(path, self)
         tab.openRequested.connect(self.open_files)
+        tab.openAtRequested.connect(self._open_markdown_at)
         index = self._add_page(tab, format_icon(Path(path).suffix), Path(path).name)
         self.tab_bar.setTabToolTip(index, tab.path)
         settings().add_recent(tab.path)
         return tab
+
+    def _open_markdown_at(self, path: str, anchor: str) -> None:
+        """Un enlace a otro Markdown con un título («guía.md#instalación»): se abre y se va a ese título."""
+        self.open_files([path])
+        widget = self._current_widget()
+        if anchor and isinstance(widget, MarkdownTab):
+            widget.go_to_anchor(anchor)
 
     def open_model_file(self, path: str) -> None:
         """Abre un archivo .u3d o .prc en el visor 3D."""
@@ -631,6 +639,17 @@ class MainWindow(QMainWindow):
                     keywords="actualizar version nueva update"),
             Command(tr("Acerca de BlackPDF"), tr("Ayuda"), "info", lambda: AboutDialog(self).exec()),
         ]
+        widget = self._current_widget()
+        if isinstance(widget, MarkdownTab):
+            doc = tr("Documento")
+            commands += [
+                Command(tr("Buscar en el texto"), doc, "search", widget.find, shortcut_text("Ctrl+F")),
+                Command(tr("Acercar"), doc, "zoom-in", widget.zoom_in, shortcut_text("Ctrl++")),
+                Command(tr("Alejar"), doc, "zoom-out", widget.zoom_out, shortcut_text("Ctrl+-")),
+                Command(tr("Ajustar al ancho de la ventana"), doc, "move-horizontal", widget.fit_button.toggle,
+                        shortcut_text("Ctrl+1")),
+                Command(tr("Exportar a PDF"), doc, "file-output", widget.save_as, shortcut_text("Ctrl+Shift+S")),
+            ]
         tab = self.current_tab()
         if tab is not None:
             doc = tr("Documento")
@@ -730,7 +749,7 @@ class MainWindow(QMainWindow):
             return
         if kind != core_updates.KIND_WINDOWS:
             return
-        paths = [tab.document.path for tab in self.document_tabs() if tab.document.path]
+        paths = self._open_paths()
         if not self.close():
             return
         # El instalador cierra BlackPDF si sigue abierto, actualiza y lo vuelve a abrir (/relaunch=1).
@@ -812,9 +831,14 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is restart:
             self.restart()
 
+    def _open_paths(self) -> list[str]:
+        """Los archivos abiertos en pestañas (PDF guardados y Markdown), para volver a abrirlos al reiniciar."""
+        return [tab.document.path if isinstance(tab, DocumentTab) else tab.path for tab in self._tabs
+                if isinstance(tab, MarkdownTab) or (isinstance(tab, DocumentTab) and tab.document.path)]
+
     def restart(self) -> None:
         """Cierra (preguntando por los cambios sin guardar) y vuelve a abrir la aplicación."""
-        paths = [tab.document.path for tab in self.document_tabs() if tab.document.path]
+        paths = self._open_paths()
         self.restart_paths = paths
         if not self.close():
             self.restart_paths = None

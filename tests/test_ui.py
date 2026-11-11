@@ -610,11 +610,9 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     tab.zoom_reset()
 
     # Enlaces: a otro título (se queda), a otro .md (se abre en BlackPDF).
-    opened = []
-    tab.openRequested.connect(opened.append)
     tab._follow(QUrl("#detalles"))
+    assert window._current_widget() is tab, "un título del mismo documento no abre nada"
     tab._follow(QUrl("otro.md"))
-    assert opened and Path(opened[0][0]).name == "otro.md"
     other = window._current_widget()
     assert isinstance(other, MarkdownTab) and Path(other.path).name == "otro.md"
     window.close_current_tab()
@@ -1881,3 +1879,127 @@ def test_fullscreen_keeps_bars_hidden_in_other_tabs(qapp, window, tmp_path):
     pump(qapp, 0.1)
     for _ in paths:
         window.close_current_tab()
+
+def test_markdown_view_review_fixes(qapp, window, tmp_path, monkeypatch):
+    """Lo que encontró la revisión de la vista de Markdown, cada cosa con su caso."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtGui import QDesktopServices, QImage
+
+    from blackpdf.ui.markdown_view import ZOOM_STEPS, MarkdownTab
+    from blackpdf.ui.widgets import Toast
+
+    picture = QImage(1600, 400, QImage.Format.Format_RGB32)
+    picture.fill(0x3366AA)
+    picture.save(str(tmp_path / "ancha.png"))
+    (tmp_path / "instalar.exe").write_bytes(b"MZ")
+    (tmp_path / "otro.md").write_text("# Otro\n\n" + "relleno\n\n" * 60 + "## Final\n\nfin\n", encoding="utf-8")
+    path = tmp_path / "doc.md"
+    path.write_text('<h1 align="center">Título en HTML</h1>\n\n# Con `código`\n\n![ancha](ancha.png)\n\n'
+                    "Debajo de la imagen.\n\n---\n\n[programa](instalar.exe) [otro](otro.md#final)\n", encoding="utf-8")
+    window.open_files([str(path)])
+    tab = window._current_widget()
+    assert isinstance(tab, MarkdownTab)
+    pump(qapp, 0.2)
+    browser, document = tab.browser, tab.browser.document()
+
+    def fragment_sizes():
+        found, block = {}, document.begin()
+        while block.isValid():
+            fragments = block.begin()
+            while not fragments.atEnd():
+                fragment = fragments.fragment()
+                if fragment.isValid() and fragment.text().strip():
+                    found[fragment.text().strip()] = fragment.charFormat().font().pixelSize()
+                fragments += 1
+            block = block.next()
+        return found
+
+    # Títulos en HTML y código en un título: siguen el zoom y el código va a la medida del título.
+    normal = fragment_sizes()
+    assert normal["código"] >= normal["Título en HTML"] * 0.8, "el código, a la medida del título"
+    tab._set_zoom(ZOOM_STEPS.index(2.0))
+    double = fragment_sizes()
+    assert double["Título en HTML"] > normal["Título en HTML"] * 1.5
+    tab.zoom_reset()
+
+    # Sin hueco de más bajo la imagen (antes, más de la mitad de su altura).
+    cursor = browser.document().find("Debajo de la imagen")
+    image_block = cursor.block().previous()
+    gap = (document.documentLayout().blockBoundingRect(cursor.block()).top()
+           - document.documentLayout().blockBoundingRect(image_block).bottom())
+    assert gap < 40, f"hueco bajo la imagen: {gap}"
+
+    # La línea horizontal, con el color de los bordes del tema.
+    assert theme_color_in_document(document, "border")
+
+    # Ajustado al ancho, estrechando poco a poco no se sale nada.
+    for width in (tab.width() - 10, tab.width() - 25, tab.width() - 37):
+        tab.resize(width, tab.height())
+        pump(qapp, 0.3)
+        assert document.documentLayout().documentSize().width() <= browser.viewport().width() + 1
+
+    # Un enlace a un programa no lo ejecuta; uno a otro .md con su título, sí lo abre y va a él.
+    opened, toasts = [], []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url))
+    monkeypatch.setattr(Toast, "show_message", classmethod(lambda cls, parent, text, *a, **k: toasts.append(text)))
+    tab._follow(QUrl("instalar.exe"))
+    assert not opened and toasts and "seguridad" in toasts[0]
+    tab._follow(QUrl("otro.md#final"))
+    other = window._current_widget()
+    assert isinstance(other, MarkdownTab) and Path(other.path).name == "otro.md"
+    pump(qapp, 0.3)
+    assert other.browser.verticalScrollBar().value() > 0, "va al título del enlace"
+    window.close_current_tab()
+    window.tab_bar.setCurrentIndex(window._tabs.index(tab))
+
+    # Borrado y vuelto a crear (git checkout): se sigue actualizando.
+    path.unlink()
+    pump(qapp, 0.4)
+    path.write_text("# Vuelto a crear\n", encoding="utf-8")
+    assert wait_until(qapp, lambda: "Vuelto a crear" in browser.toPlainText(), 10)
+
+    # Búsqueda: Mayús+Intro va hacia atrás y Esc la cierra aunque el foco esté en el texto.
+    path.write_text("uno dos uno tres uno\n", encoding="utf-8")
+    assert wait_until(qapp, lambda: "tres" in browser.toPlainText(), 10)
+    tab.find()
+    tab.find_edit.setText("uno")
+    first = browser.textCursor().selectionStart()
+    tab.find_next()
+    second = browser.textCursor().selectionStart()
+    tab.find_next(backwards=True)
+    assert second > first and browser.textCursor().selectionStart() == first
+    browser.setFocus()
+    QApplication.sendEvent(browser, QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+    tab._close_find()
+    assert not tab.find_edit.isVisible()
+
+    # Con un .md delante, la paleta ofrece sus órdenes, y al reiniciar se vuelve a abrir.
+    names = [command.title for command in window._commands()]
+    assert "Exportar a PDF" in names and "Buscar en el texto" in names
+    assert tab.path in window._open_paths()
+
+    # Demasiado grande: lo dice.
+    from blackpdf.core.markdown import MAX_BYTES
+
+    path.write_bytes(b"a" * (MAX_BYTES + 10))
+    assert wait_until(qapp, lambda: "demasiado grande" in browser.toPlainText(), 10)
+    window.close_current_tab()
+
+
+def theme_color_in_document(document, name) -> bool:
+    """Alguna celda del documento pintada con ese color del tema (las líneas son tablas de 1 px)."""
+    from PySide6.QtGui import QTextCursor
+
+    from blackpdf.ui import theme
+
+    wanted = theme.color(name).name().lower()
+    block = document.begin()
+    while block.isValid():
+        table = QTextCursor(block).currentTable()
+        if table is not None:
+            for row in range(table.rows()):
+                for column in range(table.columns()):
+                    if table.cellAt(row, column).format().background().color().name().lower() == wanted:
+                        return True
+        block = block.next()
+    return False
