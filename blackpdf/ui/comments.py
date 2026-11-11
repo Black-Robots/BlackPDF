@@ -339,6 +339,7 @@ class NoteBubble(FloatingPanel):
         self.meta.setText(comment.modified)
         self.meta.setVisible(bool(comment.modified))
         self.body.setText(comment.content)
+        self.body.setVisible(bool(comment.content))
         count = CommentsPanel._count_replies(comment)
         self.replies.setText(self.tr("{0} respuestas").format(count) if count > 1
                              else self.tr("1 respuesta") if count == 1 else "")

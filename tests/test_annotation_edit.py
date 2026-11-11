@@ -356,3 +356,14 @@ def test_text_box_background_and_border_have_their_own_colors():
     info = edit.describe(page, xref)
     assert info.border is None and info.fill is None
     assert edge_and_inside() == ((255, 255, 255), (255, 255, 255)), "ni recuadro ni fondo"
+
+
+def test_replies_are_not_picked_on_the_page():
+    """Una respuesta va en el sitio de su comentario: un clic ahí elige el comentario."""
+    doc, page = _page(0, crop=False)
+    note = annots.add_note(page, (100, 100), "Hola").xref
+    reply = comments.add_reply(page, note, "respuesta", "Ana")
+    page = doc[0]
+    xrefs = [target.xref for target in edit.targets(page)]
+    assert note in xrefs and reply not in xrefs
+    assert edit.pick(edit.targets(page), (105, 105)) == note

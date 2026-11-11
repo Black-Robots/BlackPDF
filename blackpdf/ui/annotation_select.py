@@ -308,6 +308,7 @@ class AnnotationEditor(QObject):
             if drag.mode not in ("start", "end"):
                 drag.image = self._render_ghost()
             self._hide_bar()
+            self.close_bubble()  # se mueve la nota: lo desplegado no se queda atrás
         drag.current = self._page_point(event.position())
         drag.shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         self.tool.update()
@@ -399,12 +400,18 @@ class AnnotationEditor(QObject):
             return
         bubble.adjustSize()
         panel = bubble.panel_rect()
-        x = icon.right() + 8 - panel.left()
-        if x + panel.right() > area.width() - 4:
-            x = icon.left() - 8 - panel.right()
-        x = max(4 - panel.left(), x)
         top = self.viewer.top_inset + 4 - panel.top()
-        y = min(max(icon.top() - panel.top(), top), area.height() - panel.bottom() - 4)
+        right = icon.right() + 8 - panel.left()
+        left = icon.left() - 8 - panel.right()
+        if right + panel.right() <= area.width() - 4:
+            x, y = right, icon.top() - panel.top()
+        elif left + panel.left() >= 4:
+            x, y = left, icon.top() - panel.top()
+        else:
+            # Ni a un lado ni al otro (ventana estrecha): debajo de la nota, sin taparla.
+            x = min(max(4 - panel.left(), icon.center().x() - panel.center().x()), area.width() - panel.right() - 4)
+            y = icon.bottom() + 6 - panel.top()
+        y = min(max(y, top), area.height() - panel.bottom() - 4)
         bubble.move(int(x), int(max(y, top)))
         bubble.show()
         bubble.raise_()

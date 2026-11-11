@@ -187,6 +187,8 @@ def _target(page: pymupdf.Page, annot: pymupdf.Annot) -> Target | None:
     kind = annot.type[1]
     if kind not in EDITABLE or _flags(annot) & _HIDDEN:
         return None
+    if annot.irt_xref:
+        return None  # una respuesta va en el sitio de su comentario: se elige el comentario, no ella
     rect = annotations.to_visual_rect(page, annot.rect).normalize()
     if kind in MARKUP:
         vertices = annot.vertices or []

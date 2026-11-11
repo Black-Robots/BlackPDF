@@ -989,12 +989,20 @@ def test_clicking_a_note_shows_its_comment(qapp, opened):
     pump(qapp, 0.1)
     bubble.closed.emit()
     assert not bubble.isVisible(), "y con su ×"
+    # Con respuestas, el clic sigue siendo de la nota (no de la última respuesta, que está en su sitio).
+    from blackpdf.core import comments as core_comments
+
+    tab.document.edit("r", lambda doc: core_comments.add_reply(doc[0], note, "Visto", "Luis"))
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, icon)
+    pump(qapp, 0.1)
+    assert editor.key == (0, note) and bubble.body.text() == "Ojo con esta cifra" and bubble.replies.isVisible()
+    bubble.closed.emit()
     # Doble clic: al panel, con su tarjeta marcada.
     QTest.mouseDClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, icon)
     pump(qapp, 0.4)
     assert tab.comments_button.isChecked() and tab.comments.current_comment() == note and not bubble.isVisible()
     cards = tab.comments.body.findChildren(CommentCard)
-    assert [card.comment.kind for card in cards] == ["Text"], "ni el resaltado ni la flecha salen en comentarios"
+    assert {card.comment.kind for card in cards} == {"Text"}, "ni el resaltado ni la flecha salen en comentarios"
 
 
 def test_add_a_note_from_the_comments_panel(qapp, opened):
