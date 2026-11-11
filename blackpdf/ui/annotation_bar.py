@@ -521,13 +521,15 @@ class AnnotationBar(FloatingPanel):
         if not options.isVisible():
             return
         parent = options.parentWidget()
+        limit = getattr(self, "_right_limit", None)
         if parent is not None:
-            options.fit(parent.width() - 8)
+            limit = parent.width() if limit is None else min(limit, parent.width())
+            options.fit(limit - 8)
         options.adjustSize()
         bar = self.geometry()
         x = bar.center().x() - options.width() // 2
         if parent is not None:
-            x = max(0, min(x, parent.width() - options.width()))
+            x = max(0, min(x, limit - options.width()))
         # Pegada debajo: el panel visible de la franja empieza 6 px bajo el de la barra.
         y = int(bar.top() + self.panel_rect().bottom() + 6 - (options.panel_rect().top()))
         options.move(x, y)
@@ -545,9 +547,23 @@ class AnnotationBar(FloatingPanel):
         super().hideEvent(event)
         self.options.hide()
 
-    def place(self, area_width: int, top: int, animate: bool = False) -> None:
+    def needed_width(self, limit: int) -> int:
+        """Lo que ocupan a lo ancho la barra y, si está, su franja de opciones (recogida, si hace falta, para
+        caber en `limit`)."""
         self.adjustSize()
-        target = QPoint(max(0, (area_width - self.width()) // 2), top - SHADOW_TOP)
+        width = self.width()
+        if not self.options.isHidden():
+            self.options.fit(limit - 8)
+            self.options.adjustSize()
+            width = max(width, self.options.width())
+        return width
+
+    def place(self, area_width: int, top: int, animate: bool = False, right: int | None = None) -> None:
+        """Centrada en el visor o, con `right`, en el hueco que queda a su izquierda (la búsqueda va a la derecha)."""
+        self.adjustSize()
+        self._right_limit = right
+        span = right if right is not None else area_width
+        target = QPoint(max(0, (span - self.width()) // 2), top - SHADOW_TOP)
         if animate:
             self._slide.stop()
             self._slide.setStartValue(QPoint(target.x(), top - 16))

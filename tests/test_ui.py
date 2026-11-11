@@ -4981,3 +4981,22 @@ def test_empty_text_box_fits_its_hint(qapp, opened):
     margin = editor.document().rootFrame().frameFormat().leftMargin()
     assert margin + hint <= editor._box_px.right() + 1, "el aviso cabe dentro del cuadro"
     QTest.keyClick(editor, Qt.Key.Key_Escape)
+
+
+def test_search_bar_stays_top_right_beside_the_drawing_bar(qapp, window, opened):
+    _, tab, _ = opened
+    window.resize(1400, 800)
+    tab.set_comments_visible(False)
+    pump(qapp, 0.4)
+    tab.set_tool("text")
+    tab.find()
+    pump(qapp, 0.3)
+    search, bar, strip = tab.search_bar.geometry(), tab.annotation_bar.geometry(), tab.annotation_bar.options.geometry()
+    assert search.top() == bar.top(), "a la misma altura que la barra de dibujo, no debajo"
+    assert bar.right() < search.left() and strip.right() < search.left(), "sin taparse"
+    tab.search_bar.close_bar()
+    pump(qapp, 0.2)
+    centered = tab.annotation_bar.geometry()
+    area = tab.area.width()
+    assert abs(centered.center().x() - area / 2) < 20, "al cerrar la búsqueda, la barra vuelve al centro"
+    tab.set_tool("select")

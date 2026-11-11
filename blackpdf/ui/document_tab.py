@@ -125,18 +125,30 @@ class ViewerArea(QWidget):
     def layout_overlays(self, animate: bool = False) -> None:
         # isHidden y no isVisible: con la pestaña aún sin mostrar, isVisible es falso y la barra se quedaba
         # donde estuviera (pegada a la izquierda) hasta cerrarla y abrirla.
-        if self.annotation_bar is not None and not self.annotation_bar.isHidden():
-            self.annotation_bar.set_compact(self.annotation_bar.full_width() > self.width() - 32)
-            self.annotation_bar.place(self.width() - 14, 12, animate)
-        if self.search_bar is not None and not self.search_bar.isHidden():
-            bar = self.search_bar
-            bar.adjustSize()
-            width = min(max(bar.sizeHint().width(), 408), self.width() - 4)
-            bar.resize(width, bar.height())
+        drawing = self.annotation_bar is not None and not self.annotation_bar.isHidden()
+        searching = self.search_bar is not None and not self.search_bar.isHidden()
+        search_width = 0
+        if searching:
+            self.search_bar.adjustSize()
+            search_width = min(max(self.search_bar.sizeHint().width(), 408), self.width() - 4)
+            self.search_bar.resize(search_width, self.search_bar.height())
+        side_by_side = False
+        if drawing:
+            bar = self.annotation_bar
+            # La búsqueda siempre arriba a la derecha: la barra de dibujo se aparta a su izquierda si caben las dos
+            # (compactándose y recogiendo los colores de la franja si hace falta).
+            right = self.width() - search_width - 10 - 12
+            if searching:
+                bar.set_compact(bar.full_width() > right)
+                side_by_side = bar.needed_width(right) <= right
+            if not side_by_side:
+                bar.set_compact(bar.full_width() > self.width() - 32)
+            bar.place(self.width() - 14, 12, animate, right=right if side_by_side else None)
+        if searching:
             top = 12
-            if self.annotation_bar is not None and not self.annotation_bar.isHidden():
-                top = self.annotation_bar.bottom() + 10
-            bar.move(self.width() - width - 10, top - SHADOW_TOP)
+            if drawing and not side_by_side:
+                top = self.annotation_bar.bottom() + 10  # sin sitio al lado (ventana estrecha): debajo
+            self.search_bar.move(self.width() - search_width - 10, top - SHADOW_TOP)
 
 
 class SignatureBanner(QFrame):
@@ -321,6 +333,7 @@ class DocumentTab(QWidget):
         self.search_bar.closed.connect(lambda: self.search_button.setChecked(False))
         self.search_bar.redactRequested.connect(self.redact_search_results)
         self.search_bar.resized.connect(lambda: self.area.layout_overlays())
+        self.search_bar.closed.connect(lambda: self.area.layout_overlays())  # la barra de dibujo vuelve al centro
         self.search_bar.ocrRequested.connect(lambda: self.request_tool("ocr"))
         self.area.search_bar = self.search_bar
 
