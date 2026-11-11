@@ -1876,6 +1876,64 @@ def test_fit_width_ignores_one_odd_wide_page(qapp, window, tmp_path):
     window.close_current_tab()
 
 
+def test_side_panel_slides_smoothly_and_zoom_follows(qapp, window, tmp_path):
+    path = tmp_path / "doc.pdf"
+    build_pdf(3).save(path)
+    window.resize(1200, 800)
+    window.open_files([str(path)])
+    tab = window.current_tab()
+    pump(qapp, 0.4)
+    if tab.splitter.sizes()[0] < 20:
+        tab.toggle_sidebar()
+        pump(qapp, 0.4)
+    tab.viewer.set_fit_mode("width")
+    pump(qapp, 0.3)
+    start_width, start_zoom = tab.splitter.sizes()[0], tab.viewer.zoom
+    widths, zooms = [], []
+    tab.toggle_sidebar()
+    deadline = time.time() + 0.5
+    while time.time() < deadline:
+        qapp.processEvents()
+        widths.append(tab.splitter.sizes()[0])
+        zooms.append(tab.viewer.zoom)
+        time.sleep(0.005)
+    # Antes se quedaba en su ancho mínimo toda la animación y desaparecía de golpe al final.
+    middle = [w for w in widths if 0 < w < start_width]
+    assert len(set(middle)) >= 3, widths
+    assert widths[-1] == 0
+    # El ajuste al ancho acompaña al panel, sin saltar al final.
+    assert len({round(z, 3) for z in zooms if start_zoom < z < zooms[-1]}) >= 2, zooms
+    assert tab.renderer.fallback_tiles(0, False, 1)[1], "lo ya renderizado sirve mientras llega la escala nueva"
+
+    # Abrir los adjuntos mientras se cierra sigue desde donde iba, sin volver a 0 de golpe.
+    tab.toggle_sidebar()
+    pump(qapp, 0.4)
+    tab.toggle_sidebar()
+    pump(qapp, 0.06)
+    closing = tab.splitter.sizes()[0]
+    tab.show_attachments()
+    qapp.processEvents()
+    assert tab.splitter.sizes()[0] >= closing - 30
+    pump(qapp, 0.5)
+    tab.toggle_sidebar()
+    pump(qapp, 0.5)
+
+    # Un segundo F4 a mitad de la animación la invierte.
+    tab.toggle_sidebar()
+    pump(qapp, 0.06)
+    tab.toggle_sidebar()
+    pump(qapp, 0.5)
+    assert tab.splitter.sizes()[0] == 0
+    # Ya plegado, cambiar el tamaño de la ventana no lo vuelve a sacar.
+    window.resize(1000, 760)
+    pump(qapp, 0.3)
+    assert tab.splitter.sizes()[0] == 0
+    tab.toggle_sidebar()
+    pump(qapp, 0.5)
+    assert tab.splitter.sizes()[0] >= tab.sidebar.minimumSizeHint().width()
+    window.close_current_tab()
+
+
 def test_fullscreen_keeps_bars_hidden_in_other_tabs(qapp, window, tmp_path):
     paths = []
     for name in ("a.pdf", "b.pdf"):

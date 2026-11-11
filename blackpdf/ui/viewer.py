@@ -119,6 +119,8 @@ class PdfViewer(QAbstractScrollArea):
         self._refit_timer.setSingleShot(True)
         self._refit_timer.setInterval(30)
         self._refit_timer.timeout.connect(self._apply_fit)
+        self._held = False
+        self._fitting = False
 
         model.changed.connect(self._on_model_changed)
         model.layersChanged.connect(self.viewport().update)
@@ -286,7 +288,7 @@ class PdfViewer(QAbstractScrollArea):
             target = QPointF(rect.left() + hit.point.x() * self.scale, rect.top() + hit.point.y() * self.scale)
             self.horizontalScrollBar().setValue(int(round(target.x() - anchor.x())))
             self.verticalScrollBar().setValue(int(round(target.y() - anchor.y())))
-        self.renderer.clear_tiles()
+        self.renderer.keep_latest_scale()
         self.zoomChanged.emit(self._zoom)
         self._update_current_page()
         self._tool_viewport_changed()
@@ -351,7 +353,7 @@ class PdfViewer(QAbstractScrollArea):
         if hit is not None:
             rect = self._rects[hit.page]
             self.verticalScrollBar().setValue(int(round(rect.top() + hit.point.y() * self.scale - before)))
-        self.renderer.clear_tiles()
+        self.renderer.keep_latest_scale()
         self.zoomChanged.emit(self._zoom)
         self._tool_viewport_changed()
         self.viewport().update()
@@ -676,9 +678,32 @@ class PdfViewer(QAbstractScrollArea):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._relayout()
-        if self._fit:
+        if self._fit and self._held and not self._fitting:
+            # Mientras se abre o cierra un panel, el ajuste acompaña al ancho fotograma a fotograma.
+            self._fitting = True
+            try:
+                self._apply_fit()
+            finally:
+                self._fitting = False
+        elif self._fit:
             self._refit_timer.start()
         self._tool_viewport_changed()
+
+    def hold_renders(self, hold: bool) -> None:
+        """Para animaciones del tamaño del visor (abrir o cerrar un panel lateral).
+
+        Mientras dura no se renderiza nada: la página se pinta escalando lo que ya había, y al soltar
+        se renderiza una sola vez a la escala final. Renderizar cada escala intermedia, en el hilo de
+        la interfaz, se comería el tiempo de los fotogramas y daría tirones.
+        """
+        if hold == self._held:
+            return
+        self._held = hold
+        if not hold:
+            if self._fit:
+                self._refit_timer.stop()
+                self._apply_fit()
+            self.viewport().update()
 
     def scrollContentsBy(self, dx: int, dy: int) -> None:
         self._update_current_page()
@@ -739,6 +764,19 @@ class PdfViewer(QAbstractScrollArea):
                         tiles.append(tile)
             if missing and thumb is not None:
                 painter.drawImage(rect, thumb)
+            if missing:
+                # Lo ya renderizado a otra escala, estirado, se ve mucho mejor que la miniatura.
+                old_scale, old_tiles = self.renderer.fallback_tiles(index, self._night, scale_key)
+                factor = scale_key / old_scale if old_scale else 0.0
+                for tile in old_tiles:
+                    target = QRectF(
+                        rect.left() + tile.rect.x() * factor / dpr,
+                        rect.top() + tile.rect.y() * factor / dpr,
+                        tile.rect.width() * factor / dpr,
+                        tile.rect.height() * factor / dpr,
+                    )
+                    if target.intersects(view):
+                        painter.drawImage(target, tile.image)
             for tile in tiles:
                 target = QRectF(
                     rect.left() + tile.rect.x() / dpr,
@@ -751,7 +789,7 @@ class PdfViewer(QAbstractScrollArea):
             self._paint_models(painter, index, rect)
 
         requests.sort(key=lambda item: item[0])
-        self.renderer.request_tiles([(key, device_scale) for _, key in requests])
+        self.renderer.request_tiles([] if self._held else [(key, device_scale) for _, key in requests])
 
     def _paint_shadow(self, painter: QPainter, rect: QRectF, color: QColor) -> None:
         painter.save()

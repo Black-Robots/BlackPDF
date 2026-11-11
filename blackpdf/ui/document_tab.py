@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPoint, QRect, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtGui import QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
@@ -210,10 +210,14 @@ class DocumentTab(QWidget):
 
         self._sidebar_anim = QVariantAnimation(self)
         self._sidebar_anim.setDuration(theme.ANIMATION_MS)
+        self._sidebar_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._sidebar_anim.valueChanged.connect(self._apply_sidebar_width)
+        self._sidebar_anim.finished.connect(lambda: self._panel_animation_done(self.sidebar, left=True))
         self._comments_anim = QVariantAnimation(self)
         self._comments_anim.setDuration(theme.ANIMATION_MS)
+        self._comments_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         self._comments_anim.valueChanged.connect(lambda width: self._set_panel_widths(right=width))
+        self._comments_anim.finished.connect(lambda: self._panel_animation_done(self.comments_frame, left=False))
 
         self.viewer.zoomChanged.connect(self._on_zoom)
         self.viewer.currentPageChanged.connect(self._on_page)
@@ -493,10 +497,10 @@ class DocumentTab(QWidget):
         """Abre el panel lateral en la pestaña de adjuntos."""
         if self._organizing:
             self.set_organize_mode(False)
-        if self.splitter.sizes()[0] < 20:
+        if not self._sidebar_open():
             settings().sidebar_visible = True
             self.sidebar_button.setChecked(True)
-            self._animate_sidebar(0, self._sidebar_width)
+            self._animate_sidebar(self.splitter.sizes()[0], self._sidebar_width)
         self.sidebar_switch.set_value("attachments")
 
     def _layers_count_changed(self, count: int) -> None:
@@ -513,10 +517,10 @@ class DocumentTab(QWidget):
             return
         if self._organizing:
             self.set_organize_mode(False)
-        if self.splitter.sizes()[0] < 20:
+        if not self._sidebar_open():
             settings().sidebar_visible = True
             self.sidebar_button.setChecked(True)
-            self._animate_sidebar(0, self._sidebar_width)
+            self._animate_sidebar(self.splitter.sizes()[0], self._sidebar_width)
         self.sidebar_switch.set_value("layers")
 
     def _refresh_attachments_badge(self) -> None:
@@ -535,7 +539,7 @@ class DocumentTab(QWidget):
 
     def toggle_attachments(self) -> None:
         """El clip de la barra: abre los adjuntos y, si ya se están viendo, cierra el panel lateral."""
-        if (self.splitter.sizes()[0] >= 20 and not self._organizing
+        if (self._sidebar_open() and not self._organizing
                 and self.sidebar_switch.value() == "attachments"):
             self.toggle_sidebar()
         else:
@@ -584,10 +588,8 @@ class DocumentTab(QWidget):
         self._comments_shown = visible
         settings().comments_visible = visible
         self.comments_button.setChecked(visible)
-        self._comments_anim.stop()
-        self._comments_anim.setStartValue(self.splitter.sizes()[2])
-        self._comments_anim.setEndValue(self._comments_width if visible else 0)
-        self._comments_anim.start()
+        self._animate_panel(self._comments_anim, self.comments_frame, self.splitter.sizes()[2],
+                            self._comments_width if visible else 0)
 
     def _sidebar_view_changed(self, key: str) -> None:
         pages = key == "pages"
@@ -697,7 +699,8 @@ class DocumentTab(QWidget):
                 self.viewer.tool.cancel()
             if self.search_bar.isVisible():
                 self.search_bar.close_bar()
-            self._sidebar_before_organize = self.splitter.sizes()[0] > 20
+            self._sidebar_before_organize = self._sidebar_open()
+            self._stop_panel_animations()
             self.organizer.select_pages(self.thumbnails.selected_pages() or [self.viewer.current_page])
             self.view_stack.setCurrentWidget(self.organizer_panel)
             self._set_panel_widths(left=0, right=0)
@@ -973,24 +976,59 @@ class DocumentTab(QWidget):
     # Panel lateral, barras y modos
     # ======================================================================
     def toggle_sidebar(self) -> None:
-        if self.leave_organize() and self.splitter.sizes()[0] >= 20:
+        if self.leave_organize() and self._sidebar_open():
             self.sidebar_button.setChecked(True)
             return
-        visible = self.splitter.sizes()[0] < 20
+        visible = not self._sidebar_open()
         settings().sidebar_visible = visible
         self.sidebar_button.setChecked(visible)
-        start = self.splitter.sizes()[0]
-        end = self._sidebar_width if visible else 0
-        self._sidebar_anim.stop()
-        self._sidebar_anim.setStartValue(start)
-        self._sidebar_anim.setEndValue(end)
-        self._sidebar_anim.start()
+        self._animate_sidebar(self.splitter.sizes()[0], self._sidebar_width if visible else 0)
+
+    def _sidebar_open(self) -> bool:
+        """Si el panel lateral está abierto o abriéndose (un segundo F4 a mitad de animación la invierte)."""
+        if self._sidebar_anim.state() == QAbstractAnimation.State.Running:
+            return self._sidebar_anim.endValue() > 0
+        return self.splitter.sizes()[0] >= 20
+
+    def _stop_panel_animations(self) -> None:
+        for animation, panel, left in ((self._sidebar_anim, self.sidebar, True),
+                                       (self._comments_anim, self.comments_frame, False)):
+            if animation.state() == QAbstractAnimation.State.Running:
+                animation.stop()
+                self._panel_animation_done(panel, left)
 
     def _animate_sidebar(self, start: int, end: int) -> None:
-        self._sidebar_anim.stop()
-        self._sidebar_anim.setStartValue(start)
-        self._sidebar_anim.setEndValue(end)
-        self._sidebar_anim.start()
+        self._animate_panel(self._sidebar_anim, self.sidebar, start, end)
+
+    def _animate_panel(self, animation: QVariantAnimation, panel: QWidget, start: int, end: int) -> None:
+        """Abre o cierra un panel del divisor con un movimiento continuo.
+
+        QSplitter no deja un panel entre 1 px y su ancho mínimo: lo dejaría quieto toda la animación
+        y al final desaparecería de golpe. Mientras dura, el panel puede tener cualquier ancho y su
+        contenido se queda con el ancho final, recortado, en vez de aplastarse.
+        """
+        animation.stop()
+        if end > 0:
+            end = max(end, panel.minimumSizeHint().width())
+        layout = panel.layout()
+        layout.setEnabled(True)
+        layout.setGeometry(QRect(0, 0, max(start, end), panel.height()))
+        layout.setEnabled(False)
+        panel.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.viewer.hold_renders(True)
+        animation.setStartValue(start)
+        animation.setEndValue(end)
+        animation.start()
+
+    def _panel_animation_done(self, panel: QWidget, left: bool) -> None:
+        panel.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        panel.layout().setEnabled(True)
+        width = self.splitter.sizes()[0 if left else 2]
+        # Con su ancho mínimo de nuevo en vigor, el divisor vuelve a plegarlo del todo si quedó a 0.
+        self._set_panel_widths(**{"left" if left else "right": width})
+        panel.layout().activate()
+        if not any(a.state() == QAbstractAnimation.State.Running for a in (self._sidebar_anim, self._comments_anim)):
+            self.viewer.hold_renders(False)
 
     def _apply_sidebar_width(self, width) -> None:
         self._set_panel_widths(left=width)

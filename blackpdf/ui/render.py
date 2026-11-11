@@ -8,6 +8,7 @@ lo visible; mientras tanto se muestra una miniatura escalada.
 
 from __future__ import annotations
 
+import math
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -107,6 +108,29 @@ class PageRenderer(QObject):
     def clear_tiles(self) -> None:
         self._tiles.clear()
         self._tile_bytes = 0
+
+    def keep_latest_scale(self) -> None:
+        """Al cambiar de zoom: conserva solo las teselas de la última escala usada.
+
+        El visor las pinta escaladas mientras llegan las de la escala nueva, en vez de la miniatura
+        borrosa; así el zoom y el ajuste al abrir un panel no pasan por un borrón.
+        """
+        if not self._tiles:
+            return
+        latest = next(reversed(self._tiles))
+        for key in [k for k in self._tiles if (k.scale, k.night) != (latest.scale, latest.night)]:
+            self._tile_bytes -= self._tiles.pop(key).image.sizeInBytes()
+
+    def fallback_tiles(self, page: int, night: bool, scale: int) -> tuple[int, list[Tile]]:
+        """Teselas ya hechas de la página a otra escala (la más cercana a ``scale``), para pintarlas escaladas."""
+        by_scale: dict[int, list[Tile]] = {}
+        for key, tile in self._tiles.items():
+            if key.page == page and key.night == night and key.scale != scale:
+                by_scale.setdefault(key.scale, []).append(tile)
+        if not by_scale or scale <= 0:
+            return 0, []
+        best = min(by_scale, key=lambda s: abs(math.log(s / scale)))
+        return best, by_scale[best]
 
     def _display_list(self, index: int) -> pymupdf.DisplayList:
         dl = self._lists.get(index)
