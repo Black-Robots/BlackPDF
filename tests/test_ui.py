@@ -973,12 +973,26 @@ def test_clicking_a_note_shows_its_comment(qapp, opened):
     assert editor.info.kind == "Line" and editor.bar.isVisible()
     assert not tab.comments_button.isChecked()
 
-    # La nota: el panel se abre con su tarjeta marcada.
-    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-                     tab.viewer.page_to_viewport(0, QPointF(108, 408)).toPoint())
+    # La nota: un clic despliega lo que dice junto a ella, sin abrir el panel; otro clic lo recoge.
+    icon = tab.viewer.page_to_viewport(0, QPointF(108, 408)).toPoint()
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, icon)
+    pump(qapp, 0.2)
+    bubble = editor._bubble
+    assert editor.info.kind == "Text" and not editor.bar.isVisible(), "una nota no tiene barra"
+    assert bubble.isVisible() and bubble.body.text() == "Ojo con esta cifra" and not tab.comments_button.isChecked()
+    note_rect = tab.viewer.page_rect_to_viewport(0, QRectF(100, 400, 18, 18))
+    assert bubble.geometry().left() + bubble.panel_rect().left() >= note_rect.right(), "a su lado, sin taparla"
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, icon)
+    pump(qapp, 0.1)
+    assert not bubble.isVisible(), "otro clic lo recoge"
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, icon)
+    pump(qapp, 0.1)
+    bubble.closed.emit()
+    assert not bubble.isVisible(), "y con su ×"
+    # Doble clic: al panel, con su tarjeta marcada.
+    QTest.mouseDClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, icon)
     pump(qapp, 0.4)
-    assert editor.info.kind == "Text" and not editor.bar.isVisible(), "una nota no tiene barra: se edita en el panel"
-    assert tab.comments_button.isChecked() and tab.comments.current_comment() == note
+    assert tab.comments_button.isChecked() and tab.comments.current_comment() == note and not bubble.isVisible()
     cards = tab.comments.body.findChildren(CommentCard)
     assert [card.comment.kind for card in cards] == ["Text"], "ni el resaltado ni la flecha salen en comentarios"
 

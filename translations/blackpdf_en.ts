@@ -203,54 +203,54 @@
     <context>
         <name>AnnotationEditor</name>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="419" />
-            <location filename="../blackpdf/ui/annotation_select.py" line="600" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="491" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="672" />
             <source>Duplicar anotación</source>
             <translation>Duplicate annotation</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="424" />
-            <location filename="../blackpdf/ui/annotation_select.py" line="568" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="496" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="640" />
             <source>Mover anotación</source>
             <translation>Move annotation</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="427" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="499" />
             <source>Cambiar la línea</source>
             <translation>Change line</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="432" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="504" />
             <source>Cambiar el tamaño</source>
             <translation>Resize</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="577" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="649" />
             <source>Cambiar el estilo</source>
             <translation>Change style</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="584" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="656" />
             <source>Borrar anotación</source>
             <translation>Delete annotation</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="593" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="665" />
             <source>No se ha podido cambiar la anotación.</source>
             <translation>The annotation couldn't be changed.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="641" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="713" />
             <source>Pegar anotación</source>
             <translation>Paste annotation</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="647" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="719" />
             <source>Lo copiado no se puede pegar aquí.</source>
             <translation>What you copied can't be pasted here.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="696" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="768" />
             <source>Cambiar el texto</source>
             <translation>Edit text</translation>
         </message>
@@ -258,62 +258,62 @@
     <context>
         <name>AnnotationStyleBar</name>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="765" />
-            <location filename="../blackpdf/ui/annotation_select.py" line="798" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="838" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="871" />
             <source>Color</source>
             <translation>Color</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="768" />
-            <location filename="../blackpdf/ui/annotation_select.py" line="803" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="841" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="876" />
             <source>Relleno</source>
             <translation>Fill</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="771" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="844" />
             <source>Recuadro</source>
             <translation>Border</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="773" />
-            <location filename="../blackpdf/ui/annotation_select.py" line="829" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="846" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="902" />
             <source>Grosor del trazo</source>
             <translation>Stroke width</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="775" />
-            <location filename="../blackpdf/ui/annotation_select.py" line="834" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="848" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="907" />
             <source>Opacidad</source>
             <translation>Opacity</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="777" />
-            <location filename="../blackpdf/ui/annotation_select.py" line="839" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="850" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="912" />
             <source>Tamaño del texto</source>
             <translation>Text size</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="780" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="853" />
             <source>Cambiar el texto (Intro)</source>
             <translation>Edit text (Enter)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="782" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="855" />
             <source>Duplicar (o arrastrar con Ctrl)</source>
             <translation>Duplicate (or drag with Ctrl)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="784" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="857" />
             <source>Borrar (Supr)</source>
             <translation>Delete (Del)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="798" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="871" />
             <source>Color del texto</source>
             <translation>Text color</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/annotation_select.py" line="803" />
+            <location filename="../blackpdf/ui/annotation_select.py" line="876" />
             <source>Fondo</source>
             <translation>Background</translation>
         </message>
@@ -1311,74 +1311,74 @@
     <context>
         <name>CommentsPanel</name>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="306" />
+            <location filename="../blackpdf/ui/comments.py" line="374" />
             <source>Comentar esta página</source>
             <translation>Comment on this page</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="309" />
-            <location filename="../blackpdf/ui/comments.py" line="498" />
-            <location filename="../blackpdf/ui/comments.py" line="518" />
+            <location filename="../blackpdf/ui/comments.py" line="377" />
+            <location filename="../blackpdf/ui/comments.py" line="566" />
+            <location filename="../blackpdf/ui/comments.py" line="586" />
             <source>Añadir nota</source>
             <translation>Add note</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="310" />
+            <location filename="../blackpdf/ui/comments.py" line="378" />
             <source>Haz clic en la página donde quieras la nota (N)</source>
             <translation>Click on the page where you want the note (N)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="392" />
+            <location filename="../blackpdf/ui/comments.py" line="460" />
             <source>Aún no hay comentarios. Añade una nota en la página o comenta esta página. Los comentarios no se imprimen ni se exportan.</source>
             <translation>No comments yet. Add a note on the page or comment on this page. Comments are never printed or exported.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="404" />
+            <location filename="../blackpdf/ui/comments.py" line="472" />
             <source>Página {0}</source>
             <translation>Page {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="469" />
+            <location filename="../blackpdf/ui/comments.py" line="537" />
             <source>Editar comentario</source>
             <translation>Edit comment</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="473" />
+            <location filename="../blackpdf/ui/comments.py" line="541" />
             <source>Responder comentario</source>
             <translation>Reply to comment</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="479" />
+            <location filename="../blackpdf/ui/comments.py" line="547" />
             <source>Color de la nota</source>
             <translation>Note color</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="483" />
+            <location filename="../blackpdf/ui/comments.py" line="551" />
             <source>Eliminar comentario</source>
             <translation>Delete comment</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="490" />
+            <location filename="../blackpdf/ui/comments.py" line="558" />
             <source>Nota en la página {0}</source>
             <translation>Note on page {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="498" />
+            <location filename="../blackpdf/ui/comments.py" line="566" />
             <source>Escribe la nota</source>
             <translation>Write the note</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="529" />
+            <location filename="../blackpdf/ui/comments.py" line="597" />
             <source>Comentario para la página {0}</source>
             <translation>Comment for page {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="529" />
+            <location filename="../blackpdf/ui/comments.py" line="597" />
             <source>Comentar</source>
             <translation>Comment</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/comments.py" line="556" />
+            <location filename="../blackpdf/ui/comments.py" line="624" />
             <source>Comentar página</source>
             <translation>Comment on page</translation>
         </message>
@@ -5079,6 +5079,39 @@ Save anyway? With “Save as” the original keeps its signatures.</translation>
             <location filename="../blackpdf/ui/model3d_window.py" line="801" />
             <source>Imagen PNG (*.png)</source>
             <translation>PNG image (*.png)</translation>
+        </message>
+    </context>
+    <context>
+        <name>NoteBubble</name>
+        <message>
+            <location filename="../blackpdf/ui/comments.py" line="319" />
+            <source>Ocultar</source>
+            <translation>Hide</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/comments.py" line="328" />
+            <source>Abrir en el panel</source>
+            <translation>Open in the panel</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/comments.py" line="329" />
+            <source>También con doble clic en la nota</source>
+            <translation>Also by double-clicking the note</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/comments.py" line="338" />
+            <source>Sin autor</source>
+            <translation>No author</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/comments.py" line="343" />
+            <source>{0} respuestas</source>
+            <translation>{0} replies</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/comments.py" line="344" />
+            <source>1 respuesta</source>
+            <translation>1 reply</translation>
         </message>
     </context>
     <context>

@@ -28,7 +28,7 @@ from . import icons, theme
 from .document import PdfDocument
 from .errors import show_error
 from .settings import settings
-from .widgets import Button, ColorButton, ColorPopup, SectionLabel, label
+from .widgets import Button, ColorButton, ColorPopup, FloatingPanel, IconButton, SectionLabel, label
 
 KIND_ICONS = {
     "Text": "message-square",
@@ -276,6 +276,74 @@ class CommentCard(QFrame):
 
     def start_edit(self) -> None:
         self._start_edit()
+
+
+def find_comment(comments: list[core_comments.Comment], xref: int) -> core_comments.Comment | None:
+    """El comentario `xref`, buscándolo también entre las respuestas."""
+    for comment in comments:
+        if comment.xref == xref:
+            return comment
+        found = find_comment(comment.replies, xref)
+        if found is not None:
+            return found
+    return None
+
+
+class NoteBubble(FloatingPanel):
+    """Lo que dice una nota, desplegado junto a su icono en la página (un clic lo abre y otro lo cierra)."""
+
+    closed = Signal()
+    panelRequested = Signal()
+
+    WIDTH = 280
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent, inner=(12, 8, 8, 10), radius=10.0)
+        self.setObjectName("NoteBubble")
+        self.setAttribute(Qt.WidgetAttribute.WA_NoMousePropagation)
+        layout = QVBoxLayout(self)
+        self.apply_margins(layout)
+        layout.setSpacing(6)
+        header = QHBoxLayout()
+        header.setSpacing(8)
+        self.dot = ColorDot("sticky-note", None, self)
+        header.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        self.author = label("", "", wrap=True)
+        self.author.setStyleSheet("font-weight: 600;")
+        names.addWidget(self.author)
+        self.meta = label("", "caption", wrap=True)
+        names.addWidget(self.meta)
+        header.addLayout(names, 1)
+        close = IconButton("x", self.tr("Ocultar"), self, size=26, icon_size=14)
+        close.clicked.connect(self.closed)
+        header.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(header)
+        self.body = label("", "body", wrap=True)
+        self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.body)
+        self.replies = label("", "caption", wrap=True)
+        layout.addWidget(self.replies)
+        more = Button(self.tr("Abrir en el panel"), "link")
+        more.setToolTip(self.tr("También con doble clic en la nota"))
+        more.clicked.connect(self.panelRequested)
+        layout.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+        self.setFixedWidth(self.WIDTH)
+        self.hide()
+
+    def set_comment(self, comment: core_comments.Comment) -> None:
+        self.dot.color = QColor.fromRgbF(*comment.color) if comment.color else None
+        self.dot.update()
+        self.author.setText(comment.author or self.tr("Sin autor"))
+        self.meta.setText(comment.modified)
+        self.meta.setVisible(bool(comment.modified))
+        self.body.setText(comment.content)
+        count = CommentsPanel._count_replies(comment)
+        self.replies.setText(self.tr("{0} respuestas").format(count) if count > 1
+                             else self.tr("1 respuesta") if count == 1 else "")
+        self.replies.setVisible(count > 0)
+        self.adjustSize()
 
 
 class CommentsPanel(QWidget):

@@ -5,8 +5,9 @@ relleno, grosor, opacidad, comentario, duplicar y borrar. Se arrastra para mover
 mueve una copia; con Mayús, solo en horizontal o en vertical), se tira de las asas para cambiarle
 el tamaño y las flechas la desplazan (con Mayús, de 10 en 10 puntos). Supr la borra; Ctrl+C,
 Ctrl+X y Ctrl+V la copian, cortan y pegan, también en otra página o en otro documento. Doble clic
-en un cuadro de texto deja reescribirlo. Un clic en una nota (un comentario) lo abre en el panel
-de comentarios; los dibujos no llevan comentarios.
+en un cuadro de texto deja reescribirlo. Un clic en una nota (un comentario) despliega lo que dice
+junto a ella, y otro lo recoge; con doble clic se abre en el panel de comentarios. Los dibujos no
+llevan comentarios.
 
 Todo va en coordenadas visibles de la página (las de `core.annotation_edit`); el visor ya pinta
 con la vista girada si hace falta.
@@ -97,6 +98,10 @@ class AnnotationEditor(QObject):
         self._nudges = 0
         """Tandas de pulsaciones de flecha: las de una misma tanda se deshacen de una vez."""
         self._bar_wanted = False
+        self._bubble = None
+        """Lo que dice la nota, desplegado junto a ella (comments.NoteBubble)."""
+        self._bubble_key: tuple[int, int] | None = None
+        self._bubble_rect = QRectF()
         model = self.viewer.model
         model.changed.connect(self._model_changed)
         model.aboutToReplace.connect(self._targets.clear)
@@ -143,6 +148,8 @@ class AnnotationEditor(QObject):
             self.clear()
             return
         changed = (page, xref) != self.key
+        if changed:
+            self.close_bubble()
         self.page, self.info = page, info
         self.viewer.clear_selection()
         self._show_bar()
@@ -152,6 +159,7 @@ class AnnotationEditor(QObject):
 
     def clear(self) -> None:
         self._close_text_editor(commit=True)
+        self.close_bubble()
         self._drag = None
         if self.info is None:
             return
@@ -180,6 +188,8 @@ class AnnotationEditor(QObject):
         self.info = info
         if self._drag is None:
             self._show_bar()
+        if self._bubble_key is not None:
+            self._open_bubble(*self._bubble_key)  # editada en el panel o movida: lo desplegado, al día
         self.tool.update()
 
     # ---------- asas ----------
@@ -311,7 +321,7 @@ class AnnotationEditor(QObject):
             drag.current = self._page_point(event.position())
             self._finish(drag)
         elif self.is_note():
-            self.commentRequested.emit(self.info.xref)  # un clic en una nota: su comentario, en el panel
+            self.toggle_bubble()  # un clic en una nota despliega lo que dice; otro lo recoge
         if self.info is not None:
             self._show_bar()
         self.tool.update()
@@ -333,9 +343,71 @@ class AnnotationEditor(QObject):
             self.edit_text()
             return True
         if self.is_note():
-            self.commentRequested.emit(self.info.xref)
+            self.close_bubble()
+            self.commentRequested.emit(self.info.xref)  # doble clic: en el panel de comentarios
             return True
         return False  # sobre un resaltado, el doble clic sigue eligiendo la palabra
+
+    # ---------- lo que dice una nota, desplegado ----------
+    def toggle_bubble(self) -> None:
+        if self.key is None:
+            return
+        if self._bubble_key == self.key and self._bubble is not None and self._bubble.isVisible():
+            self.close_bubble()
+        else:
+            self._open_bubble(*self.key)
+
+    def _open_bubble(self, page: int, xref: int) -> None:
+        from .comments import NoteBubble, find_comment
+
+        if not 0 <= page < self.model.page_count:
+            self.close_bubble()
+            return
+        comment = find_comment(core_comments.page_comments(self.model.doc[page]), xref)
+        if comment is None:
+            self.close_bubble()
+            return
+        if self._bubble is None:
+            self._bubble = NoteBubble(self.viewer.viewport())
+            self._bubble.closed.connect(self.close_bubble)
+            self._bubble.panelRequested.connect(self._bubble_to_panel)
+        self._bubble.set_comment(comment)
+        self._bubble_key = (page, xref)
+        self._bubble_rect = to_rect(comment.rect)
+        self._place_bubble()
+
+    def close_bubble(self) -> None:
+        self._bubble_key = None
+        if self._bubble is not None:
+            self._bubble.hide()
+
+    def _bubble_to_panel(self) -> None:
+        key = self._bubble_key
+        self.close_bubble()
+        if key is not None:
+            self.commentRequested.emit(key[1])
+
+    def _place_bubble(self) -> None:
+        """Junto al icono de la nota (a su derecha o, sin sitio, a su izquierda), dentro de la ventana."""
+        bubble, key = self._bubble, self._bubble_key
+        if bubble is None or key is None:
+            return
+        icon = self.viewer.page_rect_to_viewport(key[0], self._bubble_rect)
+        area = QRectF(self.viewer.viewport().rect())
+        if not icon.intersects(area):
+            bubble.hide()  # la nota no se ve: lo desplegado tampoco
+            return
+        bubble.adjustSize()
+        panel = bubble.panel_rect()
+        x = icon.right() + 8 - panel.left()
+        if x + panel.right() > area.width() - 4:
+            x = icon.left() - 8 - panel.right()
+        x = max(4 - panel.left(), x)
+        top = self.viewer.top_inset + 4 - panel.top()
+        y = min(max(icon.top() - panel.top(), top), area.height() - panel.bottom() - 4)
+        bubble.move(int(x), int(max(y, top)))
+        bubble.show()
+        bubble.raise_()
 
     def cancel(self) -> bool:
         """Esc: suelta lo que se arrastra o, si no, la anotación elegida."""
@@ -724,6 +796,7 @@ class AnnotationEditor(QObject):
         """Al desplazar o cambiar el zoom: la barra (y el editor de texto) siguen a la anotación."""
         if self._text_editor is not None:
             self._place_text_editor()
+        self._place_bubble()
         bar = self._bar
         if bar is None or not self._bar_wanted or self.info is None:
             return
