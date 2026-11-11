@@ -63,7 +63,7 @@ def page_comments(page: pymupdf.Page) -> list[Comment]:
     """Comentarios de una página, con sus respuestas anidadas, de arriba abajo."""
     items: dict[int, Comment] = {}
     parents: dict[int, int] = {}
-    for annot in page.annots() or []:
+    for annot in annotations.page_annots(page):
         if not is_comment(annot):
             continue
         items[annot.xref] = _comment(page, annot)
@@ -121,7 +121,7 @@ def take_notes(doc: pymupdf.Document) -> list[SavedNote]:
     """
     saved: list[SavedNote] = []
     for page in doc:
-        pending = [a for a in page.annots() or [] if is_comment(a)]
+        pending = [a for a in annotations.page_annots(page) if is_comment(a)]
         index_of = {}
         # Cada una detrás de aquella a la que responde: al volver a ponerlas, la referencia ya existe.
         notes = []
@@ -147,7 +147,7 @@ def take_notes(doc: pymupdf.Document) -> list[SavedNote]:
                 reply_to=index_of.get(annot.irt_xref),
             ))
         for xref in sorted(index_of, reverse=True):
-            annot = next((a for a in page.annots() or [] if a.xref == xref), None)
+            annot = annotations.find_annot(page, xref)
             if annot is not None:
                 page.delete_annot(annot)
     return saved
@@ -205,10 +205,10 @@ def hidden_comments(page: pymupdf.Page) -> Iterator[None]:
 
 
 def _find(page: pymupdf.Page, xref: int) -> pymupdf.Annot:
-    for annot in page.annots() or []:
-        if annot.xref == xref:
-            return annot
-    raise InvalidOptionError(f"anotación {xref} no encontrada", option="xref")
+    annot = annotations.find_annot(page, xref)
+    if annot is None:
+        raise InvalidOptionError(f"anotación {xref} no encontrada", option="xref")
+    return annot
 
 
 def _stamp(annot: pymupdf.Annot, author: str | None = None, content: str | None = None) -> None:
@@ -269,6 +269,18 @@ def add_page_comment(
     return annot.xref
 
 
+def place_page_comments(page: pymupdf.Page) -> None:
+    """Los comentarios de la página, otra vez en su esquina superior derecha (al girarla se irían a otra)."""
+    marked = sorted((a for a in annotations.page_annots(page) if annotations.is_page_comment(a)),
+                    key=lambda a: a.xref)
+    x = page.rect.width - NOTE_SIZE - 16
+    for position, annot in enumerate(marked):
+        visible = (pymupdf.Rect(annot.rect) * page.rotation_matrix).normalize()
+        dx, dy = x - visible.x0, 16.0 + position * (NOTE_SIZE + 8) - visible.y0
+        if abs(dx) > 0.01 or abs(dy) > 0.01:
+            annotation_edit.shift(page, annot, dx, dy)
+
+
 def add_reply(page: pymupdf.Page, parent_xref: int, text: str, author: str) -> int:
     """Respuesta a un comentario existente (anotación de texto con /IRT)."""
     if not text.strip():
@@ -289,17 +301,17 @@ def delete_comment(page: pymupdf.Page, xref: int) -> int:
     """Elimina la anotación y sus respuestas. Devuelve cuántas se borraron."""
     doomed = {xref}
     changed = True
-    annots = list(page.annots() or [])
+    replies = [(annot.xref, annot.irt_xref) for annot in annotations.page_annots(page) if annot.irt_xref]
     while changed:
         changed = False
-        for annot in annots:
-            if annot.irt_xref in doomed and annot.xref not in doomed:
-                doomed.add(annot.xref)
+        for child, parent in replies:
+            if parent in doomed and child not in doomed:
+                doomed.add(child)
                 changed = True
     removed = 0
     for target in sorted(doomed, reverse=True):
         # Se vuelve a buscar cada vez: borrar una anotación invalida las demás referencias.
-        annot = next((a for a in page.annots() or [] if a.xref == target), None)
+        annot = annotations.find_annot(page, target)
         if annot is not None:
             page.delete_annot(annot)
             removed += 1

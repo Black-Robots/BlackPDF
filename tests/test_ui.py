@@ -328,6 +328,18 @@ def test_edit_annotations_with_the_select_tool(qapp, opened):
     tab.undo()
     assert frame().x0 == pytest.approx(start, abs=0.1), "una tanda de flechas, un paso de deshacer"
     assert viewer.current_page == 0, "las flechas mueven la anotación, no pasan de página"
+    # Con la vista girada, la flecha derecha la mueve hacia la derecha de la pantalla.
+    for turn in (90, 180, 270):
+        viewer.set_view_rotation(turn)
+        pump(qapp, 0.05)
+        old = editor.info.rect
+        before_screen = viewer.page_rect_to_viewport(0, QRectF(old.x0, old.y0, old.width, old.height)).center()
+        QTest.keyClick(viewer, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        new = editor.info.rect
+        after_screen = viewer.page_rect_to_viewport(0, QRectF(new.x0, new.y0, new.width, new.height)).center()
+        assert after_screen.x() - before_screen.x() > 5 and abs(after_screen.y() - before_screen.y()) < 1, turn
+    viewer.set_view_rotation(0)
+    tab.undo()
 
     # Estilo: color y quitar el relleno.
     editor.restyle(color=(0.0, 0.5, 1.0))
@@ -4729,3 +4741,42 @@ def test_form_text_survives_other_actions_and_damaged_fields(qapp, window, tmp_p
     assert filler.focused is not None and filler.editor is None
     _key(viewer, Qt.Key.Key_Space)
     assert filler.editor is None
+
+
+def test_comments_panel_keeps_what_you_are_writing(qapp, opened, monkeypatch):
+    """Lo que se escribe en el panel no se pierde al cambiar el documento, y la lista no se rehace sin motivo."""
+    from blackpdf.core import comments as core_comments
+    from blackpdf.ui import document as ui_document
+    from blackpdf.ui.comments import CommentCard
+
+    _, tab, _ = opened
+    xref = tab.document.edit("c", lambda doc: core_comments.add_page_comment(doc[0], "<b>URGENTE</b> revisar", "Ana"))
+    tab.show_comments()
+    pump(qapp, 0.4)
+    panel = tab.comments
+    card = next(c for c in panel.body.findChildren(CommentCard) if c.comment.xref == xref)
+    body = next(lbl for lbl in card.findChildren(QLabel) if "URGENTE" in lbl.text())
+    assert body.textFormat() == Qt.TextFormat.PlainText, "lo escrito, tal cual, sin interpretar HTML"
+    card._start_reply()
+    card._composer.edit.setPlainText("A medio escribir")
+    # Dibujar algo: la lista sigue igual y no se rehace.
+    tab.set_tool("rect")
+    drag(tab.viewer, 0, QPointF(100, 400), QPointF(200, 480))
+    pump(qapp, 0.4)
+    assert card in panel.body.findChildren(CommentCard) and card._composer.edit.toPlainText() == "A medio escribir"
+    # Cambiar los comentarios (otro nuevo): la lista se rehace y la respuesta a medias sigue.
+    tab.document.edit("c2", lambda doc: core_comments.add_page_comment(doc[0], "Otro", "Luis"))
+    pump(qapp, 0.4)
+    card = next(c for c in panel.body.findChildren(CommentCard) if c.comment.xref == xref)
+    assert card._composer is not None and card._composer.edit.toPlainText() == "A medio escribir"
+
+    # Dos cambios con la misma clave muy separados en el tiempo: dos pasos de deshacer.
+    times = iter([1000.0, 1000.5, 1100.0])
+    monkeypatch.setattr(ui_document.time, "monotonic", lambda: next(times))
+    for color in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
+        tab.document.edit("estilo", lambda doc, c=color: None, merge=("estilo", 1))
+    steps = 0
+    while tab.document.can_undo() and tab.document.history.undo_label() == "estilo":
+        tab.undo()
+        steps += 1
+    assert steps == 2, "los dos primeros, seguidos, se juntan; el tercero, mucho después, no"

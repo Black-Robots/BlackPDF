@@ -194,6 +194,7 @@ class CommentCard(QFrame):
         names = QVBoxLayout()
         names.setSpacing(0)
         author = label(comment.author or self.tr("Sin autor"), "", wrap=True)
+        author.setTextFormat(Qt.TextFormat.PlainText)
         author.setStyleSheet("font-weight: 600;")
         names.addWidget(author)
         meta = kind_label(comment.kind)
@@ -217,6 +218,7 @@ class CommentCard(QFrame):
 
         if comment.content:
             body = label(comment.content, "body", wrap=True)
+            body.setTextFormat(Qt.TextFormat.PlainText)  # lo que escribió alguien, tal cual (sin interpretar HTML)
             body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             body.setCursor(Qt.CursorShape.IBeamCursor)
             layout.addWidget(body)
@@ -241,8 +243,9 @@ class CommentCard(QFrame):
             self.activated.emit(self.comment)
         super().mouseReleaseEvent(event)
 
-    def _open_composer(self, placeholder: str, action: str, initial: str, handler) -> None:
+    def _open_composer(self, placeholder: str, action: str, initial: str, handler, mode: str = "") -> None:
         self._close_composer()
+        self._composer_mode = mode
         composer = Composer(placeholder, action, initial, self)
         composer.submitted.connect(handler)
         composer.cancelled.connect(self._close_composer)
@@ -266,11 +269,21 @@ class CommentCard(QFrame):
 
     def _start_edit(self) -> None:
         self._open_composer(self.tr("Escribe el comentario"), self.tr("Guardar"), self.comment.content,
-                            lambda text: self.editRequested.emit(self.comment, text))
+                            lambda text: self.editRequested.emit(self.comment, text), "edit")
 
     def _start_reply(self) -> None:
         self._open_composer(self.tr("Escribe una respuesta"), self.tr("Responder"), "",
-                            lambda text: self.replyRequested.emit(self.comment, text))
+                            lambda text: self.replyRequested.emit(self.comment, text), "reply")
+
+    def composer_state(self) -> tuple[str, str] | None:
+        """El campo abierto en esta tarjeta («edit» o «reply») y lo que lleva escrito."""
+        if self._composer is None or not getattr(self, "_composer_mode", ""):
+            return None
+        return self._composer_mode, self._composer.edit.toPlainText()
+
+    def restore_composer(self, mode: str, text: str) -> None:
+        (self._start_edit if mode == "edit" else self._start_reply)()
+        self._composer.edit.setPlainText(text)
 
     def start_edit(self) -> None:
         self._start_edit()
@@ -309,6 +322,7 @@ class NoteBubble(FloatingPanel):
         names = QVBoxLayout()
         names.setSpacing(0)
         self.author = label("", "", wrap=True)
+        self.author.setTextFormat(Qt.TextFormat.PlainText)
         self.author.setStyleSheet("font-weight: 600;")
         names.addWidget(self.author)
         self.meta = label("", "caption", wrap=True)
@@ -319,6 +333,7 @@ class NoteBubble(FloatingPanel):
         header.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(header)
         self.body = label("", "body", wrap=True)
+        self.body.setTextFormat(Qt.TextFormat.PlainText)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.body)
         self.replies = label("", "caption", wrap=True)
@@ -379,6 +394,9 @@ class CommentsPanel(QWidget):
         buttons.addWidget(self.note_button, 1)
         layout.addLayout(buttons)
         self._note_place: tuple[int, QPointF] | None = None
+        self._composer_page = 0
+        self._signature = None
+        """Lo que se ve en la lista: si al cambiar el documento sigue igual, no se rehace."""
         self.composer_slot = QVBoxLayout()
         layout.addLayout(self.composer_slot)
         self._composer: Composer | None = None
@@ -404,6 +422,7 @@ class CommentsPanel(QWidget):
 
     # ---------- actualización ----------
     def _on_theme_changed(self) -> None:
+        self._signature = None  # mismos comentarios, otros colores: se rehace igual
         self._mark_dirty()
 
     def _shown(self) -> bool:
@@ -411,9 +430,11 @@ class CommentsPanel(QWidget):
         return self.isVisible() and self.width() > 0
 
     def _on_changed(self, pages) -> None:
-        if pages is None:
-            # Páginas borradas, movidas, deshacer...: el campo de comentar página ya no sabe cuál es la suya.
-            self._close_composer()
+        if pages is None and self._composer is not None:
+            # Páginas borradas, deshacer...: el campo se cierra solo si su página ya no existe.
+            page = self._note_place[0] if self._note_place is not None else self._composer_page
+            if page >= self.document.page_count:
+                self._close_composer()
         self._mark_dirty()
 
     def _mark_dirty(self) -> None:
@@ -434,6 +455,18 @@ class CommentsPanel(QWidget):
     def refresh(self) -> None:
         self._refresh_timer.stop()
         self._dirty = False
+        try:
+            comments = core_comments.list_comments(self.document.doc)
+        except Exception:
+            comments = []
+        signature = self._signature_of(comments)
+        if signature == self._signature and self._pending_edit is None and self._pending_reveal is None:
+            # Se ha dibujado o movido otra cosa: la lista es la misma (con cientos de comentarios, rehacerla tarda).
+            return
+        self._signature = signature
+        # Lo que se está escribiendo en una tarjeta (responder, editar) sigue ahí después.
+        writing = {card.comment.xref: state for card in self.body.findChildren(CommentCard)
+                   if (state := card.composer_state()) is not None}
         while self.list_layout.count():
             item = self.list_layout.takeAt(0)
             widget = item.widget()
@@ -442,10 +475,6 @@ class CommentsPanel(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         self._cards = {}
-        try:
-            comments = core_comments.list_comments(self.document.doc)
-        except Exception:
-            comments = []
         total = sum(1 + self._count_replies(c) for c in comments)
         self.countChanged.emit(total)
         if not comments:
@@ -480,12 +509,24 @@ class CommentsPanel(QWidget):
             if self._pending_edit is not None and comment.xref == self._pending_edit:
                 target_card = card
         self.list_layout.addStretch(1)
+        for card in self.body.findChildren(CommentCard):
+            if card.comment.xref in writing:
+                card.restore_composer(*writing[card.comment.xref])
         if target_card is not None:
             self._pending_edit = None
             QTimer.singleShot(0, lambda: (self.scroll.ensureWidgetVisible(target_card), target_card.start_edit()))
         elif self._pending_reveal is not None:
             xref, self._pending_reveal = self._pending_reveal, None
             QTimer.singleShot(0, lambda: self.reveal_comment(xref))
+
+    @staticmethod
+    def _signature_of(comments) -> tuple:
+        def one(comment) -> tuple:
+            rect = tuple(round(v, 1) for v in comment.rect)
+            return (comment.page, comment.xref, comment.content, comment.author, comment.modified, comment.color,
+                    rect, tuple(one(reply) for reply in comment.replies))
+
+        return tuple(one(comment) for comment in comments)
 
     @staticmethod
     def _count_replies(comment) -> int:
@@ -598,6 +639,7 @@ class CommentsPanel(QWidget):
         composer.cancelled.connect(self._close_composer)
         self.composer_slot.addWidget(composer)
         self._composer = composer
+        self._composer_page = page
         QTimer.singleShot(0, composer.focus)
 
     def writing_note(self) -> bool:

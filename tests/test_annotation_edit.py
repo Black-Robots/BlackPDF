@@ -388,3 +388,28 @@ def test_page_comments_stay_in_their_corner():
     with pytest.raises(InvalidOptionError):
         edit.move(page, corner, -50, 50)
     assert annots.is_page_comment(next(a for a in page.annots() if a.xref == corner))
+
+
+def test_moving_a_note_takes_its_replies_along():
+    doc, page = _page(90)
+    note = annots.add_note(page, (100, 100), "Hola").xref
+    reply = comments.add_reply(page, note, "respuesta", "Ana")
+    comments.add_reply(page, reply, "y otra", "Luis")
+
+    def rects():
+        found = {}
+
+        def walk(items):
+            for item in items:
+                found[item.content] = item.rect
+                walk(item.replies)
+
+        walk(comments.list_comments(doc))
+        return found
+
+    before = rects()
+    edit.move(doc[0], note, 120, 60)
+    after = rects()
+    for name in ("Hola", "respuesta", "y otra"):
+        moved = (after[name].x0 - before[name].x0, after[name].y0 - before[name].y0)
+        assert moved == pytest.approx((120, 60), abs=0.5), f"{name} se mueve con su nota"

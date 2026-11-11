@@ -24,6 +24,7 @@ from PySide6.QtGui import QColor, QCursor, QImage, QKeyEvent, QKeySequence, QMou
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
 from ..core import annotation_edit as core_edit
+from ..core import annotations as core_annots
 from ..core import comments as core_comments
 from ..core.errors import BlackPdfError
 from . import icons, theme
@@ -585,7 +586,7 @@ class AnnotationEditor(QObject):
     def _render_ghost(self) -> QImage | None:
         """La anotación sola, para verla moverse mientras se arrastra (la de verdad no cambia hasta soltar)."""
         page = self.model.doc[self.page]
-        annot = next((a for a in page.annots() or [] if a.xref == self.info.xref), None)
+        annot = core_annots.find_annot(page, self.info.xref)
         if annot is None:
             return None
         zoom = self.viewer.scale * self.viewer.viewport().devicePixelRatioF()
@@ -697,9 +698,13 @@ class AnnotationEditor(QObject):
             self.cut()
         else:
             step = NUDGE_BIG if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else NUDGE
-            dx, dy = {Qt.Key.Key_Left: (-step, 0), Qt.Key.Key_Right: (step, 0), Qt.Key.Key_Up: (0, -step),
-                      Qt.Key.Key_Down: (0, step)}[key]
-            self.nudge(dx, dy)
+            dx, dy = {Qt.Key.Key_Left: (-1, 0), Qt.Key.Key_Right: (1, 0), Qt.Key.Key_Up: (0, -1),
+                      Qt.Key.Key_Down: (0, 1)}[key]
+            # Hacia donde apunta la flecha en la pantalla, aunque la vista esté girada.
+            to_page = self.viewer.page_transform(self.page).inverted()[0]
+            direction = to_page.map(QPointF(dx, dy)) - to_page.map(QPointF(0, 0))
+            length = math.hypot(direction.x(), direction.y()) or 1.0
+            self.nudge(round(direction.x() / length) * step, round(direction.y() / length) * step)
         return True
 
     # ---------- acciones ----------

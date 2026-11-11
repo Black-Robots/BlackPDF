@@ -1547,23 +1547,40 @@ class EraserTool(AnnotationTool):
     def __init__(self, viewer):
         super().__init__(viewer)
         self._hover: tuple[int, int, QRectF] | None = None
+        self._targets: dict[int, list] = {}
+        """Lo que se puede borrar en cada página, como lo ve la flecha de selección (se rehace al cambiar)."""
+        viewer.model.changed.connect(self._forget)
+        viewer.model.aboutToReplace.connect(self._targets.clear)
+
+    def _forget(self, pages) -> None:
+        if pages is None:
+            self._targets.clear()
+        else:
+            for page in pages:
+                self._targets.pop(page, None)
 
     def cursor(self):
         return make_cursor("eraser", 4, 18)
 
     def _find(self, event) -> tuple[int, int, QRectF] | None:
+        from ..core import annotation_edit
+
         hit = self.viewer.hit_test(event.position())
         if hit is None:
             return None
-        page = self.model.doc[hit.page]
+        targets = self._targets.get(hit.page)
+        if targets is None:
+            targets = self._targets[hit.page] = annotation_edit.targets(self.model.doc[hit.page])
         tolerance = 4 / max(self.viewer.scale, 0.1)
-        xref = core_annots.annotation_at(page, (hit.point.x(), hit.point.y()), tolerance)
-        if xref is None:
+        point = pymupdf.Point(hit.point.x(), hit.point.y())
+        # Con la goma cuenta todo el recuadro de la anotación (también el interior de un rectángulo vacío);
+        # si hay varias, la que de verdad está bajo el cursor y, si no, la más pequeña.
+        inside = [t for t in targets if point in t.rect + (-tolerance, -tolerance, tolerance, tolerance)]
+        if not inside:
             return None
-        for info in core_annots.list_annotations(page):
-            if info.xref == xref:
-                return hit.page, xref, to_rect(info.rect)
-        return None
+        exact = [t for t in inside if annotation_edit.hits(t, point, tolerance)]
+        target = min(exact or inside, key=lambda t: t.rect.width * t.rect.height)
+        return hit.page, target.xref, to_rect(target.rect)
 
     def hover(self, event):
         super().hover(event)

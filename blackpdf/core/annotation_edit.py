@@ -48,10 +48,10 @@ _KEEP = object()
 # Lectura y escritura a bajo nivel
 # ======================================================================
 def _find(page: pymupdf.Page, xref: int) -> pymupdf.Annot:
-    for annot in page.annots() or []:
-        if annot.xref == xref:
-            return annot
-    raise InvalidOptionError(f"anotación {xref} no encontrada", option="xref")
+    annot = annotations.find_annot(page, xref)
+    if annot is None:
+        raise InvalidOptionError(f"anotación {xref} no encontrada", option="xref")
+    return annot
 
 
 def _array(annot: pymupdf.Annot, key: str):
@@ -214,7 +214,7 @@ def _target(page: pymupdf.Page, annot: pymupdf.Annot) -> Target | None:
 def targets(page: pymupdf.Page) -> list[Target]:
     """Anotaciones que se pueden elegir en la página, en el orden en que se dibujan."""
     result = []
-    for annot in page.annots() or []:
+    for annot in annotations.page_annots(page):
         target = _target(page, annot)
         if target is not None:
             result.append(target)
@@ -314,7 +314,7 @@ def _rgb(values) -> Color | None:
 
 def describe(page: pymupdf.Page, xref: int) -> Editable | None:
     """Lo que hay que saber para editar la anotación `xref` (None si no es de las que se editan)."""
-    annot = next((a for a in page.annots() or [] if a.xref == xref), None)
+    annot = annotations.find_annot(page, xref)
     if annot is None or annot.type[1] not in EDITABLE:
         return None
     doc = page.parent
@@ -435,10 +435,33 @@ def move(page: pymupdf.Page, xref: int, dx: float, dy: float) -> None:
         raise InvalidOptionError("el marcado de texto va con el texto", option="kind")
     if annotations.is_page_comment(annot):
         raise InvalidOptionError("el comentario de la página va en su esquina", option="kind")
+    shift(page, annot, dx, dy)
+
+
+def shift(page: pymupdf.Page, annot: pymupdf.Annot, dx: float, dy: float) -> None:
+    """Desplaza la anotación (y sus respuestas) sin más comprobaciones: para `move` y para recolocar."""
     matrix = _in_pdf(page, pymupdf.Matrix(1, 0, 0, 1, dx, dy))
     _transform(page, annot, matrix)
     _move_popup(page.parent, annot, matrix)
-    _touch(page.parent, xref)
+    _touch(page.parent, annot.xref)
+    # Las respuestas de una nota van en su mismo sitio (y no se pueden elegir): se mueven con ella.
+    for reply in _replies(page, annot.xref):
+        _transform(page, reply, matrix)
+        _move_popup(page.parent, reply, matrix)
+
+
+def _replies(page: pymupdf.Page, xref: int) -> list[pymupdf.Annot]:
+    """Las respuestas a la anotación `xref`, y las respuestas a esas, en cualquier nivel."""
+    links = [(annot.xref, annot.irt_xref) for annot in annotations.page_annots(page) if annot.irt_xref]
+    found: list[int] = []
+    parents = {xref}
+    while True:
+        more = [child for child, parent in links if parent in parents and child not in found and child != xref]
+        if not more:
+            break
+        found += more
+        parents = set(more)
+    return [annot for annot in (annotations.find_annot(page, child) for child in found) if annot is not None]
 
 
 def _box_matrix(source: pymupdf.Rect, target: pymupdf.Rect) -> pymupdf.Matrix:

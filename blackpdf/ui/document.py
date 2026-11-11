@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -13,6 +14,10 @@ from ..core import layers as core_layers
 from ..core import page_labels as core_page_labels
 from ..core.errors import BlackPdfError, IncrementalSaveError, NotPdfError
 from ..core.history import History
+
+
+MERGE_SECONDS = 2.5
+"""Pasos con la misma clave que se juntan en uno para deshacer, si van seguidos (como mucho a esta distancia)."""
 
 
 class PdfDocument(QObject):
@@ -45,6 +50,7 @@ class PdfDocument(QObject):
         """Posición del historial que coincide con el archivo (None: ninguna, hay que guardarlo)."""
         self._merge_key: object = None
         self._merge_position = -1
+        self._merge_time = 0.0
         """Clave y posición del último paso, para juntar con él el siguiente si lleva la misma clave."""
         self.repaired = False
         """MuPDF tuvo que reconstruir el archivo al abrirlo (estaba dañado): puede que falten partes."""
@@ -234,11 +240,13 @@ class PdfDocument(QObject):
             self.changed.emit(None)
             raise
         position = self._history.position
+        now = time.monotonic()
+        # Solo lo seguido (un deslizador, unas flechas): dos cambios de color con minutos de diferencia son dos pasos.
         merged = (merge is not None and merge == self._merge_key and position == self._merge_position
-                  and self._clean_position != position)
+                  and self._clean_position != position and now - self._merge_time <= MERGE_SECONDS)
         if not merged:
             self._history.push(label, before)
-        self._merge_key, self._merge_position = merge, self._history.position
+        self._merge_key, self._merge_position, self._merge_time = merge, self._history.position, now
         if self._clean_position is not None and self._clean_position > position:
             self._clean_position = None  # lo guardado estaba en lo que se podía rehacer, que ya no existe
         self._rewrite_needed = self._rewrite_needed or rewrite

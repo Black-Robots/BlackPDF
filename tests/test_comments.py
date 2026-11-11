@@ -226,3 +226,19 @@ def test_flattening_and_resizing_keep_notes_as_notes():
     scale = min(page.rect.width / width, page.rect.height / height)
     x0 = (page.rect.width - width * scale) / 2 + 100 * scale
     assert note.rect.x0 == pytest.approx(x0, abs=1) and len(note.replies) == 1, "en su sitio, a la nueva escala"
+
+
+@pytest.mark.parametrize("turns", [1, 2, 3])
+def test_page_comment_stays_top_right_when_the_page_turns(turns):
+    from blackpdf.core.pages import rotate_pages
+
+    doc = build_pdf(1)
+    xref = add_page_comment(doc[0], "De la página", "Ana")
+    note = add_page_comment(doc[0], "Nota suelta", "Ana", point=(100, 300), icon="Note")
+    for _ in range(turns):
+        rotate_pages(doc, [0], 90)
+    page = doc[0]
+    by_xref = {c.xref: c.rect for c in page_comments(page)}
+    corner = by_xref[xref]
+    assert corner.x1 > page.rect.width - 40 and corner.y0 < 40, "arriba a la derecha de como se ve ahora"
+    assert by_xref[note] != corner, "la nota suelta gira con la página, como un dibujo"

@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pymupdf
 
+from .comments import place_page_comments
 from .document import PdfSource, keep_protection, open_pdf, save_pdf
 from .errors import EmptyInputError, InvalidOptionError, LastPageError, NotPdfError
 from .progress import ProgressCallback, report
@@ -38,6 +39,7 @@ def rotate_pages(doc: pymupdf.Document, indices: Iterable[int], angle: int) -> N
     for index in _normalize(doc, indices):
         page = doc[index]
         page.set_rotation((page.rotation + angle) % 360)
+        place_page_comments(page)  # el comentario de la página sigue arriba a la derecha
 
 
 def delete_pages(doc: pymupdf.Document, indices: Iterable[int]) -> None:
