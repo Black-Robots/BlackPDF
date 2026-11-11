@@ -38,6 +38,8 @@ RELAYOUT_STEP = 40
 desplazamiento, que aparece o desaparece al poner el texto: volver a ponerlo la haría parpadear sin fin."""
 BASE_FONT = 14
 """Como la vista previa de VS Code: letra de 14 px y 22 px de línea."""
+HEADINGS = {1: 2.0, 2: 1.5, 3: 1.25, 4: 1.0, 5: 0.875, 6: 0.85}
+"""Tamaño de cada nivel de título respecto al texto (los de VS Code y GitHub)."""
 ZOOM_STEPS = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.4, 1.6, 1.8, 2.0, 2.5, 3.0)
 
 
@@ -247,10 +249,6 @@ class MarkdownTab(QWidget):
             body {{ color: {p.text}; font-family: '{theme.FONT_FAMILY}'; font-size: {size:.0f}px; }}
             p, li {{ line-height: 157%; }}
             p {{ margin-top: 0px; margin-bottom: {size:.0f}px; }}
-            h1 {{ font-size: {size * 2:.0f}px; font-weight: 600; margin-top: {size * 1.6:.0f}px; margin-bottom: 4px; }}
-            h2 {{ font-size: {size * 1.5:.0f}px; font-weight: 600; margin-top: {size * 1.6:.0f}px; margin-bottom: 4px; }}
-            h3 {{ font-size: {size * 1.25:.0f}px; font-weight: 600; margin-top: {size * 1.4:.0f}px; margin-bottom: {size * 0.6:.0f}px; }}
-            h4, h5, h6 {{ font-size: {size:.0f}px; font-weight: 600; margin-top: {size * 1.2:.0f}px; }}
             a {{ color: {p.accent}; text-decoration: none; }}
             code {{ font-family: monospace; font-size: {size * 0.88:.0f}px; background-color: {p.surface_alt}; }}
             pre {{ font-family: monospace; font-size: {size * 0.85:.0f}px; }}
@@ -258,14 +256,10 @@ class MarkdownTab(QWidget):
         """
 
     def _for_qt(self, body: str) -> str:
-        """Lo que el texto enriquecido de Qt no sabe hacer solo: anclas, bloques de código y citas con
-        fondo y margen, tablas con bordes y casillas de tareas."""
+        """Lo que el texto enriquecido de Qt no sabe hacer solo: títulos de cualquier tamaño, anclas,
+        bloques de código y citas con fondo y margen, tablas con bordes y casillas de tareas."""
         p = theme.current()
-        body = re.sub(r'<h([1-6]) id="([^"]+)">', r'<h\1><a name="\2"></a>', body)
-        # Como en VS Code y GitHub, una línea fina bajo los títulos principales.
-        rule = (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{BASE_FONT}px;">'
-                f'<tr><td height="1" style="background-color:{p.border}; font-size:1px;"></td></tr></table>')
-        body = re.sub(r"</h([12])>", lambda m: f"</h{m.group(1)}>{rule}", body)
+        body = re.sub(r'<h([1-6])(?: id="([^"]*)")?>(.*?)</h\1>', self._heading, body, flags=re.DOTALL)
         body = re.sub(r"<img\b[^>]*>", self._fit_image, body)
         body = re.sub(r"<pre><code[^>]*>", (
             f'<table width="100%" cellspacing="0" cellpadding="12" style="background-color:{p.surface_alt};'
@@ -281,7 +275,25 @@ class MarkdownTab(QWidget):
             f' border-style:solid; border-width:1px; margin-bottom:12px;">'))
         body = re.sub(r"<li>(<p>)?\[ \] ", lambda m: f"<li>{m.group(1) or ''}☐ ", body)
         body = re.sub(r"<li>(<p>)?\[[xX]\] ", lambda m: f"<li>{m.group(1) or ''}☑ ", body)
-        return body or f"<p style='color:{p.text_muted}'>{html_text.escape(self.tr('El archivo está vacío.'))}</p>"
+        if not body.strip():
+            body = f"<p style='color:{p.text_muted}'>{html_text.escape(self.tr('El archivo está vacío.'))}</p>"
+        # El estilo de «body» (letra y su tamaño, que sigue el zoom) solo se aplica si el HTML lo lleva.
+        return f"<html><body>{body}</body></html>"
+
+    def _heading(self, match: re.Match) -> str:
+        """Un título como un párrafo con su tamaño: Qt pone a los <h1>...<h6> uno fijo, sin hacer caso al
+        estilo (y así no seguirían el zoom). Bajo los dos primeros niveles, una línea fina, como en VS Code."""
+        level, anchor, content = int(match.group(1)), match.group(2), match.group(3)
+        size = BASE_FONT * ZOOM_STEPS[self._zoom]
+        px = size * HEADINGS[level]
+        target = f'<a name="{anchor}"></a>' if anchor else ""
+        paragraph = (f'<p style="font-size:{px:.0f}px; font-weight:600; margin-top:{size * 1.5:.0f}px; '
+                     f'margin-bottom:{4 if level <= 2 else size * 0.6:.0f}px; line-height:125%;">{target}{content}</p>')
+        if level > 2:
+            return paragraph
+        return paragraph + (f'<table width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:{size:.0f}px;">'
+                            f'<tr><td height="1" style="background-color:{theme.current().border}; font-size:1px;">'
+                            f'</td></tr></table>')
 
     def _fit_image(self, match: re.Match) -> str:
         """Cada imagen, como mucho del ancho del texto (Qt no entiende anchos en porcentaje como «49%»)."""

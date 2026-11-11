@@ -476,7 +476,8 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     path = tmp_path / "LEEME.md"
     filler = "".join(f"Párrafo {n} para que haga falta la barra de desplazamiento.\n\n" for n in range(80))
     path.write_text("# Léeme\n\nVer [abajo](#detalles) y [otro](otro.md).\n\n" + filler
-                    + "## Detalles\n\nUna palabra rara: zafiro.\n", encoding="utf-8")
+                    + "## Detalles\n\nUna palabra rara: zafiro.\n\n### Más\n\n| Pieza | Ø |\n|---|---|\n| eje | 6 |\n\n"
+                    "> una cita\n\n- un punto\n- [ ] una tarea\n\n```\ncódigo\n```\n", encoding="utf-8")
     renders = []
     original = MarkdownTab.render
     monkeypatch.setattr(MarkdownTab, "render", lambda self: (renders.append(1), original(self)))
@@ -516,6 +517,27 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
         QApplication.sendEvent(tab.browser, QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.ControlModifier))
         assert tab._zoom == expected
     assert tab.browser.document().defaultStyleSheet() != size, "el zoom cambia de verdad el tamaño del texto"
+
+    def sizes():
+        found = {}
+        block = tab.browser.document().begin()
+        while block.isValid():
+            fragments = block.begin()
+            while not fragments.atEnd():
+                fragment = fragments.fragment()
+                if fragment.isValid() and fragment.text().strip():
+                    found[fragment.text().strip()] = fragment.charFormat().font().pixelSize()
+                fragments += 1
+            block = block.next()
+        return found
+
+    normal = sizes()
+    window._on_tab("zoom_in")()
+    window._on_tab("zoom_in")()
+    bigger = sizes()
+    unchanged = [text for text in normal if bigger.get(text) == normal[text]]
+    assert not unchanged, f"todo el texto sigue el zoom (títulos, tablas, listas, citas, código): {unchanged[:5]}"
+    tab.zoom_reset()
 
     # Enlaces: a otro título (se queda), a otro .md (se abre en BlackPDF).
     opened = []
