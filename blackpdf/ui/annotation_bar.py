@@ -270,6 +270,9 @@ class AnnotationBar(FloatingPanel):
             self._slide.setStartValue(QPoint(target.x(), top - 16))
             self._slide.setEndValue(target)
             self._slide.start()
+        elif self._slide.state() == QPropertyAnimation.State.Running:
+            # El visor ha cambiado de ancho mientras entraba: que acabe en el sitio nuevo, no en el viejo.
+            self._slide.setEndValue(target)
         else:
             self.move(target)
 

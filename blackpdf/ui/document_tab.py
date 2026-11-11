@@ -80,17 +80,23 @@ class ViewerArea(QWidget):
         self.viewer.setGeometry(self.rect())
         self.layout_overlays()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.layout_overlays()
+
     def layout_overlays(self, animate: bool = False) -> None:
-        if self.annotation_bar is not None and self.annotation_bar.isVisible():
+        # isHidden y no isVisible: con la pestaña aún sin mostrar, isVisible es falso y la barra se quedaba
+        # donde estuviera (pegada a la izquierda) hasta cerrarla y abrirla.
+        if self.annotation_bar is not None and not self.annotation_bar.isHidden():
             self.annotation_bar.set_compact(self.annotation_bar.full_width() > self.width() - 32)
             self.annotation_bar.place(self.width() - 14, 12, animate)
-        if self.search_bar is not None and self.search_bar.isVisible():
+        if self.search_bar is not None and not self.search_bar.isHidden():
             bar = self.search_bar
             bar.adjustSize()
             width = min(max(bar.sizeHint().width(), 408), self.width() - 4)
             bar.resize(width, bar.height())
             top = 12
-            if self.annotation_bar is not None and self.annotation_bar.isVisible():
+            if self.annotation_bar is not None and not self.annotation_bar.isHidden():
                 top = int(self.annotation_bar.geometry().top() + self.annotation_bar.panel_rect().bottom()) + 10
             bar.move(self.width() - width - 10, top - SHADOW_TOP)
 
@@ -195,6 +201,7 @@ class DocumentTab(QWidget):
         self.search_bar = SearchBar(self.search_controller, self.area)
         self.search_bar.hide()
         self.search_bar.closed.connect(self.viewer.setFocus)
+        self.search_bar.closed.connect(lambda: self.search_button.setChecked(False))
         self.search_bar.redactRequested.connect(self.redact_search_results)
         self.area.search_bar = self.search_bar
 
@@ -206,7 +213,7 @@ class DocumentTab(QWidget):
         self.annotation_bar.scaleRequested.connect(self._open_scale_popup)
         self.area.annotation_bar = self.annotation_bar
         self.annotation_bar.setVisible(settings().annotation_bar_visible)
-        self.annotate_button.setChecked(self.annotation_bar.isVisible())
+        self.annotate_button.setChecked(not self.annotation_bar.isHidden())
 
         self._sidebar_anim = QVariantAnimation(self)
         self._sidebar_anim.setDuration(theme.ANIMATION_MS)
@@ -340,7 +347,7 @@ class DocumentTab(QWidget):
         # Solo con adjuntos: así no se olvidan aunque el panel lateral esté cerrado.
         self.attachments_button = self._button("paperclip", self.tr("Archivos adjuntos"), self.toggle_attachments)
         self.attachments_button.setVisible(False)
-        self.search_button = self._button("search", self.tr("Buscar"), self.find, "Ctrl+F")
+        self.search_button = self._button("search", self.tr("Buscar"), self.toggle_find, "Ctrl+F", True)
         self.night_button = self._button("moon", self.tr("Modo noche"), lambda: self.set_night_mode(not self.viewer.night_mode), "Ctrl+M", True)
         self.fullscreen_button = self._button("expand", self.tr("Pantalla completa"), self.fullscreenRequested.emit, "F11")
         for button in (self.annotate_button, self.comments_button, self.attachments_button, self.search_button,
@@ -1062,10 +1069,10 @@ class DocumentTab(QWidget):
                                right=self._comments_width if visible and self._comments_shown else 0)
 
     def toggle_annotation_bar(self) -> None:
-        if self.leave_organize() and self.annotation_bar.isVisible():
+        if self.leave_organize() and not self.annotation_bar.isHidden():
             self.annotate_button.setChecked(True)
             return
-        visible = not self.annotation_bar.isVisible()
+        visible = self.annotation_bar.isHidden()
         settings().annotation_bar_visible = visible
         self.annotation_bar.setVisible(visible)
         self.annotate_button.setChecked(visible)
@@ -1075,7 +1082,7 @@ class DocumentTab(QWidget):
         self.area.layout_overlays(animate=visible)
 
     def _update_top_inset(self) -> None:
-        self.viewer.set_top_inset(56 if self.annotation_bar.isVisible() else 0)
+        self.viewer.set_top_inset(0 if self.annotation_bar.isHidden() else 56)
 
     def set_night_mode(self, enabled: bool) -> None:
         settings().night_mode = enabled
@@ -1090,7 +1097,15 @@ class DocumentTab(QWidget):
         self.leave_organize()
         text = self.viewer.selected_text().strip()
         self.search_bar.open_bar(text if text and "\n" not in text else "")
+        self.search_button.setChecked(True)
         self.area.layout_overlays()
+
+    def toggle_find(self) -> None:
+        """La lupa de la barra: abre la búsqueda y, si ya está abierta, la cierra."""
+        if self.search_bar.isHidden():
+            self.find()
+        else:
+            self.search_bar.close_bar()
 
     def _arrow(self, step: int) -> None:
         """← y →: con la página más ancha que la ventana, desplazan a los lados; si no, pasan de página."""
@@ -1110,6 +1125,7 @@ class DocumentTab(QWidget):
             return
         if not self.search_bar.isVisible():
             self.search_bar.show()
+            self.search_button.setChecked(True)
             self.area.layout_overlays()
         controller.next() if step > 0 else controller.previous()
 
@@ -1148,7 +1164,7 @@ class DocumentTab(QWidget):
             strokes = dialog.strokes()
         else:
             strokes = None
-        if name not in ("select", "hand") and not self.annotation_bar.isVisible():
+        if name not in ("select", "hand") and self.annotation_bar.isHidden():
             self.toggle_annotation_bar()
         tool = self._tools.get(name)
         if tool is None:

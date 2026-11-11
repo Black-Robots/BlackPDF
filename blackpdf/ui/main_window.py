@@ -565,7 +565,7 @@ class MainWindow(QMainWindow):
         elif tool_id == "sign":
             tab.set_tool("signature")
         elif tool_id == "annotate":
-            if not tab.annotation_bar.isVisible():
+            if tab.annotation_bar.isHidden():
                 tab.toggle_annotation_bar()
             tab.set_tool("pen")
         elif tool_id == "organize":

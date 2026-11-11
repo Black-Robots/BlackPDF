@@ -132,7 +132,8 @@ class Settings:
 
     @property
     def annotation_bar_visible(self) -> bool:
-        return self._bool("viewer/annotationBar", True)
+        # Cerrada mientras no se abra: para leer no hace falta y tapa el principio de la página.
+        return self._bool("viewer/annotationBar", False)
 
     @annotation_bar_visible.setter
     def annotation_bar_visible(self, value: bool) -> None:

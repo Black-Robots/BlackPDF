@@ -1934,6 +1934,55 @@ def test_side_panel_slides_smoothly_and_zoom_follows(qapp, window, tmp_path):
     window.close_current_tab()
 
 
+def test_annotation_bar_starts_closed_and_opens_centered(qapp, window, tmp_path):
+    from blackpdf.ui.settings import settings
+
+    settings().annotation_bar_visible = False
+    first = tmp_path / "uno.pdf"
+    build_pdf(2).save(first)
+    window.open_files([str(first)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    assert tab.annotation_bar.isHidden() and not tab.annotate_button.isChecked()
+
+    # Abierta la última vez: en la pestaña nueva sale centrada, con su botón marcado (antes, pegada a la
+    # izquierda hasta cerrarla y abrirla, y con el botón sin marcar).
+    settings().annotation_bar_visible = True
+    second = tmp_path / "dos.pdf"
+    build_pdf(2).save(second)
+    window.open_files([str(second)])
+    pump(qapp, 0.6)
+    tab = window.current_tab()
+    bar, area = tab.annotation_bar, tab.area
+    assert bar.isVisible() and tab.annotate_button.isChecked()
+    assert abs(bar.geometry().center().x() - area.width() / 2) < 20, (bar.geometry(), area.width())
+    # Con el panel lateral moviéndose mientras entra, acaba igual de centrada.
+    tab.toggle_annotation_bar()
+    tab.toggle_annotation_bar()
+    tab.toggle_sidebar()
+    pump(qapp, 0.6)
+    assert abs(bar.geometry().center().x() - area.width() / 2) < 20, (bar.geometry(), area.width())
+    settings().annotation_bar_visible = False
+    window.close_current_tab()
+    window.close_current_tab()
+
+
+def test_magnifier_opens_and_closes_search(qapp, opened):
+    _, tab, _ = opened
+    tab.search_button.click()
+    pump(qapp, 0.1)
+    assert tab.search_bar.isVisible() and tab.search_button.isChecked()
+    tab.search_button.click()
+    pump(qapp, 0.1)
+    assert not tab.search_bar.isVisible() and not tab.search_button.isChecked()
+    # Ctrl+F con la barra abierta no la cierra: vuelve al campo.
+    tab.find()
+    tab.find()
+    assert tab.search_bar.isVisible() and tab.search_button.isChecked()
+    tab.search_bar.close_bar()
+    assert not tab.search_button.isChecked()
+
+
 def test_fullscreen_keeps_bars_hidden_in_other_tabs(qapp, window, tmp_path):
     paths = []
     for name in ("a.pdf", "b.pdf"):
