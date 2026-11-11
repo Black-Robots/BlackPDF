@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import os
+from contextlib import contextmanager
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPoint, QRect, Qt, QTimer, QVariantAnimation, Signal
-from PySide6.QtGui import QActionGroup, QCursor, QKeySequence, QShortcut
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QEasingCurve,
+    QFileSystemWatcher,
+    QPoint,
+    QRect,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
+from PySide6.QtGui import QActionGroup, QCursor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -62,6 +74,9 @@ from .widgets import (
     separator,
     shortcut_hints,
 )
+
+BUSY_PAGES = 20
+"""Con una selección de más páginas, copiarla o marcarla enseña el cursor de espera."""
 
 MIN_LIVE_VIEW = 520
 """Ancho mínimo para las páginas con el panel de una herramienta en directo abierto."""
@@ -141,6 +156,42 @@ class SignatureBanner(QFrame):
         self.show()
 
 
+class NoticeBanner(QFrame):
+    """Barra de aviso bajo la barra de herramientas, con una acción y una X para cerrarla."""
+
+    actionRequested = Signal()
+
+    def __init__(self, action: str, icon_name: str, parent=None):
+        super().__init__(parent)
+        self.setObjectName("SignatureBanner")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 8, 10, 8)
+        layout.setSpacing(10)
+        self.icon = QLabel(self)
+        layout.addWidget(self.icon)
+        self.text = QLabel(self)
+        self.text.setWordWrap(True)
+        layout.addWidget(self.text, 1)
+        self.action = Button(action, "ghost", icon_name, self)
+        self.action.clicked.connect(self.actionRequested)
+        layout.addWidget(self.action)
+        close = IconButton("x", self.tr("Cerrar"), self, size=26, icon_size=14)
+        close.clicked.connect(self.hide)
+        layout.addWidget(close)
+        self.hide()
+
+    def show_message(self, level: str, icon_name: str, text: str) -> None:
+        from .dialogs.certificate import ROLE_FOR_LEVEL
+
+        self.setProperty("level", level)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.icon.setPixmap(icons.pixmap(icon_name, 18, ROLE_FOR_LEVEL.get(level, icons.ROLE_MUTED),
+                                         self.devicePixelRatioF()))
+        self.text.setText(text)
+        self.show()
+
+
 class DocumentTab(QWidget):
     titleChanged = Signal()
     toolRequested = Signal(str, dict)
@@ -169,12 +220,38 @@ class DocumentTab(QWidget):
         root.addWidget(self.signature_banner)
         self.repair_banner = SignatureBanner(self)
         root.addWidget(self.repair_banner)
+        self.disk_banner = NoticeBanner(self.tr("Recargar"), "refresh-cw", self)
+        self.disk_banner.actionRequested.connect(self.reload_from_disk)
+        root.addWidget(self.disk_banner)
         if document.repaired:
             # MuPDF lo ha reconstruido al abrirlo: puede que falten páginas, y si se guarda se perderían.
             self.repair_banner.show_state("warning", "triangle-alert", self.tr(
                 "Este archivo estaba dañado y BlackPDF lo ha reparado al abrirlo: puede que falten páginas o "
                 "partes. Guarda una copia con otro nombre antes de cambiar el original."), details=False)
         self._signatures: list = []
+        # Si otro programa cambia el archivo, se recarga (o se avisa, si hay cambios sin guardar).
+        self._watcher = QFileSystemWatcher(self)
+        self._disk_timer = QTimer(self)
+        self._disk_timer.setSingleShot(True)
+        self._disk_timer.setInterval(700)  # quien escribe suele hacerlo en varios pasos
+        self._disk_timer.timeout.connect(self._check_disk)
+        self._watcher.fileChanged.connect(lambda _path: self._disk_timer.start())
+        self._disk_stamp: tuple[int, int] | None = None
+        self._pending_stamp: tuple[int, int] | None = None
+        # El vigilante no se entera en algunas carpetas de red ni de quien borra y vuelve a crear el archivo:
+        # además, un vistazo ligero (solo la fecha y el tamaño) cada pocos segundos.
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(2500)
+        self._poll_timer.timeout.connect(self._check_disk)
+        self._poll_timer.start()
+        self._watch_file()
+        document.pathChanged.connect(lambda _path: self._watch_file())
+        # La posición de lectura se guarda poco después de dejar de moverse, no solo al cerrar.
+        self._position_timer = QTimer(self)
+        self._position_timer.setSingleShot(True)
+        self._position_timer.setInterval(2000)
+        self._position_timer.timeout.connect(self.remember_position)
+        self.viewer.verticalScrollBar().valueChanged.connect(lambda _value: self._position_timer.start())
         self._signature_task = None
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal, self)
@@ -478,8 +555,8 @@ class DocumentTab(QWidget):
         menu.addAction(icons.icon("printer"), self.tr("Imprimir..."), QKeySequence("Ctrl+P"), self.print_document)
         menu.addSeparator()
         menu.addAction(icons.icon("copy"), self.tr("Copiar texto seleccionado"), QKeySequence("Ctrl+C"), self.copy)
-        menu.addAction(icons.icon("text-select"), self.tr("Seleccionar texto de la página"), QKeySequence("Ctrl+A"),
-                       lambda: self.viewer.select_page_text())
+        menu.addAction(icons.icon("text-select"), self.tr("Seleccionar todo el texto"), QKeySequence("Ctrl+A"),
+                       lambda: self.viewer.select_all_text())
         menu.addSeparator()
         menu.addAction(icons.icon("hash"), self.tr("Etiquetas de página..."), lambda: self.edit_page_labels())
         menu.addAction(icons.icon("info"), self.tr("Propiedades del documento"), QKeySequence("Ctrl+D"), self.show_properties)
@@ -942,7 +1019,10 @@ class DocumentTab(QWidget):
                 self.viewer.set_fit_mode(fit)
             else:
                 self.viewer.set_zoom(float(saved.get("zoom", 1.0)))
+            # Donde se dejó, con lo que se había bajado dentro de la página.
             self.viewer.go_to_page(int(saved["page"]), smooth=False)
+            if "offset" in saved:
+                self.viewer.set_position(int(saved["page"]), float(saved["offset"]))
         else:
             self.viewer.set_fit_mode("auto")
         self.viewer.setFocus()
@@ -1013,10 +1093,84 @@ class DocumentTab(QWidget):
         dialog.exec()
 
     def remember_position(self) -> None:
-        if self.document.path:
-            settings().set_reading_position(
-                self.document.path, self.viewer.current_page, self.viewer.zoom, self.viewer.fit_mode
-            )
+        """Dónde se estaba leyendo (la página de arriba y cuánto se había bajado en ella), para volver ahí."""
+        if self.document.path and self.document.page_count:
+            page, offset = self.viewer.position()
+            settings().set_reading_position(self.document.path, page, self.viewer.zoom, self.viewer.fit_mode, offset)
+
+    # ---------- cambios en el disco ----------
+    def _file_stamp(self) -> tuple[int, int] | None:
+        try:
+            info = os.stat(self.document.path)
+        except (OSError, TypeError, ValueError):
+            return None
+        return info.st_mtime_ns, info.st_size
+
+    def _watch_file(self) -> None:
+        """Vigila el archivo y apunta cómo es ahora: así un guardado nuestro no cuenta como cambio de fuera."""
+        watched = self._watcher.files()
+        if watched:
+            self._watcher.removePaths(watched)
+        path = self.document.path
+        if path and os.path.exists(path):
+            self._watcher.addPath(path)
+        self._disk_stamp = self._file_stamp()
+        self._pending_stamp = None
+        self.disk_banner.hide()  # recién guardado o abierto: lo de antes ya no vale
+
+    def _check_disk(self) -> None:
+        stamp = self._file_stamp()
+        # Guardar «en el sitio» sustituye el archivo y el vigilante lo pierde: se vuelve a poner.
+        if self.document.path and stamp is not None and self.document.path not in self._watcher.files():
+            self._watcher.addPath(self.document.path)
+        if stamp is None or stamp == self._disk_stamp:
+            return  # borrado (quizá lo esté volviendo a crear), o es lo mismo que ya tenemos
+        name = self.document.display_name
+        if self.document.is_modified:
+            self._disk_stamp = stamp
+            self.disk_banner.show_message("warning", "refresh-cw", self.tr(
+                "«{0}» ha cambiado fuera de BlackPDF. Si lo recargas perderás los cambios que no has guardado."
+            ).format(name))
+            return
+        try:
+            self._reload(accept_repaired=False)
+        except BlackPdfError:
+            if stamp == self._pending_stamp:
+                # Ya falló igual y el archivo no ha vuelto a cambiar: no es que se esté escribiendo, está dañado.
+                self._disk_stamp = stamp
+                self.disk_banner.show_message("warning", "triangle-alert", self.tr(
+                    "«{0}» ha cambiado en el disco, pero parece incompleto o dañado. Sigues viendo la versión "
+                    "anterior.").format(name))
+            else:
+                self._pending_stamp = stamp  # quizá aún se está escribiendo: se vuelve a probar en un momento
+            return
+        self._disk_stamp = stamp
+        Toast.show_message(self.window(), self.tr("«{0}» ha cambiado en el disco y se ha actualizado.").format(name),
+                           duration=2600)
+
+    def reload_from_disk(self) -> None:
+        """«Recargar» de la banda: el archivo como está ahora en el disco, aunque haya que repararlo."""
+        try:
+            self._reload(accept_repaired=True)
+        except BlackPdfError as exc:
+            show_error(self, exc)
+            return
+        if self.document.repaired:
+            self.repair_banner.show_state("warning", "triangle-alert", self.tr(
+                "Este archivo estaba dañado y BlackPDF lo ha reparado al abrirlo: puede que falten páginas o "
+                "partes. Guarda una copia con otro nombre antes de cambiar el original."), details=False)
+
+    def _reload(self, accept_repaired: bool) -> None:
+        page, offset = self.viewer.position()
+        self.document.reload(accept_repaired=accept_repaired)
+        self._disk_stamp = self._file_stamp()
+        self._pending_stamp = None
+        self.disk_banner.hide()
+        self.viewer.set_position(min(page, self.document.page_count - 1), offset)
+        # Puede que otro programa lo haya firmado (o le haya quitado la firma): se vuelve a mirar.
+        self._signatures = []
+        self.signature_banner.hide()
+        QTimer.singleShot(0, self._check_signatures)
 
     # ======================================================================
     # Estado
@@ -1339,7 +1493,8 @@ class DocumentTab(QWidget):
 
     def find(self) -> None:
         self.leave_organize()
-        text = self.viewer.selected_text().strip()
+        # Solo una palabra o una frase sirve para buscar: no se lee el texto de una selección de varias páginas.
+        text = self.viewer.selected_text().strip() if len(self.viewer.selection_pages()) <= 1 else ""
         self.search_bar.open_bar(text if text and "\n" not in text else "")
         self.search_button.setChecked(True)
         self.area.layout_overlays()
@@ -1374,11 +1529,11 @@ class DocumentTab(QWidget):
         controller.next() if step > 0 else controller.previous()
 
     def _select_all(self) -> None:
-        """Ctrl+A: todas las páginas si el foco está en las miniaturas; si no, el texto de la página."""
+        """Ctrl+A: todas las páginas si el foco está en las miniaturas; si no, todo el texto del documento."""
         if self.thumbnails.hasFocus():
             self.thumbnails.selectAll()
         else:
-            self.viewer.select_page_text()
+            self.viewer.select_all_text()
 
     def _escape(self) -> None:
         if self.window().isFullScreen():
@@ -1704,8 +1859,8 @@ class DocumentTab(QWidget):
 
     def _viewer_menu(self, global_pos, hit) -> None:
         menu = QMenu(self)
-        page, words = self.viewer.selection()
-        if words:
+        # Sin leer las palabras: tras Ctrl+A en un escaneo de mil páginas, el menú no debe esperar a todas.
+        if self.viewer.has_selection():
             menu.addAction(icons.icon("copy"), self.tr("Copiar"), QKeySequence("Ctrl+C"), self.copy)
             menu.addAction(icons.icon("highlighter"), self.tr("Resaltar"), lambda: self._markup_selection("highlight"))
             menu.addAction(icons.icon("message-square-plus"), self.tr("Resaltar y comentar"),
@@ -1760,16 +1915,19 @@ class DocumentTab(QWidget):
         from ..core.text import line_rects
         from .interaction import load_style
 
-        page, words = self.viewer.selection()
-        if not words:
+        # Una selección puede cruzar páginas: una marca por página, todas en un solo paso de deshacer.
+        with self._busy(len(self.viewer.selection_pages()) > BUSY_PAGES):
+            marks = [(page, line_rects(words)) for page in self.viewer.selection_pages()
+                     if (words := self.viewer.selected_words(page))]
+        if not marks:
             return
-        rects = line_rects(words)
         style = load_style(kind)
         labels = {"highlight": self.tr("Resaltar"), "underline": self.tr("Subrayar"), "strikeout": self.tr("Tachar")}
         annot = self._edit(
             labels[kind],
-            lambda doc: core_annots.add_text_markup(doc[page], kind, rects, style.rgb(), style.opacity).xref,
-            [page],
+            lambda doc: [core_annots.add_text_markup(doc[page], kind, rects, style.rgb(), style.opacity).xref
+                         for page, rects in marks][0],
+            [page for page, _ in marks],
         )
         self.viewer.clear_selection()
         if comment and annot:
@@ -1783,8 +1941,21 @@ class DocumentTab(QWidget):
             if self.split_pane.viewer.copy_selection():
                 Toast.show_message(self.window(), self.tr("Texto copiado"), kind="success", duration=1800)
             return
-        if self.viewer.copy_selection():
+        with self._busy(len(self.viewer.selection_pages()) > BUSY_PAGES):
+            copied = self.viewer.copy_selection()
+        if copied:
             Toast.show_message(self.window(), self.tr("Texto copiado"), kind="success", duration=1800)
+
+    @contextmanager
+    def _busy(self, slow: bool = True):
+        """Cursor de espera mientras dura algo que puede tardar (leer el texto de cientos de páginas)."""
+        if slow:
+            QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            yield
+        finally:
+            if slow:
+                QGuiApplication.restoreOverrideCursor()
 
     def undo(self) -> None:
         self.document.undo()
@@ -1864,6 +2035,7 @@ class DocumentTab(QWidget):
         finally:
             self.viewer.unsetCursor()
         settings().add_recent(path)
+        self._watch_file()  # lo que acabamos de escribir no es «un cambio de otro programa»
         Toast.show_message(self.window(), self.tr("Guardado en {0}").format(Path(path).name), kind="success", duration=2200)
         if self._signatures:
             self._signatures = []

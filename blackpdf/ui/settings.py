@@ -278,11 +278,12 @@ class Settings:
         try:
             fit = str(entry.get("fit", "auto"))
             return {"page": int(entry.get("page", 0)), "zoom": float(entry.get("zoom", 1.0)),
-                    "fit": fit if fit in ("auto", "width", "page", "") else "auto"}
+                    "fit": fit if fit in ("auto", "width", "page", "") else "auto",
+                    "offset": max(-200.0, float(entry.get("offset", 0.0)))}
         except (TypeError, ValueError):
             return None
 
-    def set_reading_position(self, path: str, page: int, zoom: float, fit: str) -> None:
+    def set_reading_position(self, path: str, page: int, zoom: float, fit: str, offset: float = 0.0) -> None:
         if is_attachment_copy(path):
             return
         data = self._json("files/positions", {})
@@ -290,7 +291,7 @@ class Settings:
             data = {}
         key = os.path.normcase(str(Path(path).resolve()))
         data.pop(key, None)
-        data[key] = {"page": int(page), "zoom": round(float(zoom), 4), "fit": fit}
+        data[key] = {"page": int(page), "zoom": round(float(zoom), 4), "fit": fit, "offset": round(float(offset), 1)}
         while len(data) > 200:
             data.pop(next(iter(data)))
         self._set_json("files/positions", data)

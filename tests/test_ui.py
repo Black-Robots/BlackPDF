@@ -242,6 +242,9 @@ def test_markup_over_blank_space_marks_nothing(qapp, opened):
     drag(tab.viewer, 0, QPointF(74, 134), QPointF(400, 600))
     assert annots(tab) == ["Highlight"]
     tab.set_tool("select")
+    # Todo dentro de la ventana: si el arrastre la desborda, se desplaza y pasa a la página siguiente, que sí cuenta.
+    tab.viewer.set_zoom(0.5)
+    tab.viewer.go_to_page(0, smooth=False)
     drag(tab.viewer, 0, QPointF(300, 500), QPointF(450, 620))
     assert tab.viewer.selected_text() == ""
 
@@ -3085,3 +3088,100 @@ def test_two_pages_book_rotated_view_and_presentation(qapp, window, tmp_path):
         tab.set_page_layout("single")
         tab.document._modified = False
         window.close_current_tab()
+
+
+def test_text_selection_crosses_pages_and_ctrl_a_takes_the_whole_document(qapp, window, tmp_path):
+    path = tmp_path / "doc.pdf"
+    build_pdf(4).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    viewer = tab.viewer
+    viewer.set_zoom(0.3)
+    viewer.go_to_page(0, smooth=False)
+    pump(qapp, 0.2)
+    tab.set_tool("select")
+    viewport = viewer.viewport()
+    start = viewer.page_to_viewport(0, QPointF(75, 95))
+    end = viewer.page_to_viewport(1, QPointF(110, 135))
+    mouse(viewport, "press", start)
+    for step in range(1, 9):
+        t = step / 8
+        mouse(viewport, "move", QPointF(start.x() + (end.x() - start.x()) * t, start.y() + (end.y() - start.y()) * t))
+    mouse(viewport, "release", end)
+    text = viewer.selected_text()
+    assert text.startswith("P1") and "P2" in text and "P3" not in text, text
+    assert list(viewer.selection_pages()) == [0, 1]
+
+    # Resaltar una selección de dos páginas: una marca en cada una, y un solo paso de deshacer.
+    tab._markup_selection("highlight")
+    assert annots(tab, 0) == ["Highlight"] and annots(tab, 1) == ["Highlight"]
+    tab.undo()
+    assert annots(tab, 0) == [] and annots(tab, 1) == []
+
+    # Ctrl+A: todo el documento.
+    tab._select_all()
+    text = viewer.selected_text()
+    assert all(f"P{n}" in text for n in range(1, 5))
+    assert viewer.copy_selection() and "P4" in QApplication.clipboard().text()
+    tab.document._modified = False
+    window.close_current_tab()
+
+
+def test_file_changed_on_disk_reloads_or_warns_and_reading_position_is_exact(qapp, window, tmp_path):
+    path = tmp_path / "informe.pdf"
+    build_pdf(3).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+
+    # Sin cambios propios: otro programa lo regenera y se recarga solo.
+    build_pdf(5).save(path)
+    assert wait_until(qapp, lambda: tab.document.page_count == 5, timeout=10), "se recarga al cambiar en el disco"
+    assert not tab.document.is_modified and not tab.document.can_undo()
+
+    # Guardar nosotros no cuenta como cambio de fuera.
+    tab.rotate_pages(90, [0])
+    assert tab.save()
+    pump(qapp, 1.2)
+    assert tab.disk_banner.isHidden() and tab.document.doc[0].rotation == 90
+
+    # Con cambios sin guardar no se pierde nada: se avisa y se recarga solo si se pide.
+    tab.rotate_pages(90, [1])
+    build_pdf(2).save(path)
+    assert wait_until(qapp, lambda: not tab.disk_banner.isHidden(), timeout=10)
+    assert tab.document.page_count == 5 and tab.document.is_modified
+    tab.disk_banner.action.click()
+    pump(qapp, 0.2)
+    assert tab.document.page_count == 2 and not tab.document.is_modified and tab.disk_banner.isHidden()
+
+    # A medio escribir no sustituye al documento: se espera y, si no cambia más y sigue roto, se avisa.
+    tab._poll_timer.stop()
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+    tab._check_disk()
+    assert tab.document.page_count == 2 and tab.disk_banner.isHidden(), "quizá aún se está escribiendo"
+    tab._check_disk()
+    assert tab.document.page_count == 2 and not tab.disk_banner.isHidden(), "no cambia más: se avisa"
+    tab._poll_timer.start()
+
+    # Quien lo borra y lo vuelve a crear (algunos editores, sincronizadores): también se ve.
+    path.unlink()
+    pump(qapp, 1.0)
+    build_pdf(7).save(path)
+    assert wait_until(qapp, lambda: tab.document.page_count == 7, timeout=10)
+    assert tab.disk_banner.isHidden()
+
+    # La posición de lectura vuelve exacta: la página y lo que se había bajado en ella.
+    build_pdf(6).save(path)
+    assert wait_until(qapp, lambda: tab.document.page_count == 6, timeout=10)
+    tab.viewer.set_fit_mode("width")
+    tab.viewer.set_position(3, 250.0)
+    pump(qapp, 0.1)
+    expected = tab.viewer.position()
+    window.close_current_tab()
+    window.open_files([str(path)])
+    pump(qapp, 0.5)
+    page, offset = window.current_tab().viewer.position()
+    assert page == expected[0] and abs(offset - expected[1]) < 2, (page, offset, expected)
+    window.close_current_tab()

@@ -98,3 +98,14 @@ def test_initial_panel_follows_page_mode():
         doc.set_pagemode(mode)
         reopened = pymupdf.open(stream=doc.tobytes(), filetype="pdf")
         assert initial_panel(reopened) == panel, mode
+
+
+def test_selection_anchor_between_pages():
+    from blackpdf.core.text import selection_anchor
+
+    doc = build_pdf(1)
+    words = page_words(doc[0])
+    assert selection_anchor(words, pymupdf.Point(80, 135), forward=True) == 1, "la palabra más cercana"
+    assert selection_anchor(words, pymupdf.Point(80, 800), forward=True) is None, "por debajo del texto: nada"
+    assert selection_anchor(words, pymupdf.Point(80, 20), forward=False) is None, "por encima, hacia atrás: nada"
+    assert selection_anchor([], pymupdf.Point(0, 0), forward=True) is None

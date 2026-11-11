@@ -88,6 +88,21 @@ def _nearest_word(words: list[Word], point: pymupdf.Point) -> int:
     return best
 
 
+def selection_anchor(words: list[Word], point: pymupdf.Point, forward: bool) -> int | None:
+    """Dónde empieza (o acaba) una selección que sigue en otra página: la palabra más cercana al punto.
+
+    `forward`: la selección continúa en las páginas siguientes. Si el punto queda por debajo de todo el texto
+    (o por encima, hacia atrás), en esta página no se elige nada: None."""
+    if not words:
+        return None
+    point = pymupdf.Point(point)
+    if forward and point.y > max(word.rect.y1 for word in words):
+        return None
+    if not forward and point.y < min(word.rect.y0 for word in words):
+        return None
+    return _nearest_word(words, point)
+
+
 DRAG_MARGIN = 4.0
 """Puntos de holgura para que un arrastre que pasa rozando una palabra cuente como sobre el texto."""
 

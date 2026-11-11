@@ -99,8 +99,10 @@ class PdfViewer(QAbstractScrollArea):
         self._hover_model: int | None = None
         self._search_hits: dict[int, list[QRectF]] = {}
         self._current_hit: tuple[int, int] | None = None
-        self._selection_page = -1
-        self._selection: list[core_text.Word] = []
+        self._selection_start: tuple[int, int] | None = None
+        self._selection_end: tuple[int, int] = (0, 0)
+        """Selección de texto: de (página, palabra) a (página, palabra), ambas incluidas; puede cruzar páginas.
+        Las palabras de cada página se piden solo al pintarla o al copiar (Ctrl+A en mil páginas no espera)."""
         self._tool = None
         self._pan_origin: QPointF | None = None
         self._pan_scroll = (0, 0)
@@ -524,13 +526,18 @@ class PdfViewer(QAbstractScrollArea):
         """(página, desplazamiento en puntos dentro de ella) de la parte superior visible."""
         if not self._rects:
             return 0, 0.0
-        top = self.verticalScrollBar().value()
+        # Lo que se ve empieza bajo la barra de anotación (si está), no en el borde de la ventana.
+        top = self.verticalScrollBar().value() + self._top_inset
         index = 0
         for row in self._rows:
             if self._row_top[row[0]] <= top + 0.5:
                 index = row[0]
             else:
                 break
+        # En el hueco bajo una fila, la que se ve es la siguiente (con un desplazamiento negativo, el del margen).
+        row = self._row_of[index]
+        if top > self._row_bottom[index] and row + 1 < len(self._rows):
+            index = self._rows[row + 1][0]
         return index, (top - self._row_top[index]) / self.scale
 
     def set_position(self, page: int, offset: float) -> None:
@@ -539,7 +546,7 @@ class PdfViewer(QAbstractScrollArea):
             return
         page = max(0, min(page, len(self._rects) - 1))
         self._scroll_anim.stop()
-        self.verticalScrollBar().setValue(int(round(self._row_top[page] + offset * self.scale)))
+        self.verticalScrollBar().setValue(int(round(self._row_top[page] + offset * self.scale - self._top_inset)))
 
     def _restore(self, position: tuple[int, float]) -> None:
         page, offset = position
@@ -747,25 +754,71 @@ class PdfViewer(QAbstractScrollArea):
     # Selección de texto
     # ======================================================================
     def set_selection(self, page: int, words: list[core_text.Word]) -> None:
-        had = bool(self._selection)
-        self._selection_page = page
-        self._selection = words
-        if bool(words) != had:
-            self.selectionChanged.emit(bool(words))
+        """Selecciona palabras seguidas de una página (las de `words(page)`)."""
+        if not words:
+            self.clear_selection()
+            return
+        page_words = self.words(page)
+        first = self._word_index(page_words, words[0])
+        last = self._word_index(page_words, words[-1])
+        self.set_selection_range((page, first), (page, last))
+
+    @staticmethod
+    def _word_index(page_words: list[core_text.Word], word: core_text.Word) -> int:
+        for index, candidate in enumerate(page_words):
+            if candidate is word:
+                return index
+        return page_words.index(word)
+
+    def set_selection_range(self, start: tuple[int, int], end: tuple[int, int]) -> None:
+        """Del primer (página, palabra) al último, en el orden que sea: arrastrando hacia arriba también vale."""
+        start, end = (start, end) if start <= end else (end, start)
+        had = self._selection_start is not None
+        self._selection_start, self._selection_end = start, end
+        if not had:
+            self.selectionChanged.emit(True)
         self.viewport().update()
 
     def clear_selection(self) -> None:
-        if self._selection:
-            self.set_selection(-1, [])
+        if self._selection_start is not None:
+            self._selection_start = None
+            self.selectionChanged.emit(False)
+            self.viewport().update()
+
+    def has_selection(self) -> bool:
+        return self._selection_start is not None
+
+    def selection_pages(self) -> range:
+        if self._selection_start is None:
+            return range(0)
+        return range(self._selection_start[0], min(self._selection_end[0], self.model.page_count - 1) + 1)
+
+    def selected_words(self, page: int) -> list[core_text.Word]:
+        """Las palabras seleccionadas de esa página (vacío si no tiene)."""
+        if self._selection_start is None or page not in self.selection_pages():
+            return []
+        words = self.words(page)
+        first = self._selection_start[1] if page == self._selection_start[0] else 0
+        last = self._selection_end[1] if page == self._selection_end[0] else len(words) - 1
+        return words[first:last + 1]
 
     def selected_text(self) -> str:
-        return core_text.words_text(self._selection)
+        parts = [core_text.words_text(words) for page in self.selection_pages() if (words := self.selected_words(page))]
+        return "\n\n".join(parts)
 
     def selection(self) -> tuple[int, list[core_text.Word]]:
-        return self._selection_page, self._selection
+        """La primera página con texto seleccionado y sus palabras (-1 y vacío si no hay)."""
+        for page in self.selection_pages():
+            words = self.selected_words(page)
+            if words:
+                return page, words
+        return -1, []
 
-    def selection_rects(self) -> list[pymupdf.Rect]:
-        return core_text.line_rects(self._selection)
+    def select_all_text(self) -> None:
+        """Todo el texto del documento (Ctrl+A), sin leer aún las palabras de cada página."""
+        count = self.model.page_count
+        if count:
+            self.set_selection_range((0, 0), (count - 1, 1 << 30))
 
     def copy_selection(self) -> bool:
         text = self.selected_text()
@@ -796,7 +849,7 @@ class PdfViewer(QAbstractScrollArea):
                 self._words.pop(page, None)
                 self._links.pop(page, None)
                 self._models.pop(page, None)
-            if self._selection_page in pages:
+            if any(page in self.selection_pages() for page in pages):
                 self.clear_selection()  # las palabras pueden haberse movido (al girar la página, por ejemplo)
         self._relayout()
         if self._fit:
@@ -1039,9 +1092,10 @@ class PdfViewer(QAbstractScrollArea):
                 is_current = self._current_hit == (index, position)
                 painter.setBrush(current_color if is_current else hit_color)
                 painter.drawRect(hit.adjusted(-0.5, -0.5, 0.5, 0.5))
-        if self._selection and self._selection_page == index:
+        selected = self.selected_words(index)
+        if selected:
             painter.setBrush(p.qcolor("selection"))
-            for line in core_text.line_rects(self._selection):
+            for line in core_text.line_rects(selected):
                 painter.drawRect(to_rect(line).adjusted(-0.5, -0.5, 0.5, 0.5))
         if self._flash is not None and self._flash[0] == index:
             strength = float(self._flash_anim.currentValue() or 0.0)

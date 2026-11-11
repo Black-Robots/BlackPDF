@@ -11,7 +11,7 @@ from PySide6.QtCore import QObject, QSizeF, Signal
 from ..core import document as core_document
 from ..core import layers as core_layers
 from ..core import page_labels as core_page_labels
-from ..core.errors import BlackPdfError, IncrementalSaveError
+from ..core.errors import BlackPdfError, IncrementalSaveError, NotPdfError
 from ..core.history import History
 
 
@@ -274,6 +274,39 @@ class PdfDocument(QObject):
         data = self._history.redo(self._doc.tobytes())
         self._replace(core_document.restore(data))
         self._set_modified(self._history.position != self._clean_position)
+        self.historyChanged.emit()
+        self.changed.emit(None)
+
+    def reload(self, accept_repaired: bool = True) -> None:
+        """Vuelve a leer el archivo del disco, que otro programa ha cambiado.
+
+        El historial de deshacer era de la versión anterior: se descarta, y el documento queda sin cambios.
+        Sin `accept_repaired`, un archivo que MuPDF tendría que reparar (quizá a medio escribir) no sustituye al
+        actual: NotPdfError."""
+        if not self._path:
+            return
+        data = core_document.read_file(self._path)
+        doc = core_document.open_pdf(data, self._password)
+        if doc.is_repaired and not accept_repaired and not self.repaired:
+            doc.close()
+            raise NotPdfError("incompleto o dañado", path=self._path)
+        encrypted = bool((doc.metadata or {}).get("encryption"))
+        self._encrypted = encrypted
+        self._permissions = doc.permissions if encrypted else -1
+        self._replace(doc)
+        self.repaired = bool(doc.is_repaired)
+        self._base = None
+        try:
+            from ..core.signatures import has_signatures
+
+            if has_signatures(doc) and not doc.is_repaired:
+                self._base = data
+        except Exception:
+            pass
+        self._history.clear()
+        self._clean_position = self._history.position
+        self._rewrite_needed = False
+        self._set_modified(False)
         self.historyChanged.emit()
         self.changed.emit(None)
 

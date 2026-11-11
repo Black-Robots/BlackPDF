@@ -266,15 +266,31 @@ class SelectTool(ViewerTool):
         if self._anchor is None:
             return
         hit = self.viewer.hit_test(event.position(), clamp=True)
-        if hit is None or hit.page != self._anchor.page:
+        if hit is None:
             return
-        if not self._dragging and (hit.point - self._anchor.point).manhattanLength() * self.viewer.scale < DRAG_THRESHOLD:
+        same_page = hit.page == self._anchor.page
+        if (not self._dragging and same_page
+                and (hit.point - self._anchor.point).manhattanLength() * self.viewer.scale < DRAG_THRESHOLD):
             return
         self._dragging = True
-        words = self.viewer.words(hit.page)
         start = pymupdf.Point(self._anchor.point.x(), self._anchor.point.y())
         stop = pymupdf.Point(hit.point.x(), hit.point.y())
-        self.viewer.set_selection(hit.page, core_text.select_words(words, start, stop))
+        if same_page:
+            words = self.viewer.words(hit.page)
+            self.viewer.set_selection(hit.page, core_text.select_words(words, start, stop))
+            return
+        # De una página a otra: desde donde se empezó hasta donde está el ratón, con todo lo de en medio.
+        forward = hit.page > self._anchor.page
+        first_page, first_point, last_page, last_point = (
+            (self._anchor.page, start, hit.page, stop) if forward else (hit.page, stop, self._anchor.page, start))
+        first = core_text.selection_anchor(self.viewer.words(first_page), first_point, forward=True)
+        last = core_text.selection_anchor(self.viewer.words(last_page), last_point, forward=False)
+        begin = (first_page, first) if first is not None else (first_page + 1, 0)
+        end = (last_page, last) if last is not None else (last_page - 1, 1 << 30)
+        if begin <= end:
+            self.viewer.set_selection_range(begin, end)
+        else:
+            self.viewer.clear_selection()
 
     def release(self, event):
         if not self._dragging:

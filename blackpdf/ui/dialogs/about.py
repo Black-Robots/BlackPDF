@@ -99,7 +99,7 @@ SHORTCUTS = (
     )),
     (_n("Edición"), (
         ("Ctrl+Z", _n("Deshacer")), ("Ctrl+Y", _n("Rehacer")), ("Ctrl+C", _n("Copiar texto")),
-        ("Ctrl+A", _n("Seleccionar texto de la página")), ("Del", _n("Eliminar páginas seleccionadas")),
+        ("Ctrl+A", _n("Seleccionar todo el texto")), ("Del", _n("Eliminar páginas seleccionadas")),
         ("Ctrl+Shift+R", _n("Girar a la derecha")), ("Ctrl+Shift+L", _n("Girar a la izquierda")),
     )),
     (_n("Vista"), (
