@@ -154,7 +154,7 @@ class SplitPane(QWidget):
         self.model = model
         self.renderer = PageRenderer(model, self)
         viewer = PdfViewer(model, self.renderer, self)
-        viewer.set_tool(SelectTool(viewer))
+        viewer.set_tool(SelectTool(viewer, edit_annotations=False))
         viewer.set_night_mode(self.primary.night_mode)
         viewer.currentPageChanged.connect(self._update_page_label)
         viewer.verticalScrollBar().valueChanged.connect(self._secondary_scrolled)

@@ -306,6 +306,9 @@ QFrame[role="panel"] {{
     border: 1px solid {p.border};
     border-radius: {r}px;
 }}
+QFrame[role="panel"][current="true"] {{
+    border: 1px solid {p.accent};
+}}
 QFrame[role="separator"] {{
     background: {p.border};
     border: none;

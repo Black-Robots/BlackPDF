@@ -10,6 +10,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QPoint,
+    QPointF,
     QPropertyAnimation,
     QRectF,
     QSize,
@@ -492,7 +493,7 @@ class ColorSwatch(QToolButton):
 class ColorPopup(QFrame):
     picked = Signal(str)
 
-    def __init__(self, current: str, presets: Sequence[str], parent: QWidget | None = None):
+    def __init__(self, current: str, presets: Sequence[str], parent: QWidget | None = None, allow_none: bool = False):
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setObjectName("FloatingBar")
@@ -508,6 +509,11 @@ class ColorPopup(QFrame):
             swatch.clicked.connect(lambda _=False, v=value: self._choose(v))
             grid.addWidget(swatch, index // 6, index % 6)
         layout.addLayout(grid)
+        if allow_none:
+            # Un relleno se puede quitar: entonces se elige «ningún color» (cadena vacía).
+            none = Button(tr("Sin relleno"), "ghost", "x")
+            none.clicked.connect(lambda: self._choose(""))
+            layout.addWidget(none)
         custom = Button(tr("Personalizado..."), "ghost", "palette")
         custom.clicked.connect(lambda: self._custom(current))
         layout.addWidget(custom)
@@ -517,7 +523,7 @@ class ColorPopup(QFrame):
         self.close()
 
     def _custom(self, current: str) -> None:
-        color = QColorDialog.getColor(QColor(current), self.parentWidget(), tr("Elegir color"))
+        color = QColorDialog.getColor(QColor(current or "#FFFFFF"), self.parentWidget(), tr("Elegir color"))
         if color.isValid():
             value = color.name()
             stored = settings().custom_colors
@@ -531,10 +537,12 @@ class ColorPopup(QFrame):
 class ColorButton(QToolButton):
     colorChanged = Signal(str)
 
-    def __init__(self, color: str = "#E5484D", presets: Sequence[str] = (), parent: QWidget | None = None):
+    def __init__(self, color: str = "#E5484D", presets: Sequence[str] = (), parent: QWidget | None = None,
+                 allow_none: bool = False):
         super().__init__(parent)
         self._color = color
         self._presets = presets
+        self._allow_none = allow_none
         self.setFixedSize(32, 32)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tr("Color"))
@@ -548,7 +556,7 @@ class ColorButton(QToolButton):
         self.update()
 
     def _open(self) -> None:
-        popup = ColorPopup(self._color, self._presets, self)
+        popup = ColorPopup(self._color, self._presets, self, self._allow_none)
         popup.picked.connect(self._picked)
         popup.adjustSize()
         pos = self.mapToGlobal(QPoint(0, self.height() + 6))
@@ -566,6 +574,12 @@ class ColorButton(QToolButton):
         p = theme.current()
         rect = QRectF(self.rect()).adjusted(8, 8, -8, -8)
         painter.setPen(QPen(p.qcolor("border_strong"), 1.2))
+        if not self._color:
+            # Sin color: el círculo vacío y tachado.
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(rect)
+            painter.drawLine(rect.bottomLeft() + QPointF(2.5, -2.5), rect.topRight() + QPointF(-2.5, 2.5))
+            return
         painter.setBrush(QColor(self._color))
         painter.drawEllipse(rect)
 

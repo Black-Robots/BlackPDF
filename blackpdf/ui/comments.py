@@ -171,27 +171,11 @@ class CommentCard(QFrame):
         header.addWidget(more, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(header)
 
-        if comment.quote:
-            quote_row = QHBoxLayout()
-            quote_row.setSpacing(8)
-            bar = QFrame(self)
-            bar.setFixedWidth(2)
-            bar.setStyleSheet(f"background: {theme.current().border_strong}; border: none;")
-            quote_row.addWidget(bar)
-            text = comment.quote[:240] + ("..." if len(comment.quote) > 240 else "")
-            quote = label(text, "muted", wrap=True)
-            quote.setStyleSheet("font-style: italic;")
-            quote_row.addWidget(quote, 1)
-            layout.addLayout(quote_row)
         if comment.content:
             body = label(comment.content, "body", wrap=True)
             body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             body.setCursor(Qt.CursorShape.IBeamCursor)
             layout.addWidget(body)
-        elif comment.kind != "Text":
-            add = Button(self.tr("Añadir comentario"), "link")
-            add.clicked.connect(self._start_edit)
-            layout.addWidget(add, 0, Qt.AlignmentFlag.AlignLeft)
 
         self.replies_box = QVBoxLayout()
         self.replies_box.setContentsMargins(18, 2, 0, 0)
@@ -252,6 +236,8 @@ class CommentsPanel(QWidget):
         self.current_page = current_page
         self._dirty = True
         self._pending_edit: int | None = None
+        self._pending_reveal: int | None = None
+        self._cards: dict[int, CommentCard] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -320,6 +306,7 @@ class CommentsPanel(QWidget):
                 widget.hide()
                 widget.setParent(None)
                 widget.deleteLater()
+        self._cards = {}
         try:
             comments = core_comments.list_comments(self.document.doc)
         except Exception:
@@ -334,8 +321,8 @@ class CommentsPanel(QWidget):
             glyph.setPixmap(icons.pixmap("messages-square", 32, icons.ROLE_MUTED, self.devicePixelRatioF()))
             glyph.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_layout.addWidget(glyph)
-            text = label(self.tr("Aún no hay comentarios. Resalta texto, añade notas o comenta una página."),
-                         "muted", wrap=True)
+            text = label(self.tr("Aún no hay comentarios. Añade una nota en la página o comenta esta página. "
+                                 "Los comentarios no se imprimen ni se exportan."), "muted", wrap=True)
             text.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty_layout.addWidget(text)
             self.list_layout.addWidget(empty)
@@ -348,6 +335,7 @@ class CommentsPanel(QWidget):
                 current_page = comment.page
                 self.list_layout.addWidget(SectionLabel(self.tr("Página {0}").format(current_page + 1)))
             card = CommentCard(comment)
+            self._cards[comment.xref] = card
             card.activated.connect(lambda c: self.commentActivated.emit(c.page, QRectF(c.rect.x0, c.rect.y0, c.rect.width, c.rect.height)))
             card.editRequested.connect(self._edit)
             card.replyRequested.connect(self._reply)
@@ -359,10 +347,39 @@ class CommentsPanel(QWidget):
         if target_card is not None:
             self._pending_edit = None
             QTimer.singleShot(0, lambda: (self.scroll.ensureWidgetVisible(target_card), target_card.start_edit()))
+        elif self._pending_reveal is not None:
+            xref, self._pending_reveal = self._pending_reveal, None
+            QTimer.singleShot(0, lambda: self.reveal_comment(xref))
 
     @staticmethod
     def _count_replies(comment) -> int:
         return sum(1 + CommentsPanel._count_replies(r) for r in comment.replies)
+
+    def reveal_comment_later(self, xref: int) -> None:
+        """Enseña el comentario `xref` (lo trae a la vista y lo marca) en cuanto esté en la lista."""
+        if not self._dirty and self._shown() and xref in self._cards:
+            self.reveal_comment(xref)
+            return
+        self._pending_reveal = xref
+        self._dirty = True
+        if self._shown():
+            self.refresh()
+
+    def reveal_comment(self, xref: int) -> None:
+        card = self._cards.get(xref)
+        for other in self._cards.values():
+            if other.property("current") and other is not card:
+                other.setProperty("current", False)
+                other.style().polish(other)
+        if card is None:
+            return
+        card.setProperty("current", True)
+        card.style().polish(card)
+        self.scroll.ensureWidgetVisible(card, 0, 24)
+
+    def current_comment(self) -> int | None:
+        """xref del comentario marcado en la lista (el que se ha abierto desde la página)."""
+        return next((xref for xref, card in self._cards.items() if card.property("current")), None)
 
     def edit_comment_later(self, xref: int) -> None:
         """Abre el editor del comentario `xref` en cuanto aparezca en la lista."""

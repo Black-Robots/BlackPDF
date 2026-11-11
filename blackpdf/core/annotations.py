@@ -188,14 +188,21 @@ def add_text_box(
     return _finish(annot)
 
 
+def make_private(annot: pymupdf.Annot) -> None:
+    """Sin la marca de imprimir: un comentario se guarda en el PDF, pero no sale en papel (tampoco en Acrobat)."""
+    annot.set_flags(int(annot.flags or 0) & ~pymupdf.PDF_ANNOT_IS_PRINT)
+
+
 def add_note(
     page: pymupdf.Page,
     point: PointLike,
     text: str,
     color: Color = (1.0, 0.78, 0.2),
 ) -> pymupdf.Annot:
+    """Nota: un comentario privado en ese punto de la página (se ve su icono, no se imprime)."""
     annot = page.add_text_annot(_to_page(page, point), text, icon="Note")
     annot.set_colors(stroke=color)
+    make_private(annot)
     return _finish(annot)
 
 

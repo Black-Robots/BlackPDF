@@ -15,6 +15,7 @@ from PySide6.QtGui import QColor, QImage, QPageLayout, QPainter, QPainterPath, Q
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QApplication, QMessageBox, QProgressDialog, QWidget
 
+from ..core import comments as core_comments
 from ..core import printing as core_printing
 from .document import PdfDocument
 
@@ -293,5 +294,7 @@ class DrawingPainter:
 
 
 def page_image(document: PdfDocument, index: int, dpi: int = 150) -> QImage:
-    pix = document.doc[index].get_pixmap(dpi=dpi, alpha=False, annots=True)
+    page = document.doc[index]
+    with core_comments.hidden_comments(page):
+        pix = page.get_pixmap(dpi=dpi, alpha=False, annots=True)
     return QImage(pix.samples_mv, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888).copy()

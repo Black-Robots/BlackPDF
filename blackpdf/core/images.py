@@ -9,6 +9,7 @@ from pathlib import Path
 import pymupdf
 
 from .document import PdfSource, open_pdf, read_file, save_pdf, source_stem
+from .comments import hidden_comments
 from .errors import EmptyInputError, ImageReadError, ImageTooLargeError, InvalidOptionError, WriteError
 from .files import safe_filename, unique_path
 from .geometry import PAPER_SIZES
@@ -68,7 +69,9 @@ def pdf_to_images(
         for position, index in enumerate(indices):
             report(progress, position, len(indices))
             try:
-                pix = doc[index].get_pixmap(dpi=dpi, alpha=False, annots=True)
+                page = doc[index]
+                with hidden_comments(page):  # los comentarios no se exportan
+                    pix = page.get_pixmap(dpi=dpi, alpha=False, annots=True)
             except (pymupdf.mupdf.FzErrorLimit, MemoryError) as exc:
                 raise ImageTooLargeError(str(exc), page=index + 1, dpi=dpi) from exc
             target = unique_path(folder / f"{base}_p{index + 1:0{digits}d}.{fmt}")

@@ -34,6 +34,9 @@ def qapp(tmp_path_factory):
     theme.load_fonts()
     theme.manager().apply("dark")
     yield app
+    # El portapapeles de la plataforma «offscreen» se cae al cerrar si guarda un formato propio (una anotación
+    # copiada); con las de verdad no pasa.
+    app.clipboard().clear()
 
 
 def pump(app, seconds: float = 0.2) -> None:
@@ -260,6 +263,135 @@ def test_eraser_removes_annotation(qapp, opened):
     mouse(tab.viewer.viewport(), "press", pos)
     mouse(tab.viewer.viewport(), "release", pos)
     assert len(annots(tab)) == 0
+
+
+def test_edit_annotations_with_the_select_tool(qapp, opened):
+    """Elegir una anotación, moverla, cambiarle el tamaño, el estilo y borrarla, como en Acrobat."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotation_edit
+
+    window, tab, _ = opened
+    viewer = tab.viewer
+    tab.set_tool("rect")
+    drag(viewer, 0, QPointF(100, 400), QPointF(220, 480))
+    tab.set_tool("select")
+    editor = viewer.tool.editor
+    viewport = viewer.viewport()
+
+    def frame():
+        page = tab.document.doc[0]
+        return annotation_edit.describe(page, page.first_annot.xref).rect
+
+    def click(point, modifiers=Qt.KeyboardModifier.NoModifier):
+        QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, modifiers, viewer.page_to_viewport(0, point).toPoint())
+
+    # Dentro de un rectángulo vacío sigue habiendo texto que seleccionar; en el borde, se elige.
+    click(QPointF(160, 440))
+    assert editor.info is None
+    described = []
+    original_describe = annotation_edit.describe
+    annotation_edit.describe = lambda *args: described.append(args) or original_describe(*args)
+    try:
+        mouse(viewport, "move", viewer.page_to_viewport(0, QPointF(100, 440)), Qt.MouseButton.NoButton)
+    finally:
+        annotation_edit.describe = original_describe
+    assert viewport.cursor().shape() == Qt.CursorShape.SizeAllCursor
+    assert not described, "pasar el ratón no lee la anotación entera (con cientos, se notaría)"
+    click(QPointF(100, 440))
+    assert editor.info is not None and editor.info.kind == "Square"
+    pump(qapp, 0.05)
+    assert editor.bar.isVisible() and editor.bar.fill.isVisible() and editor.bar.width_button.isVisible()
+    assert editor.bar.geometry().bottom() <= viewer.page_rect_to_viewport(0, QRectF(100, 400, 1, 1)).top() + 6, \
+        "la barra va encima de la anotación"
+
+    before = frame()
+    drag(viewer, 0, QPointF(100, 420), QPointF(150, 450))  # por el borde, lejos de las asas
+    after = frame()
+    assert (after.x0 - before.x0, after.y0 - before.y0) == pytest.approx((50, 30), abs=0.6)
+    assert after.width == pytest.approx(before.width, abs=0.1) and editor.info is not None, "sigue elegida"
+    tab.undo()
+    assert frame().x0 == pytest.approx(before.x0, abs=0.1) and editor.info.rect.x0 == pytest.approx(before.x0, abs=0.1)
+
+    # El asa de abajo a la derecha: más grande, sin moverse la esquina contraria.
+    corner = QPointF(editor.info.rect.x1, editor.info.rect.y1)
+    drag(viewer, 0, corner, corner + QPointF(40, 20))
+    resized = frame()
+    assert resized.width == pytest.approx(before.width + 40, abs=1) and resized.x0 == pytest.approx(before.x0, abs=0.5)
+
+    # Flechas: cada pulsación mueve un punto y una tanda se deshace de una vez.
+    start = frame().x0
+    for _ in range(3):
+        QTest.keyClick(viewer, Qt.Key.Key_Right)
+    assert frame().x0 == pytest.approx(start + 3, abs=0.1)
+    QTest.keyClick(viewer, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+    tab.undo()
+    assert frame().x0 == pytest.approx(start, abs=0.1), "una tanda de flechas, un paso de deshacer"
+    assert viewer.current_page == 0, "las flechas mueven la anotación, no pasan de página"
+
+    # Estilo: color y quitar el relleno.
+    editor.restyle(color=(0.0, 0.5, 1.0))
+    assert editor.info.color == pytest.approx((0.0, 0.5, 1.0), abs=0.01)
+    assert editor.bar.color.color().lower() == "#0080ff"
+
+    # Copiar y pegar: otra igual, elegida.
+    QTest.keyClick(viewer, Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+    QTest.mouseMove(viewport, viewer.page_to_viewport(0, QPointF(400, 650)).toPoint())
+    QTest.keyClick(viewer, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier)
+    assert annots(tab) == ["Square", "Square"]
+    pasted = editor.info
+    assert pasted.xref != tab.document.doc[0].first_annot.xref
+    assert ((pasted.rect.x0 + pasted.rect.x1) / 2, (pasted.rect.y0 + pasted.rect.y1) / 2) == pytest.approx((400, 650), abs=1)
+
+    # Supr borra la elegida; Esc la suelta.
+    QTest.keyClick(viewer, Qt.Key.Key_Delete)
+    assert annots(tab) == ["Square"] and editor.info is None
+    click(QPointF(100, 440))
+    QTest.keyClick(viewer, Qt.Key.Key_Escape)
+    assert editor.info is None and annots(tab) == ["Square"]
+
+    # Con otra herramienta no queda nada elegido.
+    click(QPointF(100, 440))
+    tab.set_tool("pen")
+    assert editor.info is None and not editor.bar.isVisible()
+
+
+def test_double_click_on_a_highlighted_word_still_selects_it(qapp, opened):
+    from PySide6.QtTest import QTest
+
+    _, tab, _ = opened
+    tab.set_tool("highlight")
+    drag(tab.viewer, 0, QPointF(74, 134), QPointF(240, 136))
+    tab.set_tool("select")
+    point = tab.viewer.page_to_viewport(0, QPointF(90, 134)).toPoint()
+    QTest.mouseDClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+    assert tab.viewer.selected_text().strip() == "texto"
+
+
+def test_edit_a_text_box_in_place(qapp, opened):
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotation_edit
+    from blackpdf.core import annotations as core_annots
+
+    _, tab, _ = opened
+    tab.document.edit("x", lambda doc: core_annots.add_text_box(doc[0], pymupdf.Rect(100, 500, 220, 530), "Hola", 14,
+                                                                  (0, 0, 0)))
+    tab.set_tool("select")
+    viewer = tab.viewer
+    editor = viewer.tool.editor
+    point = viewer.page_to_viewport(0, QPointF(110, 510)).toPoint()
+    QTest.mouseDClick(viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+    text_editor = editor._text_editor[0]
+    assert text_editor.isVisible() and text_editor.toPlainText() == "Hola"
+    text_editor.setPlainText("Hola mundo, más largo")
+    QTest.keyClick(text_editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    page = tab.document.doc[0]
+    info = annotation_edit.describe(page, page.first_annot.xref)
+    assert info.text == "Hola mundo, más largo" and info.rect.width > 120, "el cuadro crece con el texto"
+    tab.undo()
+    page = tab.document.doc[0]
+    assert annotation_edit.describe(page, page.first_annot.xref).text == "Hola"
 
 
 def test_text_selection_and_copy(qapp, opened):
@@ -728,18 +860,43 @@ def test_comments_panel_flow(qapp, opened):
     assert len(list_comments(tab.document.doc)) == 1
 
 
-def test_highlight_and_comment_opens_editor(qapp, opened):
+def test_clicking_a_note_shows_its_comment(qapp, opened):
+    """Una nota es un comentario: un clic en ella abre el panel con él a la vista. Los dibujos no son comentarios."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotations as core_annots
+    from blackpdf.ui.comments import CommentCard
+
     _, tab, _ = opened
     tab.set_tool("select")
     drag(tab.viewer, 0, QPointF(74, 134), QPointF(240, 136))
-    tab._markup_selection("highlight", comment=True)
-    pump(qapp, 0.4)
-    assert tab.comments_button.isChecked()
-    from blackpdf.ui.comments import CommentCard
+    tab._markup_selection("highlight")
+    tab.set_tool("arrow")
+    drag(tab.viewer, 0, QPointF(300, 420), QPointF(420, 480))
+    note = tab.document.edit("Nota", lambda doc: core_annots.add_note(doc[0], (100, 400), "Ojo con esta cifra").xref)
+    tab.set_comments_visible(True)
+    assert wait_until(qapp, lambda: tab.comments_count.text() == "1", 3), "solo la nota cuenta como comentario"
+    tab.set_comments_visible(False)
+    pump(qapp, 0.3)
+    tab.set_tool("select")
+    editor = tab.viewer.tool.editor
+    viewport = tab.viewer.viewport()
 
+    # La flecha: se elige, pero no tiene comentario ni abre el panel.
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(360, 450)).toPoint())
+    pump(qapp, 0.1)
+    assert editor.info.kind == "Line" and not editor.bar.comment_button.isVisibleTo(editor.bar)
+    assert not tab.comments_button.isChecked()
+
+    # La nota: el panel se abre con su tarjeta marcada.
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(108, 408)).toPoint())
+    pump(qapp, 0.4)
+    assert editor.info.kind == "Text" and editor.bar.comment_button.isVisibleTo(editor.bar)
+    assert tab.comments_button.isChecked() and tab.comments.current_comment() == note
     cards = tab.comments.body.findChildren(CommentCard)
-    assert cards and cards[0].comment.kind == "Highlight"
-    assert cards[0]._composer is not None, "se abre el editor del comentario"
+    assert [card.comment.kind for card in cards] == ["Text"], "ni el resaltado ni la flecha salen en comentarios"
 
 
 def test_comments_panel_on_the_right(qapp, opened):

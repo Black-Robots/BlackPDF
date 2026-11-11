@@ -1,6 +1,7 @@
 import pymupdf
 import pytest
 
+from blackpdf.core import annotation_edit
 from blackpdf.core.annotations import add_shape, add_text_markup
 from blackpdf.core.comments import (
     add_page_comment,
@@ -38,18 +39,47 @@ def test_default_comments_do_not_overlap():
     assert abs(first.rect.y0 - second.rect.y0) >= 20
 
 
-def test_highlight_quote_and_comment():
+def test_drawings_are_not_comments():
+    """Un comentario es una nota privada; un resaltado o una flecha son dibujos, no comentarios."""
     doc = build_pdf(1)
     page = doc[0]
     words = select_words(page_words(page), pymupdf.Point(70, 130), pymupdf.Point(200, 135))
-    annot = add_text_markup(page, "highlight", line_rects(words), (1, 0.8, 0))
-    comments = page_comments(page)
-    assert comments[0].kind == "Highlight"
-    assert comments[0].quote.startswith("texto de")
-    assert comments[0].content == ""
-    set_comment(page, annot.xref, "Importante", author="Luis")
-    updated = page_comments(page)[0]
-    assert updated.content == "Importante" and updated.author == "Luis"
+    add_text_markup(page, "highlight", line_rects(words), (1, 0.8, 0))
+    add_shape(page, "arrow", (100, 300), (200, 360))
+    assert page_comments(page) == [] and count_comments(doc) == 0
+    note = add_page_comment(page, "Importante", "Luis")
+    assert [c.xref for c in page_comments(page)] == [note] and count_comments(doc) == 1
+
+
+def test_comments_are_never_printed_or_exported():
+    from blackpdf.core.annotations import add_note
+    from blackpdf.core.comments import hidden_comments
+
+    doc = build_pdf(1)
+    page = doc[0]
+    plain = page.get_svg_image()
+    note = add_note(page, (300, 300), "privado")
+    page_note = add_page_comment(page, "también privado", "Ana")
+    reply = add_reply(page, page_note, "y esta", "Luis")
+    for xref in (note.xref, page_note, reply):
+        flags = int(doc.xref_get_key(xref, "F")[1])
+        assert not flags & pymupdf.PDF_ANNOT_IS_PRINT, "ni siquiera Acrobat los imprime"
+    # Una nota de otro programa, con la marca de imprimir y sin /F escrito.
+    foreign = page.add_text_annot((400, 400), "de otro programa")
+    doc.xref_set_key(foreign.xref, "F", "null")
+    page = doc[0]
+    clip = pymupdf.Rect(290, 290, 430, 430)
+
+    def ink() -> int:
+        pix = page.get_pixmap(clip=clip, annots=True)
+        return sum(1 for value in pix.samples[::3] if value < 200)
+
+    before = ink()
+    assert before > 0, "en pantalla se ven"
+    with hidden_comments(page):
+        assert ink() == 0 and page.get_svg_image() == plain, "como si no estuvieran"
+    assert ink() == before
+    assert doc.xref_get_key(foreign.xref, "F")[0] == "null", "queda como estaba: sin /F"
 
 
 def test_replies_are_nested_and_deleted_with_parent():
@@ -78,14 +108,14 @@ def test_comments_survive_save(tmp_path):
     assert roots[0].content == "Nota" and roots[0].replies[0].author == "Luis"
 
 
-def test_shapes_are_commentable_and_rotation_is_visual():
+def test_comment_position_is_visual_on_rotated_pages():
     doc = build_pdf(1)
     page = doc[0]
     page.set_rotation(90)
-    add_shape(page, "rect", (20, 20), (80, 60))
+    add_page_comment(page, "girada", "Ana", point=(40, 30))
     comment = page_comments(page)[0]
-    assert comment.kind == "Square"
-    assert comment.rect.x0 == pytest.approx(19, abs=2)
+    assert comment.kind == "Text"
+    assert comment.rect.x0 == pytest.approx(40, abs=2) and comment.rect.y0 == pytest.approx(30, abs=2)
 
 
 def test_comment_validation():
@@ -110,7 +140,7 @@ def test_editing_the_comment_of_a_text_box_resizes_it(rotation):
     text = "Hola, este es mi comentario sobre el cuadro"
     set_comment(page, annot.xref, text, "Ana")
     page = doc[0]
-    [comment] = page_comments(page)
+    comment = annotation_edit.describe(page, annot.xref)
     needed = text_box_size(text, 14)
     assert comment.rect.x0 == pytest.approx(40, abs=0.5) and comment.rect.y0 == pytest.approx(40, abs=0.5)
     assert comment.rect.width >= needed[0] - 0.5 and comment.rect.height >= needed[1] - 0.5

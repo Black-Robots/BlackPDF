@@ -233,7 +233,7 @@ def test_redact_text_also_removes_it_from_notes_and_comments():
     assert redact_text(doc, "SECRETO123") == 4
     assert "SECRETO123" not in doc[0].get_text()
     comments = list_comments(doc)
-    texts = [comments[0].content, comments[0].replies[0].content, comments[1].content]
+    texts = [comments[0].content, comments[0].replies[0].content, doc[1].first_annot.info["content"]]
     assert texts == ["Recuerda ██████████ mañana", "Vale, ██████████", "Sin ██████████ aquí"]
     assert b"SECRETO123" not in doc.tobytes(garbage=4, expand=255).upper()
 

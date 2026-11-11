@@ -35,6 +35,8 @@ from typing import NamedTuple
 
 import pymupdf
 
+from .comments import hidden_comments
+
 SVG_SCALE = 4.0
 """Los sombreados que MuPDF pasa a imagen salen a 72 × 4 = 288 ppp."""
 MAX_SVG_CHARS = 64 * 1024 * 1024
@@ -91,7 +93,8 @@ class Unsupported(Exception):
 def plan_page(page: pymupdf.Page, scale: float = SVG_SCALE) -> PagePlan:
     """Cómo imprimir la página: dibujo vectorial con parches, o imagen entera."""
     try:
-        svg = page.get_svg_image(matrix=pymupdf.Matrix(scale, scale), text_as_path=True)
+        with hidden_comments(page):  # los comentarios no se imprimen
+            svg = page.get_svg_image(matrix=pymupdf.Matrix(scale, scale), text_as_path=True)
     except Exception as exc:
         return PagePlan(None, [], f"svg: {exc}")
     if len(svg) > MAX_SVG_CHARS:
@@ -116,7 +119,8 @@ def render_area(page: pymupdf.Page, dpi: float, clip: pymupdf.Rect | None = None
     La imagen cubre `pix.irect` / (dpi / 72) en coordenadas de la página (el recorte se redondea hacia fuera).
     """
     zoom = max(dpi, 1.0) / 72
-    return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False, annots=True)
+    with hidden_comments(page):
+        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False, annots=True)
 
 
 def merge_rects(rects: list[pymupdf.Rect], bounds: pymupdf.Rect, margin: float = 0.0) -> list[pymupdf.Rect]:

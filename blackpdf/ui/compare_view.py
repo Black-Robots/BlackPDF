@@ -170,6 +170,7 @@ class CompareTool(SelectTool):
     """Selección de texto normal y, encima, los cambios de esta versión (clic en uno: se elige)."""
 
     name = "compare"
+    edit_annotations = False
 
     def __init__(self, viewer: PdfViewer, tab: "CompareTab", side: str):
         super().__init__(viewer)

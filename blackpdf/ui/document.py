@@ -43,6 +43,9 @@ class PdfDocument(QObject):
         self._modified = False
         self._clean_position: int | None = 0
         """Posición del historial que coincide con el archivo (None: ninguna, hay que guardarlo)."""
+        self._merge_key: object = None
+        self._merge_position = -1
+        """Clave y posición del último paso, para juntar con él el siguiente si lleva la misma clave."""
         self.repaired = False
         """MuPDF tuvo que reconstruir el archivo al abrirlo (estaba dañado): puede que falten partes."""
         self._sizes: list[QSizeF] = []
@@ -213,12 +216,15 @@ class PdfDocument(QObject):
             self.modifiedChanged.emit(value)
 
     def edit(self, label: str, operation: Callable[[pymupdf.Document], object],
-             pages: Iterable[int] | None = None, *, rewrite: bool = False):
+             pages: Iterable[int] | None = None, *, rewrite: bool = False, merge: object = None):
         """Aplica `operation(doc)` con posibilidad de deshacer.
 
         Si la operación falla a medias se restaura el estado anterior. `rewrite`
         indica que lo quitado no debe seguir dentro del archivo (censurar, quitar un
         adjunto): entonces un documento firmado se guarda entero, no añadiendo cambios.
+        Con `merge`, si el paso anterior llevaba la misma clave y no ha pasado nada en medio
+        (ni deshacer ni guardar), los dos se deshacen de una vez: los saltos de un deslizador
+        o las flechas al mover una anotación.
         """
         before = self._doc.tobytes()
         try:
@@ -228,7 +234,11 @@ class PdfDocument(QObject):
             self.changed.emit(None)
             raise
         position = self._history.position
-        self._history.push(label, before)
+        merged = (merge is not None and merge == self._merge_key and position == self._merge_position
+                  and self._clean_position != position)
+        if not merged:
+            self._history.push(label, before)
+        self._merge_key, self._merge_position = merge, self._history.position
         if self._clean_position is not None and self._clean_position > position:
             self._clean_position = None  # lo guardado estaba en lo que se podía rehacer, que ya no existe
         self._rewrite_needed = self._rewrite_needed or rewrite

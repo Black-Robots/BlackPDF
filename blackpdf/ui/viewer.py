@@ -9,6 +9,7 @@ import pymupdf
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
+    QEvent,
     QPointF,
     QRectF,
     QSizeF,
@@ -175,6 +176,11 @@ class PdfViewer(QAbstractScrollArea):
         if enabled != self._night:
             self._night = enabled
             self.viewport().update()
+
+    @property
+    def top_inset(self) -> int:
+        """Alto de lo que tapa la parte de arriba del visor (la barra de anotación flotante)."""
+        return self._top_inset
 
     def set_top_inset(self, inset: int) -> None:
         """Espacio libre arriba para que la barra flotante no tape la primera página."""
@@ -1212,6 +1218,10 @@ class PdfViewer(QAbstractScrollArea):
         super().wheelEvent(event)
 
     def event(self, event) -> bool:
+        if event.type() == QEvent.Type.ShortcutOverride and self._tool is not None and self._tool.wants_key(event):
+            # Con una anotación elegida, Supr, las flechas o Ctrl+C son para ella y no para los atajos de la ventana.
+            event.accept()
+            return True
         if isinstance(event, QNativeGestureEvent) and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:
             self.set_zoom(self._zoom * (1.0 + event.value()), anchor=self.viewport().mapFromGlobal(event.globalPosition().toPoint()).toPointF())
             return True

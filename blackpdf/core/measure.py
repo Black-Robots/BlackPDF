@@ -256,6 +256,31 @@ def measurement_label(annot: pymupdf.Annot) -> str:
     return (annot.info or {}).get("content", "")
 
 
+def measurement_kind(annot: pymupdf.Annot) -> str:
+    """"distance", "perimeter" o "area"; vacío si la anotación no es una medida."""
+    try:
+        intent = annot.parent.parent.xref_get_key(annot.xref, "IT")[1].lstrip("/")
+    except Exception:
+        return ""
+    return {v: k for k, v in _INTENTS.items()}.get(intent, "")
+
+
+def measurement_scale(annot: pymupdf.Annot) -> Scale | None:
+    """La escala con la que se tomó la medida (su /Measure)."""
+    from pymupdf import mupdf
+
+    return _scale_from_measure(mupdf.pdf_dict_gets(mupdf.pdf_annot_obj(annot.this), "Measure"))
+
+
+def set_label(annot: pymupdf.Annot, label: str) -> None:
+    """Cambia la cifra de una medida (y el comentario, si era la cifra). Hay que redibujarla después."""
+    doc = annot.parent.parent
+    old = measurement_label(annot)
+    doc.xref_set_key(annot.xref, _LABEL_KEY, annots.pdf_string(label).decode("latin-1"))
+    if (annot.info or {}).get("content", "") == old:
+        doc.xref_set_key(annot.xref, "Contents", pymupdf.get_pdf_str(label))
+
+
 def _visual_points(page: pymupdf.Page, annot: pymupdf.Annot) -> list[pymupdf.Point]:
     vertices = annot.vertices or []
     return [pymupdf.Point(v) * page.rotation_matrix for v in vertices]

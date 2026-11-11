@@ -168,6 +168,10 @@ class ViewerTool(QObject):
     def key_press(self, event: QKeyEvent) -> bool:
         return False
 
+    def wants_key(self, event: QKeyEvent) -> bool:
+        """True si la tecla es para la herramienta aunque la ventana tenga un atajo con ella."""
+        return False
+
     def cancel(self) -> None:
         pass
 
@@ -243,19 +247,62 @@ class HandTool(ViewerTool):
 
 
 class SelectTool(ViewerTool):
-    """Selección de texto en orden de lectura; clic en enlaces los sigue."""
+    """Selección de texto en orden de lectura; clic en enlaces los sigue.
+
+    Con `edit_annotations`, también elige las anotaciones para moverlas, cambiarles el tamaño o el estilo
+    (`annotation_select.AnnotationEditor`).
+    """
 
     name = "select"
+    edit_annotations = True
 
-    def __init__(self, viewer):
+    def __init__(self, viewer, edit_annotations: bool | None = None):
         super().__init__(viewer)
         self._anchor: PageHit | None = None
         self._dragging = False
+        if edit_annotations is not None:
+            self.edit_annotations = edit_annotations
+        self.editor = None
+        if self.edit_annotations:
+            from .annotation_select import AnnotationEditor
+
+            self.editor = AnnotationEditor(self)
 
     def cursor(self) -> QCursor:
         return QCursor(Qt.CursorShape.IBeamCursor)
 
+    def deactivate(self) -> None:
+        super().deactivate()
+        if self.editor is not None:
+            self.editor.clear()
+
+    def hover(self, event):
+        if self.editor is not None and self.editor.hover(event):
+            return
+        super().hover(event)
+
+    def wants_key(self, event) -> bool:
+        return self.editor is not None and self.editor.wants_key(event)
+
+    def key_press(self, event) -> bool:
+        return self.editor is not None and self.editor.key_press(event)
+
+    def cancel(self) -> None:
+        if self.editor is not None:
+            self.editor.cancel()
+
+    def viewport_changed(self) -> None:
+        if self.editor is not None:
+            self.editor.viewport_changed()
+
+    def paint_page(self, painter, page):
+        if self.editor is not None:
+            self.editor.paint(painter, page)
+
     def press(self, event):
+        self._anchor = None
+        if self.editor is not None and self.editor.press(event):
+            return
         hit = self.viewer.hit_test(event.position())
         self._anchor = hit
         self._dragging = False
@@ -263,6 +310,8 @@ class SelectTool(ViewerTool):
             self.viewer.clear_selection()
 
     def move(self, event):
+        if self.editor is not None and self.editor.move(event):
+            return
         if self._anchor is None:
             return
         hit = self.viewer.hit_test(event.position(), clamp=True)
@@ -272,6 +321,8 @@ class SelectTool(ViewerTool):
         if (not self._dragging and same_page
                 and (hit.point - self._anchor.point).manhattanLength() * self.viewer.scale < DRAG_THRESHOLD):
             return
+        if not self._dragging and self.editor is not None:
+            self.editor.clear()  # se empieza a seleccionar texto (también desde un resaltado)
         self._dragging = True
         start = pymupdf.Point(self._anchor.point.x(), self._anchor.point.y())
         stop = pymupdf.Point(hit.point.x(), hit.point.y())
@@ -293,6 +344,10 @@ class SelectTool(ViewerTool):
             self.viewer.clear_selection()
 
     def release(self, event):
+        if self.editor is not None and self.editor.release(event):
+            return
+        if self._anchor is None and not self._dragging:
+            return
         if not self._dragging:
             if not self.viewer.activate_at(event.position()):
                 self.viewer.clear_selection()
@@ -300,6 +355,8 @@ class SelectTool(ViewerTool):
         self._dragging = False
 
     def double_click(self, event):
+        if self.editor is not None and self.editor.double_click(event):
+            return
         hit = self.viewer.hit_test(event.position())
         if hit is None:
             return

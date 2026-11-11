@@ -153,7 +153,8 @@ def test_duplicate_and_insert_keep_comment_replies(tmp_path):
         return sorted(tree(c) for c in page_comments(page))
 
     expected = threads(doc[0])
-    assert expected == sorted([("", [("Sobre el recuadro", [])]),
+    # El recuadro es un dibujo, no un comentario: lo que alguien escribió sobre él sale como comentario suelto.
+    assert expected == sorted([("Sobre el recuadro", []),
                                ("Comentario raíz", [("Respuesta", [("Respuesta a la respuesta", [])])])])
     duplicate_pages(doc, [0])
     assert threads(doc[0]) == expected and threads(doc[1]) == expected

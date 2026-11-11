@@ -6,6 +6,7 @@ import os
 from contextlib import contextmanager
 from pathlib import Path
 
+import pymupdf
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
@@ -45,7 +46,16 @@ from .dialogs.common import PropertiesDialog, ask_password, confirm_discard, con
 from .dialogs.signature import SignatureDialog
 from .document import PdfDocument
 from .errors import show_crash, show_error
-from .interaction import STYLED_TOOLS, MeasureTool, PlaceRectTool, RedactTool, SignatureTool, StampTool, create_tool
+from .interaction import (
+    STYLED_TOOLS,
+    MeasureTool,
+    PlaceRectTool,
+    RedactTool,
+    SelectTool,
+    SignatureTool,
+    StampTool,
+    create_tool,
+)
 from .keys import shortcut_text
 from .attachments import AttachmentsPanel
 from .layers import LayersPanel
@@ -761,11 +771,14 @@ class DocumentTab(QWidget):
         self.viewer.ensure_visible(page, rect)
         self.viewer.flash(page, rect)
 
-    def show_comments(self, edit_xref: int | None = None) -> None:
+    def show_comments(self, edit_xref: int | None = None, reveal_xref: int | None = None) -> None:
+        """Abre el panel de comentarios; con `edit_xref`, para escribir ese; con `reveal_xref`, para verlo."""
         if not self._comments_shown:
             self.set_comments_visible(True)
         if edit_xref is not None:
             self.comments.edit_comment_later(edit_xref)
+        elif reveal_xref is not None:
+            self.comments.reveal_comment_later(reveal_xref)
 
     def toggle_comments(self) -> None:
         if self.leave_organize() and self._comments_shown:
@@ -1588,6 +1601,8 @@ class DocumentTab(QWidget):
             if isinstance(tool, RedactTool):
                 tool.finished.connect(lambda: Toast.show_message(
                     self.window(), self.tr("Contenido censurado de forma definitiva"), self.tr("Deshacer"), self.undo))
+            if isinstance(tool, SelectTool) and tool.editor is not None:
+                tool.editor.commentRequested.connect(lambda xref: self.show_comments(reveal_xref=xref))
             self._tools[name] = tool
         if isinstance(tool, SignatureTool) and strokes:
             tool.set_strokes(strokes)
@@ -1873,8 +1888,6 @@ class DocumentTab(QWidget):
         if self.viewer.has_selection():
             menu.addAction(icons.icon("copy"), self.tr("Copiar"), QKeySequence("Ctrl+C"), self.copy)
             menu.addAction(icons.icon("highlighter"), self.tr("Resaltar"), lambda: self._markup_selection("highlight"))
-            menu.addAction(icons.icon("message-square-plus"), self.tr("Resaltar y comentar"),
-                           lambda: self._markup_selection("highlight", comment=True))
             menu.addAction(icons.icon("underline"), self.tr("Subrayar"), lambda: self._markup_selection("underline"))
             menu.addAction(icons.icon("strikethrough"), self.tr("Tachar"), lambda: self._markup_selection("strikeout"))
             menu.addAction(icons.icon("search"), self.tr("Buscar en el documento"), self.find)
@@ -1883,14 +1896,48 @@ class DocumentTab(QWidget):
         if model is not None:
             menu.addAction(icons.icon("box"), self.tr("Ver el modelo 3D"), lambda: self.open_model(model))
             menu.addSeparator()
+        editor = getattr(self.viewer.tool, "editor", None)
+        if hit is not None and editor is not None:
+            # Con la herramienta de selección, el botón derecho sobre una anotación la elige y ofrece qué hacer con ella.
+            found = editor.annotation_at(self.viewer.page_to_viewport(hit.page, hit.point))
+            if found is not None:
+                editor.select(*found)
+            if editor.info is not None and found is not None:
+                info = editor.info
+                if info.kind == "FreeText" and info.styles:
+                    menu.addAction(icons.icon("text-cursor-input"), self.tr("Cambiar el texto"), editor.edit_text)
+                if editor.is_note():
+                    menu.addAction(icons.icon("message-square-text"), self.tr("Ver el comentario"),
+                                   lambda: self.show_comments(reveal_xref=info.xref))
+                if info.copyable:
+                    menu.addAction(icons.icon("copy"), self.tr("Copiar la anotación"), QKeySequence("Ctrl+C"), editor.copy)
+                    if info.deletable:
+                        menu.addAction(icons.icon("scissors"), self.tr("Cortar la anotación"), QKeySequence("Ctrl+X"),
+                                       editor.cut)
+                    menu.addAction(icons.icon("copy"), self.tr("Duplicar la anotación"), editor.duplicate)
+                if info.deletable:
+                    menu.addAction(icons.icon("trash-2", icons.ROLE_DANGER), self.tr("Borrar la anotación"),
+                                   QKeySequence(QKeySequence.StandardKey.Delete), editor.delete)
+                menu.addSeparator()
+        if hit is not None and editor is not None:
+            from .annotation_select import _clipboard_has_annotation
+
+            if _clipboard_has_annotation():
+                point = self.viewer.page_to_viewport(hit.page, hit.point)
+                menu.addAction(icons.icon("file-input"), self.tr("Pegar la anotación aquí"), QKeySequence("Ctrl+V"),
+                               lambda: editor.paste_at(hit.page, point))
+                menu.addSeparator()
         if hit is not None:
             from ..core.annotations import annotation_at
 
             tolerance = 4 / max(self.viewer.scale, 0.1)
-            xref = annotation_at(self.document.doc[hit.page], (hit.point.x(), hit.point.y()), tolerance)
-            if xref is not None:
-                menu.addAction(icons.icon("message-square-text"), self.tr("Comentar esta anotación"),
-                               lambda: self.show_comments(edit_xref=xref))
+            page = self.document.doc[hit.page]
+            xref = annotation_at(page, (hit.point.x(), hit.point.y()), tolerance)
+            note = xref is not None and any(x == xref and kind == pymupdf.PDF_ANNOT_TEXT
+                                            for x, kind, _id in page.annot_xrefs())
+            if note and editor is None:
+                menu.addAction(icons.icon("message-square-text"), self.tr("Ver el comentario"),
+                               lambda: self.show_comments(reveal_xref=xref))
             menu.addAction(icons.icon("message-square-plus"), self.tr("Añadir comentario aquí"),
                            lambda: self._comment_at(hit.page, hit.point))
             menu.addAction(icons.icon("box"), self.tr("Insertar modelo 3D..."), lambda: self.insert_model_3d())
@@ -1920,7 +1967,7 @@ class DocumentTab(QWidget):
         if result:
             self.show_comments()
 
-    def _markup_selection(self, kind: str, comment: bool = False) -> None:
+    def _markup_selection(self, kind: str) -> None:
         from ..core import annotations as core_annots
         from ..core.text import line_rects
         from .interaction import load_style
@@ -1933,15 +1980,13 @@ class DocumentTab(QWidget):
             return
         style = load_style(kind)
         labels = {"highlight": self.tr("Resaltar"), "underline": self.tr("Subrayar"), "strikeout": self.tr("Tachar")}
-        annot = self._edit(
+        self._edit(
             labels[kind],
             lambda doc: [core_annots.add_text_markup(doc[page], kind, rects, style.rgb(), style.opacity).xref
                          for page, rects in marks][0],
             [page for page, _ in marks],
         )
         self.viewer.clear_selection()
-        if comment and annot:
-            self.show_comments(edit_xref=annot)
 
     # ======================================================================
     # Archivo

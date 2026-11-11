@@ -1,35 +1,25 @@
-"""Comentarios: notas, respuestas en hilo y comentarios sobre anotaciones.
+"""Comentarios: notas privadas sobre el documento y sus respuestas en hilo.
 
-Un comentario es cualquier anotación PDF con texto o que el usuario puede
-comentar (resaltados, formas, firmas...). Las respuestas son notas con
-/IRT apuntando a la anotación original, como hacen Acrobat y otros lectores.
+Un comentario es una nota (anotación PDF /Text): texto que se guarda dentro del PDF y que en
+pantalla se ve como un icono, pero que no se imprime ni se exporta. Los dibujos y las marcas
+(flechas, formas, resaltados, sellos...) son otra cosa: se ven, se imprimen y no son comentarios.
+Las respuestas son notas con /IRT apuntando a la original, como hacen Acrobat y otros lectores.
 Las coordenadas que se reciben y devuelven son las visibles de la página.
 """
 
 from __future__ import annotations
 
-import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 import pymupdf
 
-from . import annotations, measure
+from . import annotation_edit, annotations, measure
 from .document import format_pdf_date
 from .errors import InvalidOptionError
 from .metadata import pdf_date
 
-COMMENTABLE_SKIP = {
-    pymupdf.PDF_ANNOT_POPUP,
-    pymupdf.PDF_ANNOT_LINK,
-    pymupdf.PDF_ANNOT_WIDGET,
-    pymupdf.PDF_ANNOT_REDACT,
-}
-MARKUP_TYPES = {
-    pymupdf.PDF_ANNOT_HIGHLIGHT,
-    pymupdf.PDF_ANNOT_UNDERLINE,
-    pymupdf.PDF_ANNOT_STRIKE_OUT,
-    pymupdf.PDF_ANNOT_SQUIGGLY,
-}
 NOTE_SIZE = 20
 
 
@@ -44,23 +34,8 @@ class Comment:
     modified: str
     rect: pymupdf.Rect
     """Rectángulo visible."""
-    quote: str = ""
-    """Texto marcado (resaltados, subrayados, tachados)."""
     color: tuple[float, float, float] | None = None
     replies: list["Comment"] = field(default_factory=list)
-
-
-def _quote(page: pymupdf.Page, annot: pymupdf.Annot) -> str:
-    if annot.type[0] not in MARKUP_TYPES:
-        return ""
-    vertices = annot.vertices or []
-    parts: list[str] = []
-    for start in range(0, len(vertices) - 3, 4):
-        quad = pymupdf.Quad(vertices[start : start + 4])
-        text = page.get_text("text", clip=quad.rect).strip()
-        if text:
-            parts.append(" ".join(text.split()))
-    return " ".join(parts)
 
 
 def _comment(page: pymupdf.Page, annot: pymupdf.Annot) -> Comment:
@@ -75,9 +50,12 @@ def _comment(page: pymupdf.Page, annot: pymupdf.Annot) -> Comment:
         author=(info.get("title") or "").strip(),
         modified=format_pdf_date(info.get("modDate") or info.get("creationDate") or ""),
         rect=pymupdf.Rect(annot.rect) * page.rotation_matrix,
-        quote=_quote(page, annot),
         color=tuple(stroke[:3]) if stroke and len(stroke) >= 3 else None,
     )
+
+
+def is_comment(annot: pymupdf.Annot) -> bool:
+    return annot.type[0] == pymupdf.PDF_ANNOT_TEXT
 
 
 def page_comments(page: pymupdf.Page) -> list[Comment]:
@@ -85,7 +63,7 @@ def page_comments(page: pymupdf.Page) -> list[Comment]:
     items: dict[int, Comment] = {}
     parents: dict[int, int] = {}
     for annot in page.annots() or []:
-        if annot.type[0] in COMMENTABLE_SKIP:
+        if not is_comment(annot):
             continue
         items[annot.xref] = _comment(page, annot)
         if annot.irt_xref:
@@ -112,10 +90,31 @@ def list_comments(doc: pymupdf.Document) -> list[Comment]:
 def count_comments(doc: pymupdf.Document) -> int:
     total = 0
     for page in doc:
-        for annot in page.annots() or []:
-            if annot.type[0] not in COMMENTABLE_SKIP:
-                total += 1
+        total += sum(1 for _xref, kind, _id in page.annot_xrefs() if kind == pymupdf.PDF_ANNOT_TEXT)
     return total
+
+
+@contextmanager
+def hidden_comments(page: pymupdf.Page) -> Iterator[None]:
+    """Las notas de la página, ocultas mientras dura el bloque: lo que se imprime o se exporta no las lleva.
+
+    Se tocan a bajo nivel y se dejan exactamente como estaban (con /F o sin él), así que el documento
+    no cambia: ni para deshacer ni para guardar añadiendo cambios.
+    """
+    doc = page.parent
+    saved: list[tuple[int, str | None]] = []
+    try:
+        for xref, kind, _id in page.annot_xrefs():
+            if kind != pymupdf.PDF_ANNOT_TEXT:
+                continue
+            found, value = doc.xref_get_key(xref, "F")
+            saved.append((xref, value if found == "int" else None))
+            flags = int(value) if found == "int" else 0
+            doc.xref_set_key(xref, "F", str(flags | pymupdf.PDF_ANNOT_IS_HIDDEN))
+        yield
+    finally:
+        for xref, value in saved:
+            doc.xref_set_key(xref, "F", value if value is not None else "null")
 
 
 def _find(page: pymupdf.Page, xref: int) -> pymupdf.Annot:
@@ -146,11 +145,7 @@ def set_comment(page: pymupdf.Page, xref: int, text: str, author: str | None = N
     text = text.strip()
     if annot.type[0] == pymupdf.PDF_ANNOT_FREE_TEXT and text:
         # En un cuadro de texto el comentario es lo que se lee en la página: el cuadro se ajusta a él.
-        match = re.search(r"([\d.]+)\s+Tf", page.parent.xref_get_key(annot.xref, "DA")[1])
-        size = (float(match.group(1)) if match else 0) or 12.0
-        width, height = annotations.text_box_size(text, size)
-        corner = (pymupdf.Rect(annot.rect) * page.rotation_matrix).tl
-        annot.set_rect(pymupdf.Rect(corner, corner + (width, height)) * page.derotation_matrix)
+        annotation_edit.fit_text_box(page, annot, text)
     _stamp(annot, author=author, content=text)
 
 
@@ -174,6 +169,7 @@ def add_page_comment(
     target = pymupdf.Point(point) * page.derotation_matrix
     annot = page.add_text_annot(target, text.strip(), icon="Comment")
     annot.set_colors(stroke=color)
+    annotations.make_private(annot)
     _stamp(annot, author=author)
     return annot.xref
 
@@ -189,6 +185,7 @@ def add_reply(page: pymupdf.Page, parent_xref: int, text: str, author: str) -> i
     colors = parent.colors or {}
     if colors.get("stroke"):
         reply.set_colors(stroke=colors["stroke"])
+    annotations.make_private(reply)
     _stamp(reply, author=author)
     return reply.xref
 

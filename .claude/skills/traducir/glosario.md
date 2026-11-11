@@ -56,6 +56,8 @@ Términos de la interfaz tal como ya están traducidos. Si un texto nuevo usa un
 | Visor (de PDF) | (PDF) viewer | Visualizador (de PDF) | Visionneuse (PDF) |
 | Pulsa / Haz clic | Press / Click | Pressione / Clique | Appuyez / Cliquez |
 | Intro (tecla) | Enter | Enter | Entrée |
+| Cortar (Ctrl+X) / Recortar (márgenes) | Cut / Crop | Recortar / Cortar | Couper / Rogner |
+| Comentario (nota privada, no se imprime) | Comment | Comentário | Commentaire |
 | Esc (tecla) | Esc | Esc | Échap |
 | Esquina (vértice del modelo) | Vertex | Vértice | Sommet |
 | Arista / Arista recta | Edge / Straight edge | Aresta / Aresta reta | Arête / Arête droite |
