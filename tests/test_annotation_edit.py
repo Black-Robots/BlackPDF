@@ -99,6 +99,10 @@ def test_resize_to_frame(rotation, kind):
                          info.rect.y0 + 10 + info.rect.height * 1.5)
     edit.resize(page, xref, frame)
     page, after = _reload(doc, xref)
+    if kind == "text":
+        # Un cuadro de texto toma el ancho; el alto es el que necesita su texto.
+        assert info.resize == "width" and after.resize == "width" and not after.auto_width
+        frame.y1 = frame.y0 + annots.text_box_size("Hola mundo", 14, frame.width)[1]
     assert tuple(after.rect) == pytest.approx(tuple(frame), abs=1.5)
     seen = dark_bbox(page, threshold=250)
     assert seen[0] >= frame.x0 - 2 and seen[2] <= frame.x1 + 2
@@ -184,7 +188,8 @@ def test_restyle_text_box_note_stamp_and_measurement():
     page, info = _reload(doc, box)
     assert info.color == pytest.approx((1, 0, 0)) and info.fill == pytest.approx((1, 1, 0.8))
     assert info.font_size == 28
-    assert info.rect.width == pytest.approx(before.rect.width * 2, abs=1), "el cuadro crece con la letra"
+    width, height = annots.text_box_size("Hola mundo", 28)
+    assert (info.rect.width, info.rect.height) == pytest.approx((width, height), abs=0.5), "se ajusta a la letra"
     assert tuple(info.rect.tl) == pytest.approx(tuple(before.rect.tl), abs=0.5)
     edit.restyle(page, box, fill=None)
     page, info = _reload(doc, box)
@@ -322,7 +327,8 @@ def test_set_text_fits_the_box(turn):
     if turn:
         width, height = height, width
     assert info.rect.width == pytest.approx(width, abs=1) and info.rect.height == pytest.approx(height, abs=1)
-    assert tuple(info.rect.tl) == pytest.approx((100, 100), abs=0.5)
+    # Donde empieza el texto no se mueve: arriba a la izquierda o, girado 90°, abajo a la izquierda.
+    assert tuple(info.rect.bl if turn else info.rect.tl) == pytest.approx((100, 130 if turn else 100), abs=0.5)
     with pytest.raises(InvalidOptionError):
         edit.set_text(page, xref, "  ")
     # Editar el comentario de un cuadro de texto lo ajusta igual.

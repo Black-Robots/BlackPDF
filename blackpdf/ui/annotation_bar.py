@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QCoreApplication, QEasingCurve, QPoint, QPropertyAnimation, QSize, Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QSlider, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSlider, QToolButton, QVBoxLayout, QWidget
 
 from . import formatting, icons, theme
 from .interaction import PRESET_COLORS, STYLED_TOOLS, WIDTH_TOOLS, ToolStyle, load_style
 from .measure import mode_names
 from .settings import settings
 from .stamps import StampChoice, StampPopup
-from .widgets import SHADOW_TOP, ColorButton, ColorSwatch, FloatingPanel, IconButton, separator
+from .text_box_editor import KEEP_EDITING
+from .widgets import SHADOW_TOP, ColorButton, ColorSwatch, FloatingPanel, IconButton, PopupPanel, separator
 
 SHAPES = (("rect", "square"), ("ellipse", "circle"), ("arrow", "move-up-right"), ("line", "minus"),
           ("polygon", "pentagon"))
@@ -62,18 +63,16 @@ TOOL_SHORTCUTS = {
 }
 
 
-class WidthPopup(QFrame):
+class WidthPopup(PopupPanel):
     changed = Signal(float)
 
     def __init__(self, value: float, minimum: float, maximum: float, step: float, suffix: str, title: str, parent=None):
-        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setObjectName("FloatingBar")
+        super().__init__(parent, inner=(12, 8, 12, 12))
         self._step = step
         self._suffix = suffix
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 10, 14, 12)
-        layout.setSpacing(6)
+        self.apply_margins(layout)
+        layout.setSpacing(4)
         header = QHBoxLayout()
         caption = QLabel(title)
         caption.setProperty("role", "caption")
@@ -119,6 +118,8 @@ class SizeSlider(QWidget):
         self.setFixedHeight(OPTION_HEIGHT)
         self.slider = QSlider(Qt.Orientation.Horizontal, self)
         self.slider.setFixedWidth(110)
+        # Con el ratón no se lleva el foco: se cambia el tamaño del texto y se sigue escribiendo.
+        self.slider.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.slider.valueChanged.connect(self._moved)
         # Arrastrando, la cifra cambia al momento y se guarda al soltar; con el teclado, a cada paso.
         self.slider.sliderReleased.connect(lambda: self.changed.emit(self.value()))
@@ -248,6 +249,7 @@ class ToolOptions(FloatingPanel):
     def __init__(self, parent: QWidget):
         super().__init__(parent, inner=(8, 4, 8, 4), radius=10.0)
         self.setObjectName("ToolOptions")
+        self.setProperty(KEEP_EDITING, True)  # se cambian las opciones sin dejar de escribir un cuadro de texto
         layout = QHBoxLayout(self)
         self.apply_margins(layout)
         layout.setSpacing(6)
@@ -295,6 +297,7 @@ class AnnotationBar(FloatingPanel):
 
     def __init__(self, parent: QWidget):
         super().__init__(parent, inner=(6, 5, 6, 5))
+        self.setProperty(KEEP_EDITING, True)
         self._labels = tool_labels()
         layout = QHBoxLayout(self)
         self.apply_margins(layout)

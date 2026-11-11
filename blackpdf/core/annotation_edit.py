@@ -126,17 +126,7 @@ def _own_stamp(doc: pymupdf.Document, xref: int) -> bool:
 
 def _da(doc: pymupdf.Document, xref: int) -> tuple[Color, float]:
     """Color y tamaño del texto de un cuadro de texto (/DA)."""
-    da = doc.xref_get_key(xref, "DA")[1]
-    size = re.search(r"([\d.]+)\s+Tf", da)
-    rgb = re.search(r"([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg", da)
-    gray = re.search(r"([\d.]+)\s+g(?:\s|$)", da)
-    if rgb:
-        color = tuple(float(v) for v in rgb.groups())
-    elif gray:
-        color = (float(gray.group(1)),) * 3
-    else:
-        color = (0.0, 0.0, 0.0)
-    return color, (float(size.group(1)) if size else 0.0) or 12.0
+    return annotations.text_box_style(doc, xref)
 
 
 def _touch(doc: pymupdf.Document, xref: int) -> None:
@@ -148,9 +138,10 @@ def _redraw(page: pymupdf.Page, annot: pymupdf.Annot) -> None:
     """Vuelve a dibujar la apariencia tras cambiar la forma: la de MuPDF, la de la medida o, en un sello, la suya."""
     if measure.is_measurement(annot):
         measure.redraw(page, annot)
+    elif annot.type[1] == "FreeText":
+        annotations.draw_text_box(annot)
     elif annot.type[1] not in ("Stamp", *ICONS):
         annot.update()
-        annotations.fix_text_box_border(annot)
 
 
 # ======================================================================
@@ -309,6 +300,10 @@ class Editable:
     """Contenido: el texto de un cuadro de texto o el comentario."""
     border: Color | None = None
     """Color del recuadro de un cuadro de texto (None: sin recuadro)."""
+    turn: int = 0
+    """Lo girado que va el texto de un cuadro de texto respecto a la página."""
+    auto_width: bool = False
+    """Cuadro de texto de ancho automático (si no, el ancho es fijo y el texto salta de línea)."""
 
 
 def _rgb(values) -> Color | None:
@@ -331,10 +326,14 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
     color, fill = _rgb(colors.get("stroke")), _rgb(colors.get("fill"))
     font_size = 0.0
     border = None
+    turn = 0
+    auto_width = False
     if kind == "FreeText":
         fill = color  # en un cuadro de texto /C es el fondo
         color, font_size = _da(doc, xref)
         border = annotations.text_box_border(annot)
+        turn = annotations.text_box_turn(page, annot)
+        auto_width = annotations.is_auto_width(annot)
     width = float((annot.border or {}).get("width") or 0.0)
     opacity = annot.opacity if annot.opacity is not None and annot.opacity >= 0 else 1.0
     if kind in ("Square", "Circle"):
@@ -366,6 +365,8 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
         resize = "ends" if ends else ""
     elif kind == "Stamp":
         resize = "ratio"
+    elif kind == "FreeText" and _plain_text_box(doc, xref):
+        resize = "width"  # el alto es el del texto: con las asas se cambia el ancho y el texto salta de línea
     else:
         resize = "box"
     info = annot.info or {}
@@ -388,7 +389,14 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
         deletable=not locked,
         text=info.get("content") or "",
         border=border,
+        turn=turn,
+        auto_width=auto_width,
     )
+
+
+def _plain_text_box(doc: pymupdf.Document, xref: int) -> bool:
+    """Cuadro de texto sin llamada ni texto enriquecido: BlackPDF lo dibuja y ajusta a su texto."""
+    return doc.xref_get_key(xref, "IT")[1] != "/FreeTextCallout" and doc.xref_get_key(xref, "RC")[0] == "null"
 
 
 # ======================================================================
@@ -471,6 +479,10 @@ def resize(page: pymupdf.Page, xref: int, frame: pymupdf.Rect, relabel: Relabel 
         raise InvalidOptionError(f"{kind} no cambia de tamaño así", option="kind")
     if frame.width < MIN_SIZE or frame.height < MIN_SIZE:
         raise InvalidOptionError("demasiado pequeña", option="size")
+    if kind == "FreeText" and _plain_text_box(page.parent, xref):
+        _resize_text_box(page, annot, frame)
+        _touch(page.parent, xref)
+        return
     old = annotations.to_visual_rect(page, annot.rect).normalize()
     strokes = _strokes(annot)
     if kind in ("Ink", "Polygon", "PolyLine") and strokes:
@@ -492,6 +504,32 @@ def resize(page: pymupdf.Page, xref: int, frame: pymupdf.Rect, relabel: Relabel 
         _relabel(page, annot, relabel)
     _redraw(page, annot)
     _touch(page.parent, xref)
+
+
+def text_box_resized(page: pymupdf.Page, xref: int, frame: pymupdf.Rect) -> pymupdf.Rect:
+    """El cuadro (visible) que queda al llevar un cuadro de texto al marco `frame`: con su ancho en el sentido del
+    texto y el alto que necesita el texto. Para verlo mientras se arrastra un asa."""
+    annot = _find(page, xref)
+    return _text_box_target(page, annot, frame)
+
+
+def _text_box_target(page: pymupdf.Page, annot: pymupdf.Annot, frame: pymupdf.Rect) -> pymupdf.Rect:
+    turn = annotations.text_box_turn(page, annot)
+    to_text = pymupdf.Matrix(turn)
+    wanted = (pymupdf.Rect(frame).normalize() * to_text).normalize()
+    anchor = wanted.tl * ~to_text  # lo alto a la izquierda del texto
+    _, size = _da(page.parent, annot.xref)
+    text = (annot.info or {}).get("content") or ""
+    least = 2 * annotations.TEXT_PADDING_X + annotations.TEXT_MIN_WIDTH * size
+    return annotations.text_box_rect(page, anchor, text, size, turn, width=max(wanted.width, least))
+
+
+def _resize_text_box(page: pymupdf.Page, annot: pymupdf.Annot, frame: pymupdf.Rect) -> None:
+    """Un cuadro de texto con las asas: el ancho pasa a ser fijo y el alto, el del texto (nunca se corta)."""
+    target = _text_box_target(page, annot, frame)
+    mupdf.pdf_dict_dels(mupdf.pdf_annot_obj(annot.this), annotations.AUTO_WIDTH_KEY)
+    page.parent.xref_set_key(annot.xref, "Rect", _pdf_rect(target * annotations.to_pdf_matrix(page)))
+    annotations.draw_text_box(annot)
 
 
 def set_line_ends(page: pymupdf.Page, xref: int, start: PointLike, end: PointLike,
@@ -559,16 +597,13 @@ def restyle(page: pymupdf.Page, xref: int, *, color=_KEEP, fill=_KEEP, width=_KE
             mupdf.pdf_dict_dels(mupdf.pdf_annot_obj(annot.this), "C")
         if border is not _KEEP:
             annotations.set_text_box_border(annot, tuple(border) if border is not None else None)
-        if font_size is not _KEEP and info.font_size > 0:
-            # El cuadro crece o mengua con la letra: el texto se reparte igual en sus líneas.
-            factor = float(font_size) / info.font_size
-            rect = info.rect
-            grown = pymupdf.Rect(rect.x0, rect.y0, rect.x0 + rect.width * factor, rect.y0 + rect.height * factor)
-            _transform(page, annot, _in_pdf(page, _box_matrix(rect, grown)))
         annot.update(text_color=tuple(color) if color is not _KEEP else None,
                      fill_color=tuple(fill) if fill not in (_KEEP, None) else None,
                      fontsize=float(font_size) if font_size is not _KEEP else 0)
-        annotations.fix_text_box_border(annot)
+        if font_size is not _KEEP and _plain_text_box(doc, xref):
+            # El cuadro se ajusta a la letra nueva: con ancho automático, del todo; con ancho fijo, en alto.
+            fit_text_box(page, annot, info.text)
+        annotations.draw_text_box(annot)
     else:
         if color is not _KEEP:
             annot.set_colors(stroke=tuple(color))
@@ -591,24 +626,15 @@ def restyle(page: pymupdf.Page, xref: int, *, color=_KEEP, fill=_KEEP, width=_KE
 # Texto de los cuadros de texto
 # ======================================================================
 def fit_text_box(page: pymupdf.Page, annot: pymupdf.Annot, text: str) -> None:
-    """Ajusta el cuadro de texto a `text` con su tamaño de letra, sin mover su esquina superior izquierda.
-
-    Si el texto va girado respecto a la página (se escribió con la vista girada), el cuadro se gira igual.
-    """
+    """Ajusta el cuadro de texto a `text` con su tamaño de letra, sin mover dónde empieza el texto (lo alto a su
+    izquierda, también si va girado). Con ancho automático, el ancho es el de la línea más larga; si no, se queda
+    el ancho y el texto salta de línea. El alto, siempre el del texto. No lo redibuja (`draw_text_box`)."""
     doc = page.parent
     _, size = _da(doc, annot.xref)
-    width, height = annotations.text_box_size(text, size)
-    try:
-        turn = (int(doc.xref_get_key(annot.xref, "Rotate")[1]) - page.rotation) % 360
-    except ValueError:
-        turn = 0
-    if turn in (90, 270):
-        width, height = height, width
-    corner = annotations.to_visual_rect(page, annot.rect).normalize().tl
-    box = page.rect
-    x0 = min(max(box.x0, corner.x), max(box.x0, box.x1 - width))
-    y0 = min(max(box.y0, corner.y), max(box.y0, box.y1 - height))
-    annot.set_rect(pymupdf.Rect(x0, y0, x0 + width, y0 + height) * page.derotation_matrix)
+    turn = annotations.text_box_turn(page, annot)
+    width = None if annotations.is_auto_width(annot) else annotations.text_box_frame(page, annot).width
+    target = annotations.text_box_rect(page, annotations.text_box_anchor(page, annot), text, size, turn, width)
+    doc.xref_set_key(annot.xref, "Rect", _pdf_rect(target * annotations.to_pdf_matrix(page)))
 
 
 def set_text(page: pymupdf.Page, xref: int, text: str) -> None:
@@ -616,13 +642,15 @@ def set_text(page: pymupdf.Page, xref: int, text: str) -> None:
     annot = _find(page, xref)
     if annot.type[1] != "FreeText":
         raise InvalidOptionError(annot.type[1], option="kind")
-    text = text.rstrip()
+    text = annotations.clean_text(text).rstrip()
     if not text.strip():
         raise InvalidOptionError("texto vacío", option="text")
-    fit_text_box(page, annot, text)
+    if _plain_text_box(page.parent, xref):
+        fit_text_box(page, annot, text)
+    # El texto enriquecido de otro programa ya no es lo que pone: manda /Contents.
+    mupdf.pdf_dict_dels(mupdf.pdf_annot_obj(annot.this), "RC")
     annot.set_info(content=text, modDate=pdf_date())
-    annot.update()
-    annotations.fix_text_box_border(annot)
+    annotations.draw_text_box(annot)
 
 
 # ======================================================================
@@ -746,6 +774,34 @@ def paste_annotation(page: pymupdf.Page, data: bytes, at: PointLike | None = Non
             _redraw(page, annot)
     holder.close()
     return xref
+
+
+def scratch_copy(page: pymupdf.Page, xref: int) -> tuple[pymupdf.Document, int]:
+    """La anotación sola, en el mismo sitio, en un documento aparte con una página como esta (mismo tamaño y giro):
+    para ver cómo queda un cambio mientras se arrastra, sin tocar el documento. Devuelve el documento y su xref."""
+    data = copy_annotation(page, xref)
+    doc = pymupdf.open()
+    crop = page.cropbox
+    scratch = doc.new_page(width=crop.width, height=crop.height)
+    scratch.set_rotation(page.rotation)
+    return doc, paste_annotation(scratch, data)
+
+
+def render_without(page: pymupdf.Page, xref: int, clip: pymupdf.Rect, zoom: float) -> pymupdf.Pixmap:
+    """Lo que se ve de la página en `clip` (visible) sin la anotación `xref`: para tapar la de verdad mientras se
+    reescribe o se arrastra. La marca de oculta se pone y se quita a bajo nivel: el documento no cambia."""
+    doc = page.parent
+    annot = _find(page, xref)
+    kind, value = doc.xref_get_key(xref, "F")
+    flags = int(value) if kind == "int" else 0
+    doc.xref_set_key(xref, "F", str(flags | pymupdf.PDF_ANNOT_IS_HIDDEN))
+    try:
+        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+    finally:
+        if kind == "int":
+            doc.xref_set_key(xref, "F", value)
+        else:
+            mupdf.pdf_dict_dels(mupdf.pdf_annot_obj(annot.this), "F")  # a «null» no se borraría
 
 
 def duplicate(page: pymupdf.Page, xref: int, offset: tuple[float, float] = (12.0, 12.0)) -> int:

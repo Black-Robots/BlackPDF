@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 
 import pymupdf
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSizeF, Qt, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, QSizeF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
@@ -25,8 +25,8 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
 )
-from PySide6.QtWidgets import QPlainTextEdit
 
+from ..core import annotation_edit as core_edit
 from ..core import annotations as core_annots
 from ..core import measure as core_measure
 from ..core import text as core_text
@@ -35,8 +35,9 @@ from . import icons, theme
 from .settings import settings
 from .measure import format_measure
 from .stamps import StampChoice, stamp_image
+from .text_box_editor import TextBoxEditor
 from .viewer import PageHit, PdfViewer, to_rect
-from .widgets import Button, Toast
+from .widgets import Toast
 
 DRAG_THRESHOLD = 3
 
@@ -843,18 +844,34 @@ class PolygonTool(AnnotationTool):
 
 
 class TextTool(AnnotationTool):
-    """Cuadro de texto editable sobre la página; se confirma al salir del campo."""
+    """Cuadro de texto escrito sobre la página, tal como va a quedar. Un clic: de ancho automático (crece con el
+    texto). Arrastrando: de ese ancho, y el texto salta de línea (como en Acrobat). Se confirma al salir del campo."""
 
     name = "text"
+    editRequested = Signal(int, int)
+    """Clic sobre un cuadro de texto ya puesto (página, xref): se reescribe ese en vez de poner otro encima."""
 
     def __init__(self, viewer):
         super().__init__(viewer)
-        self._editor: QPlainTextEdit | None = None
-        self._page = -1
-        self._origin = QPointF()
+        self._editor: TextBoxEditor | None = None
+        self._press: tuple[int, QPointF, QPointF] | None = None
+        """Página, punto de la página y punto de la ventana donde se pulsó."""
+        self._drag: QRectF | None = None
+        """Lo arrastrado, en la ventana del visor."""
+
+    @property
+    def editor(self) -> TextBoxEditor | None:
+        return self._editor
 
     def cursor(self):
         return QCursor(Qt.CursorShape.IBeamCursor)
+
+    def set_style(self, style: ToolStyle) -> None:
+        super().set_style(style)
+        if self._editor is not None:
+            # Cambiar la letra o los colores mientras se escribe: se ve al momento y se sigue escribiendo.
+            self._editor.set_style(font_size=style.font_size, color=style.color, fill=style.fill or None,
+                                   border=style.border or None)
 
     def press(self, event):
         if self._editor is not None:
@@ -863,187 +880,125 @@ class TextTool(AnnotationTool):
         hit = self.viewer.hit_test(event.position())
         if hit is None:
             return
-        self._page = hit.page
-        self._origin = hit.point
-        self._open_editor()
+        found = self._text_box_at(hit)
+        if found is not None:
+            self.editRequested.emit(hit.page, found)
+            return
+        self._press = (hit.page, hit.point, QPointF(event.position()))
+        self._drag = None
 
-    def _open_editor(self) -> None:
-        editor = _InlineTextEdit(self.viewer.viewport())
+    def _text_box_at(self, hit: PageHit) -> int | None:
+        """El cuadro de texto (que se pueda reescribir) bajo el clic, si lo hay."""
+        page = self.model.doc[hit.page]
+        targets = core_edit.targets(page)
+        xref = core_edit.pick(targets, (hit.point.x(), hit.point.y()), 2.0 / max(self.viewer.scale, 0.05))
+        if xref is None:
+            return None
+        info = core_edit.describe(page, xref)
+        return xref if info is not None and info.kind == "FreeText" and info.styles else None
+
+    def _dragged(self, pos: QPointF) -> QRectF:
+        """Lo arrastrado en la ventana, sin salirse de la página."""
+        page, _, start = self._press
+        area = self.viewer.page_rect_to_viewport(page, QRectF(QPointF(0, 0), self.model.page_size(page)))
+        end = QPointF(min(max(pos.x(), area.left()), area.right()), min(max(pos.y(), area.top()), area.bottom()))
+        return QRectF(start, end).normalized()
+
+    def move(self, event):
+        if self._press is None:
+            return
+        if self._drag is None and (event.position() - self._press[2]).manhattanLength() < DRAG_THRESHOLD:
+            return
+        self._drag = self._dragged(event.position())
+        self.update()
+
+    def release(self, event):
+        if self._press is None:
+            return
+        page, point, _ = self._press
+        drag = self._dragged(event.position()) if self._drag is not None else None
+        self._drag = self._press = None
+        width = None
+        if drag is not None:
+            # La vista puede ir girada: el texto se escribe derecho en pantalla, así que el ancho es el de pantalla.
+            corner = self.viewer.page_transform(page).inverted()[0].map(drag.topLeft())
+            point = corner
+            least = 2 * core_annots.TEXT_PADDING_X + core_annots.TEXT_MIN_WIDTH * self.style.font_size
+            width = max(least, drag.width() / max(self.viewer.scale, 1e-6))
+        self.update()
+        self._open_editor(page, point, width)
+
+    def _open_editor(self, page: int, anchor: QPointF, width: float | None) -> None:
+        style = self.style
+        editor = TextBoxEditor(self.viewer, page, anchor, turn=self.viewer.view_rotation, width=width,
+                               font_size=style.font_size, color=style.color, fill=style.fill or None,
+                               border=style.border or None)
         editor.committed.connect(self.commit)
         editor.cancelled.connect(self.cancel)
         self._editor = editor
-        self._style_editor()
-        self.viewport_changed()
+        editor.relayout()
         editor.show()
         editor.setFocus(Qt.FocusReason.MouseFocusReason)
 
-    def _style_editor(self) -> None:
-        if self._editor is None:
-            return
-        font = QFont("Helvetica")
-        font.setStyleHint(QFont.StyleHint.SansSerif)
-        font.setPixelSize(max(6, round(self.style.font_size * self.viewer.scale)))
-        self._editor.setFont(font)
-        p = theme.current()
-        # Con el fondo y el recuadro que va a tener, para ver cómo queda mientras se escribe.
-        background = self.style.fill or "rgba(255,255,255,0.92)"
-        border = f"1px solid {self.style.border}" if self.style.border else f"1px dashed {p.accent}"
-        self._editor.setStyleSheet(
-            "QPlainTextEdit { background: %s; color: %s; border: %s; border-radius: 2px; padding: 0px; }"
-            % (background, self.style.color, border)
-        )
-
     def viewport_changed(self) -> None:
-        if self._editor is None or self._page < 0 or self._page >= self.model.page_count:
+        if self._editor is not None:
+            if self._editor.page >= self.model.page_count:
+                self.cancel()
+                return
+            self._editor.follow_viewport()
+
+    def paint_page(self, painter, page):
+        if self._drag is None or self._press is None or self._press[0] != page:
             return
-        self._style_editor()
-        pos = self.viewer.page_to_viewport(self._page, self._origin)
-        size = self._editor.text_size()
-        self._editor.setGeometry(int(pos.x()), int(pos.y()), int(size.width()), int(size.height()))
+        frame = self.viewer.page_transform(page).inverted()[0].mapRect(self._drag)
+        pen = QPen(theme.color("accent"), 1.0, Qt.PenStyle.DashLine)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(frame)
 
     def commit(self) -> None:
-        if self._editor is None:
+        editor = self._editor
+        if editor is None:
             return
-        text = self._editor.toPlainText().rstrip()
-        page, origin = self._page, self._origin
-        self._close_editor()
-        if not text.strip() or page < 0:
-            return
+        text = editor.text().rstrip()
+        page, anchor, turn, width = editor.page, editor.anchor, editor.turn, editor.fixed_width
         style = self.style
-        width, height = core_annots.text_box_size(text, style.font_size)
+        self._close_editor()
+        if not text.strip() or page < 0 or page >= self.model.page_count:
+            return
         size = self.model.page_size(page)
-        turn = self.viewer.view_rotation
-        if turn:
-            # Vista girada: la caja va justo donde estaba el editor en pantalla, con el texto derecho para quien lo ve.
-            scale = self.viewer.scale
-            corner = self.viewer.page_to_viewport(page, origin)
-            area = self.viewer.page_transform(page).inverted()[0].mapRect(
-                QRectF(corner, QSizeF(width * scale, height * scale)))
-            width, height = area.width(), area.height()
-            origin = area.topLeft()
-        x0 = min(max(0.0, origin.x()), max(0.0, size.width() - width))
-        y0 = min(max(0.0, origin.y()), max(0.0, size.height() - height))
-        rect = pymupdf.Rect(x0, y0, x0 + width, y0 + height)
+        # El mismo cálculo que el campo: el cuadro queda donde y como se veía al escribir.
+        rect = core_annots.text_box_rect(pymupdf.Rect(0, 0, size.width(), size.height()), (anchor.x(), anchor.y()),
+                                         text, style.font_size, turn, width)
         self.apply(
             self.tr("Cuadro de texto"),
             page,
             lambda pg: core_annots.add_text_box(pg, rect, text, style.font_size, style.rgb(),
                                                 fill=ToolStyle.rgb_or_none(style.fill),
-                                                border=ToolStyle.rgb_or_none(style.border), turn=turn),
+                                                border=ToolStyle.rgb_or_none(style.border), turn=turn,
+                                                auto_width=width is None),
         )
 
     def _close_editor(self) -> None:
         editor, self._editor = self._editor, None
         if editor is not None:
             editor.dispose()
-        self._page = -1
         self.viewer.setFocus()
 
     def cancel(self) -> None:
+        self._press = None
+        self._drag = None
         self._close_editor()
+        self.update()
 
     def finish_editing(self) -> None:
         self.commit()
 
     def deactivate(self) -> None:
+        self._press = None
+        self._drag = None
         self.commit()
-
-
-class _InlineTextEdit(QPlainTextEdit):
-    """Campo para escribir sobre la página. Intro es un salto de línea; se termina con «Listo» o Ctrl+Intro."""
-
-    committed = Signal()
-    cancelled = Signal()
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        self.setPlaceholderText(self.tr("Escribe aquí"))
-        self.document().setDocumentMargin(4)
-        self.minimum = QSizeF(120, 0)
-        """Tamaño mínimo (el del cuadro que se está reescribiendo)."""
-        self.confirm = Button(self.tr("Listo"), "primary", "check", parent)
-        self.confirm.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # pulsarlo no saca el foco del campo
-        self.confirm.setToolTip(self.tr("Terminar de escribir (Ctrl+Intro)"))
-        self.confirm.clicked.connect(self.committed)
-        self.confirm.hide()
-        self.textChanged.connect(self._grow)
-
-    def text_size(self) -> QSizeF:
-        metrics = QFontMetricsF(self.font())
-        # split y no splitlines: tras un Intro, la línea nueva (aún vacía) también cuenta.
-        lines = self.toPlainText().split("\n")
-        width = max(metrics.horizontalAdvance(line) for line in lines) + metrics.averageCharWidth() * 3
-        height = metrics.lineSpacing() * (len(lines) + 0.6) + 8
-        return QSizeF(max(width, self.minimum.width()), max(height, self.minimum.height()))
-
-    def _grow(self) -> None:
-        size = self.text_size()
-        self.resize(int(size.width()), int(size.height()))
-        # Con todo a la vista, que no quede desplazado hacia arriba lo ya escrito.
-        self.verticalScrollBar().setValue(0)
-        self.raise_()
-
-    def _place_confirm(self) -> None:
-        parent = self.parentWidget()
-        if parent is None:
-            return
-        frame, button = self.geometry(), self.confirm
-        button.adjustSize()
-        x, y = frame.right() + 8, frame.top()
-        if x + button.width() > parent.width() - 4:
-            x, y = frame.right() - button.width() + 1, frame.bottom() + 6  # sin sitio a la derecha: debajo
-        # Siempre dentro de la ventana, aunque el campo llegue al borde: si no, no se podría pulsar.
-        x = max(4, min(x, parent.width() - button.width() - 4))
-        y = max(4, min(y, parent.height() - button.height() - 4))
-        button.move(x, y)
-        button.raise_()
-
-    def moveEvent(self, event) -> None:
-        super().moveEvent(event)
-        self._place_confirm()
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._place_confirm()
-
-    def showEvent(self, event) -> None:
-        super().showEvent(event)
-        self.confirm.show()
-        self._place_confirm()
-
-    def hideEvent(self, event) -> None:
-        super().hideEvent(event)
-        self.confirm.hide()
-
-    def dispose(self) -> None:
-        """Lo quita (con su botón «Listo») sin avisar de nada más."""
-        self.blockSignals(True)
-        self.confirm.blockSignals(True)
-        self.hide()
-        self.confirm.deleteLater()
-        self.deleteLater()
-
-    def event(self, event) -> bool:
-        if event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape:
-            event.accept()
-            return True
-        return super().event(event)
-
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Escape:
-            self.cancelled.emit()
-            return
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.committed.emit()
-            return
-        super().keyPressEvent(event)
-
-    def focusOutEvent(self, event) -> None:
-        super().focusOutEvent(event)
-        self.committed.emit()
 
 
 class NoteTool(AnnotationTool):

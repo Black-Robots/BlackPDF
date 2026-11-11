@@ -395,6 +395,9 @@ QToolButton {{
 }}
 QToolButton:hover {{ background: {p.hover}; color: {p.text}; }}
 QToolButton:pressed {{ background: {p.pressed}; }}
+QToolButton[variant="accent"] {{ background: {p.accent}; border-color: {p.accent}; }}
+QToolButton[variant="accent"]:hover {{ background: {p.accent_hover}; border-color: {p.accent_hover}; }}
+QToolButton[variant="accent"]:pressed {{ background: {p.accent_pressed}; }}
 QToolButton:checked {{ background: {p.accent_soft}; color: {p.accent}; }}
 QToolButton:disabled {{ color: {p.text_faint}; }}
 QToolButton[variant="text"] {{ padding: 5px 10px; font-weight: 500; }}

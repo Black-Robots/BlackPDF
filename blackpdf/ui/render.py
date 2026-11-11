@@ -63,6 +63,22 @@ def invert_luminance(pix: pymupdf.Pixmap) -> None:
     pix.invert_irect(pix.irect)
 
 
+def night_pixmap(pix: pymupdf.Pixmap) -> None:
+    """Como se ven las páginas en modo noche: la luminosidad invertida y teñida con el papel y la tinta del tema."""
+    p = theme.current()
+    invert_luminance(pix)
+    pix.tint_with(_rgb_int(p.qcolor("night_page")), _rgb_int(p.qcolor("night_ink")))
+
+
+def night_color(color: QColor) -> QColor:
+    """El color tal como se ve en modo noche (como las páginas)."""
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 1, 1), False)
+    pix.set_pixel(0, 0, (color.red(), color.green(), color.blue()))
+    night_pixmap(pix)
+    r, g, b = pix.pixel(0, 0)
+    return QColor(r, g, b, color.alpha())
+
+
 def _rgb_int(color: QColor) -> int:
     return (color.red() << 16) | (color.green() << 8) | color.blue()
 
@@ -275,9 +291,7 @@ class PageRenderer(QObject):
 
     def _pixmap_to_image(self, pix: pymupdf.Pixmap, night: bool) -> QImage:
         if night:
-            p = theme.current()
-            invert_luminance(pix)
-            pix.tint_with(_rgb_int(p.qcolor("night_page")), _rgb_int(p.qcolor("night_ink")))
+            night_pixmap(pix)
         image = QImage(pix.samples_mv, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888)
         return image.copy()
 

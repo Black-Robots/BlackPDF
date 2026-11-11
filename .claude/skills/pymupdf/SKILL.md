@@ -46,6 +46,11 @@ algo nuevo que haya costado, añádelo aquí en una línea.
   objeto: si no, cada redibujado deja un objeto suelto.
 - `pymupdf.get_text_length(texto)` mide mal las cadenas con tildes: mide letra a letra
   (`annotations.text_width`).
+- Texto libre (FreeText): MuPDF deja de margen 2 × el grosor del recuadro (sin recuadro, 0), consume /RD (encoge el
+  /Rect y lo pone a 0), no parte palabras largas y no dibuja tabuladores. Primera línea base a 0,8 × tamaño bajo lo
+  alto (0,9 con hebreo, árabe, tailandés o emojis), interlineado 1,2. BlackPDF lo dibuja con `annotations.draw_text_box`.
+- PyMuPDF pone un /CL (línea de llamada) a todo `add_freetext_annot`, aunque no la tenga: se quita.
+- `annot.get_textpage()` recorta al /Rect de la anotación: para medir su texto entero, `page.get_textpage()`.
 
 ## Guardado
 - PyMuPDF no guarda de forma incremental un documento abierto desde memoria, y MuPDF rompe el

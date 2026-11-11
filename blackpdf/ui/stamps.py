@@ -5,12 +5,11 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 
 import pymupdf
-from PySide6.QtCore import QCoreApplication, QDateTime, QLocale, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QCoreApplication, QDateTime, QLocale, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLineEdit,
@@ -22,7 +21,7 @@ from PySide6.QtWidgets import (
 from ..core import annotations as core_annots
 from . import theme
 from .settings import settings
-from .widgets import Button, ColorSwatch, SectionLabel, label
+from .widgets import Button, ColorSwatch, PopupPanel, SectionLabel, label
 
 
 def _tr(text: str) -> str:
@@ -146,18 +145,16 @@ class StampTile(QToolButton):
         super().leaveEvent(event)
 
 
-class StampPopup(QFrame):
+class StampPopup(PopupPanel):
     """Desplegable de la barra de anotación con todos los sellos."""
 
     picked = Signal(object)
 
     def __init__(self, current: StampChoice, parent: QWidget | None = None):
-        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setObjectName("FloatingBar")
+        super().__init__(parent)
         self.current = current
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
+        self.apply_margins(layout)
         layout.setSpacing(10)
         layout.addWidget(SectionLabel(_tr("Sellos")))
         grid = QGridLayout()
@@ -211,13 +208,6 @@ class StampPopup(QFrame):
         if self.current.kind == "custom":
             self.picked.emit(StampChoice(details=self.details.isChecked()))
         self.close()
-
-    def show_below(self, anchor: QWidget) -> None:
-        self.adjustSize()
-        pos = anchor.mapToGlobal(QPoint(0, anchor.height() + 8))
-        self.move(pos.x() - self.width() // 2 + anchor.width() // 2, pos.y())
-        self.show()
-
 
 class CustomStampDialog(QDialog):
     def __init__(self, parent=None):

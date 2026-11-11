@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pymupdf
 import pytest
 from PySide6.QtCore import QEvent, QLocale, QPoint, QPointF, QRectF, QSettings, Qt
-from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent
+from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent, QTextCursor
 from PySide6.QtWidgets import QApplication, QLabel
 
 from .conftest import build_pdf, page_labels
@@ -1100,7 +1100,7 @@ def test_writing_a_text_box_with_enter_and_done(qapp, opened):
     assert tab.annotation_bar.fill_button.isVisible() and tab.annotation_bar.border_button.isVisible()
     QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                      tab.viewer.page_to_viewport(0, QPointF(100, 500)).toPoint())
-    editor = tab.viewer.tool._editor
+    editor = tab.viewer.tool.editor
     pump(qapp, 0.05)
     QTest.keyClicks(editor, "Primera")
     height = editor.height()
@@ -1109,15 +1109,238 @@ def test_writing_a_text_box_with_enter_and_done(qapp, opened):
     QTest.keyClick(editor, Qt.Key.Key_Return)
     pump(qapp, 0.05)
     assert editor.height() > height + 10, "crece con cada línea"
-    assert editor.verticalScrollBar().value() == 0 and editor.firstVisibleBlock().blockNumber() == 0, \
+    assert editor.verticalScrollBar().value() == 0 and editor.cursorRect(QTextCursor(editor.document())).top() >= 0, \
         "la primera línea se sigue viendo"
-    assert editor.confirm.isVisible()
+    assert editor.confirm.isVisible() and editor.action_bar.cancel.isVisible()
     QTest.mouseClick(editor.confirm, Qt.MouseButton.LeftButton)
     pump(qapp, 0.1)
     page = tab.document.doc[0]
     info = annotation_edit.describe(page, page.first_annot.xref)
     assert info.text == "Primera\nSegunda" and info.kind == "FreeText"
     assert QColor.fromRgbF(*info.fill).name() == "#ffc53d" and QColor.fromRgbF(*info.border).name() == "#0090ff"
+
+
+def _type_text_box(qapp, tab, at: QPointF, ascii_text: str, rest: str = "", drag_to: QPointF | None = None):
+    """Escribe un cuadro de texto con la herramienta (clic o arrastre) y devuelve el campo, aún abierto."""
+    from PySide6.QtTest import QTest
+
+    viewer = tab.viewer
+    tab.set_tool("text")
+    pump(qapp, 0.05)
+    if drag_to is None:
+        QTest.mouseClick(viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         viewer.page_to_viewport(0, at).toPoint())
+    else:
+        drag(viewer, 0, at, drag_to)
+    pump(qapp, 0.05)
+    editor = viewer.tool.editor
+    QTest.keyClicks(editor, ascii_text)
+    if rest:
+        editor.insertPlainText(rest)  # QTest no escribe letras con tilde
+    pump(qapp, 0.05)
+    return editor
+
+
+@pytest.mark.parametrize("zoom,rotation", [(0.5, 0), (1.0, 0), (2.0, 0), (1.0, 90)])
+def test_the_text_box_is_written_at_its_real_size(qapp, opened, zoom, rotation):
+    """WYSIWYG: mientras se escribe, el campo es el cuadro que va a quedar (sitio, tamaño, letra con el zoom)."""
+    from PySide6.QtGui import QFontInfo
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotation_edit
+    from blackpdf.core import annotations as core_annots
+
+    _, tab, _ = opened
+    viewer = tab.viewer
+    viewer.set_view_rotation(rotation)
+    viewer.set_zoom(zoom)
+    pump(qapp, 0.2)
+    editor = _type_text_box(qapp, tab, QPointF(120, 200), "Hola mundo, ", "qué tal")
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    editor.insertPlainText("Segunda línea")
+    pump(qapp, 0.05)
+    box = QRectF(editor.box)
+    on_screen = viewer.page_rect_to_viewport(0, box)
+    inside = editor._box_px.translated(QPointF(editor.geometry().topLeft()))
+    assert abs(inside.left() - on_screen.left()) < 0.01 and abs(inside.width() - on_screen.width()) < 0.01
+    # La letra de verdad (la hoja de estilo de la aplicación no manda sobre ella), con el zoom.
+    font = editor.document().defaultFont()
+    assert QFontInfo(font).pixelSize() == round(14 * viewer.scale) and "Inter" not in QFontInfo(font).family()
+    # La primera línea mide en el campo lo mismo que en el PDF.
+    line = editor.document().firstBlock().layout().lineAt(0)
+    measured = core_annots.text_box_layout("Hola mundo, qué tal", 14).width - 2 * core_annots.TEXT_PADDING_X
+    assert line.naturalTextWidth() == pytest.approx(measured * viewer.scale, rel=0.01)
+    editor.confirm.click()
+    pump(qapp, 0.1)
+    page = tab.document.doc[0]
+    info = annotation_edit.describe(page, page.first_annot.xref)
+    assert info.text == "Hola mundo, qué tal\nSegunda línea" and info.auto_width
+    assert tuple(info.rect) == pytest.approx((box.left(), box.top(), box.right(), box.bottom()), abs=0.01)
+    assert info.turn == rotation, "con la vista girada, el texto se lee derecho en pantalla"
+
+
+def test_dragging_sets_the_width_and_the_text_wraps(qapp, opened):
+    from blackpdf.core import annotation_edit
+
+    _, tab, _ = opened
+    viewer = tab.viewer
+    editor = _type_text_box(qapp, tab, QPointF(100, 300), "Un texto largo que no cabe en una sola linea",
+                            drag_to=QPointF(250, 320))
+    assert editor.fixed_width == pytest.approx(150, abs=1)
+    assert editor.text_layout.lines >= 3 and editor.box.width() == pytest.approx(editor.fixed_width, abs=0.01)
+    assert viewer.tool._drag is None
+    box = QRectF(editor.box)
+    editor.confirm.click()
+    pump(qapp, 0.1)
+    page = tab.document.doc[0]
+    info = annotation_edit.describe(page, page.first_annot.xref)
+    assert not info.auto_width and info.rect.width == pytest.approx(box.width(), abs=0.01)
+    assert info.rect.height == pytest.approx(box.height(), abs=0.01)
+
+
+def test_text_box_width_handles_rewrap_with_a_live_preview(qapp, opened):
+    from blackpdf.core import annotation_edit
+    from blackpdf.core import annotations as core_annots
+
+    _, tab, _ = opened
+    text = "Uno dos tres cuatro cinco seis"
+    rect = core_annots.text_box_rect(pymupdf.Rect(0, 0, 595, 842), (100, 500), text, 14)
+    tab.document.edit("x", lambda doc: core_annots.add_text_box(doc[0], rect, text, 14, (0, 0, 0)))
+    tab.set_tool("select")
+    viewer = tab.viewer
+    editor = viewer.tool.editor
+    page = tab.document.doc[0]
+    xref = page.first_annot.xref
+    editor.select(0, xref)
+    assert editor.info.resize == "width"
+    names = [name for name, _ in editor._handles(QRectF(*editor.info.rect), None)]
+    assert names == ["l", "r"], "solo el ancho: el alto es el del texto"
+    right = QPointF(rect.x1, (rect.y0 + rect.y1) / 2)
+    viewport = viewer.viewport()
+    start = viewer.page_to_viewport(0, right)
+    end = viewer.page_to_viewport(0, QPointF(rect.x0 + 90, right.y()))
+    mouse(viewport, "press", start)
+    for i in range(1, 7):
+        mouse(viewport, "move", start + (end - start) * (i / 6))
+    drag_state = editor._drag
+    assert drag_state.scratch is not None and drag_state.image is not None and drag_state.cover is not None
+    frame, _ = editor._geometry()
+    assert frame.width() == pytest.approx(90, abs=1) and frame.height() > rect.height * 2
+    mouse(viewport, "release", end)
+    pump(qapp, 0.1)
+    page = tab.document.doc[0]
+    info = annotation_edit.describe(page, xref)
+    assert info.rect.width == pytest.approx(frame.width(), abs=0.01) and info.rect.height == pytest.approx(
+        frame.height(), abs=0.01), "queda como se veía al arrastrar"
+    assert not info.auto_width
+    tab.undo()
+    page = tab.document.doc[0]
+    assert annotation_edit.describe(page, xref).auto_width
+
+
+def test_changing_the_style_while_typing_keeps_writing(qapp, opened):
+    from blackpdf.core import annotation_edit
+
+    _, tab, _ = opened
+    editor = _type_text_box(qapp, tab, QPointF(100, 300), "Sigo escribiendo")
+    editor.setFocus()
+    pump(qapp, 0.05)
+    bar = tab.annotation_bar
+    bar.size_slider.slider.setValue(24)
+    bar.size_slider.changed.emit(24.0)
+    bar.options.colors._choose("#E5484D")
+    pump(qapp, 0.05)
+    assert tab.viewer.tool.editor is editor and editor.isVisible(), "no se ha terminado el cuadro"
+    assert editor.font_size == 24 and editor.color.name() == "#e5484d"
+    assert not bar.size_slider.slider.focusPolicy() & Qt.FocusPolicy.ClickFocus, "el deslizador no roba el foco"
+    editor.confirm.click()
+    pump(qapp, 0.1)
+    page = tab.document.doc[0]
+    info = annotation_edit.describe(page, page.first_annot.xref)
+    assert info.font_size == 24 and QColor.fromRgbF(*info.color).name() == "#e5484d"
+
+
+def test_cancel_with_the_cross_or_escape_and_empty_a_box_to_delete_it(qapp, opened):
+    from PySide6.QtTest import QTest
+
+    _, tab, _ = opened
+    editor = _type_text_box(qapp, tab, QPointF(100, 300), "No va")
+    editor.action_bar.cancel.click()
+    pump(qapp, 0.05)
+    assert tab.viewer.tool.editor is None and not list(tab.document.doc[0].annots())
+    editor = _type_text_box(qapp, tab, QPointF(100, 300), "Tampoco")
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    pump(qapp, 0.05)
+    assert tab.viewer.tool.editor is None and not list(tab.document.doc[0].annots())
+    editor = _type_text_box(qapp, tab, QPointF(100, 300), "Este si")
+    editor.confirm.click()
+    pump(qapp, 0.1)
+    tab.set_tool("select")
+    viewer = tab.viewer
+    point = viewer.page_to_viewport(0, QPointF(110, 308)).toPoint()
+    QTest.mouseDClick(viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+    text_editor = viewer.tool.editor._text_editor[0]
+    assert text_editor._cover is not None, "el cuadro de antes se tapa mientras se reescribe"
+    text_editor.selectAll()
+    text_editor.textCursor().removeSelectedText()
+    QTest.keyClick(text_editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    pump(qapp, 0.1)
+    assert not list(tab.document.doc[0].annots()), "vaciarlo lo quita"
+    tab.undo()
+    assert len(list(tab.document.doc[0].annots())) == 1
+
+
+def test_style_popups_open_away_from_the_annotation_and_apply_live(qapp, opened):
+    from blackpdf.core import annotation_edit
+    from blackpdf.core import annotations as core_annots
+    from blackpdf.ui.widgets import PopupPanel
+
+    _, tab, _ = opened
+    viewer = tab.viewer
+    for y in (150, 760):
+        rect = core_annots.text_box_rect(pymupdf.Rect(0, 0, 595, 842), (100, y), "Cuadro", 14)
+        tab.document.edit("x", lambda doc, r=rect: core_annots.add_text_box(doc[0], r, "Cuadro", 14, (0, 0, 0)))
+    tab.set_tool("select")
+    editor = viewer.tool.editor
+    page = tab.document.doc[0]
+    for annot in list(page.annots()):
+        xref = annot.xref
+        editor.select(0, xref)
+        # Uno arriba de la ventana y otro abajo, cerca del borde.
+        bar = viewer.verticalScrollBar()
+        top = viewer.page_to_viewport(0, QPointF(100, editor.info.rect.y0)).y()
+        bar.setValue(bar.value() + int(top - (120 if editor.info.rect.y0 < 400 else viewer.viewport().height() - 60)))
+        pump(qapp, 0.1)
+        editor.bar.size_button.click()
+        pump(qapp, 0.1)
+        popup = next(w for w in QApplication.topLevelWidgets() if isinstance(w, PopupPanel) and w.isVisible())
+        panel = popup.panel_rect().toAlignedRect().translated(popup.mapToGlobal(QPoint(0, 0)))
+        assert not panel.intersects(editor.annotation_on_screen()), "el desplegable no tapa el cuadro"
+        popup.slider.setValue(popup.slider.value() + 6)
+        pump(qapp, 0.05)
+        assert annotation_edit.describe(tab.document.doc[0], xref).font_size == 20, "se ve mientras se mueve"
+        assert popup.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground), "esquinas redondeadas limpias"
+        popup.close()
+        pump(qapp, 0.05)
+
+
+def test_clicking_a_text_box_with_the_text_tool_rewrites_it(qapp, opened):
+    """Como en Acrobat: con la herramienta de texto, un clic en un cuadro ya puesto lo reescribe."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotations as core_annots
+
+    _, tab, _ = opened
+    rect = core_annots.text_box_rect(pymupdf.Rect(0, 0, 595, 842), (100, 400), "Ya puesto", 14)
+    tab.document.edit("x", lambda doc: core_annots.add_text_box(doc[0], rect, "Ya puesto", 14, (0, 0, 0)))
+    tab.set_tool("text")
+    viewer = tab.viewer
+    QTest.mouseClick(viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     viewer.page_to_viewport(0, QPointF(110, 410)).toPoint())
+    pump(qapp, 0.05)
+    assert tab._tool_name == "select" and viewer.tool.editor._text_editor is not None
+    assert viewer.tool.editor._text_editor[0].toPlainText() == "Ya puesto"
+    assert len(list(tab.document.doc[0].annots())) == 1, "no pone otro encima"
 
 
 def test_comments_panel_on_the_right(qapp, opened):

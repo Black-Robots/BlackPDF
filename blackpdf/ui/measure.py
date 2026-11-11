@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QLocale, QPoint, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QDialog, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtCore import QCoreApplication, QLocale, Signal
+from PySide6.QtWidgets import QComboBox, QDialog, QDoubleSpinBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from ..core import measure as core
-from .widgets import Button, SectionLabel, SegmentedControl, label
+from .widgets import Button, PopupPanel, SectionLabel, SegmentedControl, label
 
 RATIOS = (1, 2, 5, 10, 20, 25, 50, 75, 100, 200, 250, 500, 1000, 2000, 5000)
 UNITS = ("mm", "cm", "m", "km", "in", "ft")
@@ -35,19 +35,17 @@ def scale_text(scale: core.Scale) -> str:
     return f"{scale.ratio} · {scale.unit}" if scale.ratio else scale.unit
 
 
-class ScalePopup(QFrame):
+class ScalePopup(PopupPanel):
     """Desplegable de la barra con las escalas habituales de plano y la unidad."""
 
     picked = Signal(object)
     calibrateRequested = Signal()
 
     def __init__(self, current: core.Scale, from_document: core.Scale | None, parent: QWidget | None = None):
-        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setObjectName("FloatingBar")
+        super().__init__(parent)
         self.current = current
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12)
+        self.apply_margins(layout)
         layout.setSpacing(10)
         if from_document is not None:
             use = Button(self.tr("La del documento: {0}").format(scale_text(from_document)), "ghost", "file-text", self)
@@ -86,13 +84,6 @@ class ScalePopup(QFrame):
     def _calibrate(self) -> None:
         self.calibrateRequested.emit()
         self.close()
-
-    def show_below(self, anchor: QWidget) -> None:
-        self.adjustSize()
-        pos = anchor.mapToGlobal(QPoint(0, anchor.height() + 8))
-        self.move(pos.x() - self.width() // 2 + anchor.width() // 2, pos.y())
-        self.show()
-
 
 class CalibrateDialog(QDialog):
     """¿Cuánto mide en la realidad la línea que se acaba de trazar?"""

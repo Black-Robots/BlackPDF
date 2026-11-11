@@ -19,8 +19,8 @@ import math
 from dataclasses import dataclass
 
 import pymupdf
-from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRectF, QSizeF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter, QPen
+from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
 from ..core import annotation_edit as core_edit
@@ -29,8 +29,9 @@ from ..core.errors import BlackPdfError
 from . import icons, theme
 from .errors import user_message
 from .measure import format_measure
+from .render import night_pixmap
 from .viewer import to_rect
-from .widgets import ColorButton, FloatingPanel, IconButton, Toast, separator
+from .widgets import ColorButton, FloatingPanel, IconButton, Toast, place_popup, separator
 
 MIME = "application/x-blackpdf-annotation"
 """Formato propio del portapapeles: la anotación copiada, lista para pegar en cualquier documento."""
@@ -72,6 +73,13 @@ class _Drag:
     shift: bool = False
     moved: bool = False
     image: QImage | None = None
+    scratch: tuple | None = None
+    """Al cambiar el ancho de un cuadro de texto: una copia aparte (documento, xref) para verlo con el texto
+    colocado de nuevo, como va a quedar."""
+    cover: tuple[QRectF, QImage] | None = None
+    """La página sin la anotación, para tapar la de verdad mientras se arrastra."""
+    preview: QRectF | None = None
+    """El marco con que está hecha `image`."""
 
 
 class AnnotationEditor(QObject):
@@ -209,6 +217,12 @@ class AnnotationEditor(QObject):
                    ("bl", frame.bottomLeft())]
         if info.resize == "ratio":
             return corners
+        if info.resize == "width":
+            # Un cuadro de texto: el alto es el de su texto; las asas, a los lados por donde corre el texto.
+            c = frame.center()
+            if info.turn in (90, 270):
+                return [("t", QPointF(c.x(), frame.top())), ("b", QPointF(c.x(), frame.bottom()))]
+            return [("l", QPointF(frame.left(), c.y())), ("r", QPointF(frame.right(), c.y()))]
         if info.resize == "box":
             c = frame.center()
             return corners + [("t", QPointF(c.x(), frame.top())), ("r", QPointF(frame.right(), c.y())),
@@ -310,19 +324,63 @@ class AnnotationEditor(QObject):
             if (event.position() - drag.press).manhattanLength() < DRAG_THRESHOLD:
                 return True
             drag.moved = True
-            if drag.mode not in ("start", "end"):
+            if self._text_width_drag(drag):
+                self._start_text_preview(drag)
+            elif drag.mode not in ("start", "end"):
                 drag.image = self._render_ghost()
             self._hide_bar()
             self.close_bubble()  # se mueve la nota: lo desplegado no se queda atrás
         drag.current = self._page_point(event.position())
         drag.shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if drag.scratch is not None:
+            self._update_text_preview(drag)
         self.tool.update()
         return True
+
+    def _text_width_drag(self, drag: _Drag) -> bool:
+        return self.info is not None and self.info.resize == "width" and drag.mode in ("l", "r", "t", "b")
+
+    def _start_text_preview(self, drag: _Drag) -> None:
+        """Al tirar de un asa de un cuadro de texto: el cuadro de verdad se tapa y se ve la copia, con su texto
+        colocado de nuevo a cada paso."""
+        area = to_rect(self.info.rect).adjusted(-1, -1, 1, 1)
+        image = self._cover(area)
+        drag.cover = (area, image) if image is not None else None
+        try:
+            drag.scratch = core_edit.scratch_copy(self.model.doc[self.page], self.info.xref)
+        except (BlackPdfError, RuntimeError, ValueError):
+            drag.scratch = None
+
+    def _update_text_preview(self, drag: _Drag) -> None:
+        frame, _ = self._drag_geometry(drag)
+        if drag.preview is not None and drag.preview == frame:
+            return
+        doc, xref = drag.scratch
+        page = doc[0]
+        target = pymupdf.Rect(frame.left(), frame.top(), frame.right(), frame.bottom())
+        try:
+            core_edit.resize(page, xref, target)
+            annot = next(a for a in page.annots() if a.xref == xref)
+            zoom = self.viewer.scale * self.viewer.viewport().devicePixelRatioF()
+            pix = annot.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True)
+        except (BlackPdfError, RuntimeError, ValueError, StopIteration):
+            return
+        if self.viewer.night_mode:
+            night_pixmap(pix)  # como las páginas en modo noche
+        drag.image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888).copy()
+        drag.preview = frame
+
+    @staticmethod
+    def _end_preview(drag: _Drag | None) -> None:
+        if drag is not None and drag.scratch is not None:
+            drag.scratch[0].close()
+            drag.scratch = None
 
     def release(self, event: QMouseEvent) -> bool:
         drag, self._drag = self._drag, None
         if drag is None:
             return False
+        self._end_preview(drag)
         if drag.moved and self.info is not None:
             drag.current = self._page_point(event.position())
             self._finish(drag)
@@ -424,6 +482,7 @@ class AnnotationEditor(QObject):
     def cancel(self) -> bool:
         """Esc: suelta lo que se arrastra o, si no, la anotación elegida."""
         if self._drag is not None:
+            self._end_preview(self._drag)
             self._drag = None
             self._show_bar()
             self.tool.update()
@@ -460,7 +519,15 @@ class AnnotationEditor(QObject):
                 point = QPointF(fixed.x() + length * math.cos(angle), fixed.y() + length * math.sin(angle))
             new = (point, fixed) if drag.mode == "start" else (fixed, point)
             return QRectF(new[0], new[1]).normalized(), new
-        return self._resized(rect, drag.mode, point, info.resize == "ratio" or (drag.shift and len(drag.mode) == 2)), None
+        frame = self._resized(rect, drag.mode, point, info.resize == "ratio" or (drag.shift and len(drag.mode) == 2))
+        if info.resize == "width":
+            # El alto lo pone el texto, colocado de nuevo en el ancho nuevo: el marco es el que va a quedar.
+            target = pymupdf.Rect(frame.left(), frame.top(), frame.right(), frame.bottom())
+            try:
+                frame = to_rect(core_edit.text_box_resized(self.model.doc[self.page], info.xref, target))
+            except BlackPdfError:
+                pass
+        return frame, None
 
     def _resized(self, rect: QRectF, mode: str, point: QPointF, keep_ratio: bool) -> QRectF:
         least = core_edit.MIN_SIZE
@@ -529,9 +596,7 @@ class AnnotationEditor(QObject):
         except Exception:
             return None
         if self.viewer.night_mode:
-            from .render import invert_luminance
-
-            invert_luminance(pix)
+            night_pixmap(pix)  # como las páginas en modo noche
         return QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888).copy()
 
     # ---------- dibujo ----------
@@ -546,13 +611,17 @@ class AnnotationEditor(QObject):
                 painter.setPen(pen)
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawRect(to_rect(target.rect).adjusted(-1.5 / scale, -1.5 / scale, 1.5 / scale, 1.5 / scale))
-        if self.info is None or page != self.page:
-            return
+        if self.info is None or page != self.page or self._text_editor is not None:
+            return  # mientras se reescribe un cuadro de texto, sin marco ni asas: se ve el campo
         info = self.info
         frame, ends = self._geometry()
         drag = self._drag if self._drag is not None and self._drag.moved else None
         if drag is not None:
-            if drag.image is not None:
+            if drag.cover is not None:
+                painter.drawImage(drag.cover[0], drag.cover[1])
+            if drag.image is not None and drag.scratch is not None and drag.preview is not None:
+                painter.drawImage(drag.preview, drag.image)  # como va a quedar, sin transparencia
+            elif drag.image is not None:
                 painter.save()
                 painter.setOpacity(0.8)
                 painter.drawImage(frame, drag.image)
@@ -734,39 +803,43 @@ class AnnotationEditor(QObject):
             self.select(page, new)
 
     # ---------- texto de un cuadro de texto ----------
+    def _cover(self, rect: QRectF) -> QImage | None:
+        """La página en `rect` sin la anotación elegida, al zoom de ahora: tapa la de verdad mientras se cambia."""
+        zoom = self.viewer.scale * self.viewer.viewport().devicePixelRatioF()
+        clip = pymupdf.Rect(rect.left(), rect.top(), rect.right(), rect.bottom())
+        try:
+            pix = core_edit.render_without(self.model.doc[self.page], self.info.xref, clip, zoom)
+        except (RuntimeError, ValueError):
+            return None
+        if self.viewer.night_mode:
+            night_pixmap(pix)  # como las páginas en modo noche
+        return QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888).copy()
+
     def edit_text(self) -> None:
-        if self.info is None or self.info.kind != "FreeText":
+        """Reescribir el cuadro de texto elegido en la página, tal como va a quedar."""
+        info = self.info
+        if info is None or info.kind != "FreeText" or not info.styles:
             return
-        from .interaction import _InlineTextEdit
+        from ..core import annotations as core_annots
+        from .text_box_editor import TextBoxEditor
 
         self._close_text_editor(commit=True)
-        editor = _InlineTextEdit(self.viewer.viewport())
-        editor.setPlainText(self.info.text)
+        start = core_annots.text_anchor(info.rect, info.turn)
+        frame = (info.rect * pymupdf.Matrix(info.turn)).normalize()
+        area = to_rect(info.rect).adjusted(-1, -1, 1, 1)
+        editor = TextBoxEditor(self.viewer, self.page, QPointF(start.x, start.y), turn=info.turn,
+                               width=None if info.auto_width else frame.width, font_size=info.font_size or 12,
+                               color=info.color, fill=info.fill, border=info.border, opacity=info.opacity,
+                               text=info.text, cover=(area, self._cover))
         editor.committed.connect(lambda: self._close_text_editor(commit=True))
         editor.cancelled.connect(lambda: self._close_text_editor(commit=False))
-        self._text_editor = (editor, self.page, self.info.xref)
+        self._text_editor = (editor, self.page, info.xref)
         self._hide_bar()
-        self._place_text_editor()
+        editor.relayout()
         editor.show()
         editor.setFocus(Qt.FocusReason.OtherFocusReason)
         editor.selectAll()
-
-    def _place_text_editor(self) -> None:
-        if self._text_editor is None or self.info is None:
-            return
-        editor = self._text_editor[0]
-        font = QFont("Helvetica")
-        font.setStyleHint(QFont.StyleHint.SansSerif)
-        font.setPixelSize(max(6, round((self.info.font_size or 12) * self.viewer.scale)))
-        editor.setFont(font)
-        color = _hex(self.info.color) or "#000000"
-        editor.setStyleSheet(
-            "QPlainTextEdit { background: rgba(255,255,255,0.95); color: %s; border: 1px dashed %s;"
-            " border-radius: 2px; padding: 0px; }" % (color, theme.current().accent))
-        rect = self.viewer.page_rect_to_viewport(self.page, to_rect(self.info.rect))
-        editor.minimum = QSizeF(max(rect.width(), 120), rect.height())
-        size = editor.text_size()
-        editor.setGeometry(int(rect.left()), int(rect.top()), int(size.width()), int(size.height()))
+        self.tool.update()
 
     def finish_editing(self) -> None:
         """Termina de reescribir un cuadro de texto (antes de guardar, por ejemplo)."""
@@ -777,11 +850,18 @@ class AnnotationEditor(QObject):
             return
         editor, page, xref = self._text_editor
         self._text_editor = None
-        text = editor.toPlainText().rstrip()
+        text = editor.text().rstrip()
         editor.dispose()
         self.viewer.setFocus()
-        if commit and text.strip() and self.info is not None and xref == self.info.xref and text != self.info.text.rstrip():
-            self._edit_page(page, self.tr("Cambiar el texto"), lambda doc: core_edit.set_text(doc[page], xref, text))
+        self.tool.update()
+        if commit and self.info is not None and xref == self.info.xref:
+            if not text.strip():
+                # Vaciarlo es quitarlo (se puede deshacer).
+                self.delete()
+                return
+            if text != self.info.text.rstrip():
+                self._edit_page(page, self.tr("Cambiar el texto"),
+                                lambda doc: core_edit.set_text(doc[page], xref, text))
         if self.info is not None:
             self._show_bar()
 
@@ -808,10 +888,17 @@ class AnnotationEditor(QObject):
         if self._bar is not None:
             self._bar.hide()
 
+    def annotation_on_screen(self) -> QRect | None:
+        """Dónde se ve la anotación elegida, en coordenadas de pantalla (lo que no deben tapar los desplegables)."""
+        if self.info is None or self.page < 0:
+            return None
+        frame = self.viewer.page_rect_to_viewport(self.page, to_rect(self.info.rect)).toAlignedRect()
+        return QRect(self.viewer.viewport().mapToGlobal(frame.topLeft()), frame.size()).adjusted(-4, -4, 4, 4)
+
     def viewport_changed(self) -> None:
         """Al desplazar o cambiar el zoom: la barra (y el editor de texto) siguen a la anotación."""
         if self._text_editor is not None:
-            self._place_text_editor()
+            self._text_editor[0].follow_viewport()
         self._place_bubble()
         bar = self._bar
         if bar is None or not self._bar_wanted or self.info is None:
@@ -830,6 +917,7 @@ class AnnotationEditor(QObject):
         bar.move(QPoint(int(x), int(max(y, 0))))
         bar.show()
         bar.raise_()
+        bar.follow_popup()
 
 
 def _clipboard_has_annotation() -> bool:
@@ -876,7 +964,10 @@ class AnnotationStyleBar(FloatingPanel):
                        self.style_separator, self.text_button, self.duplicate_button,
                        self.delete_button):
             layout.addWidget(widget)
+        for button in (self.color, self.fill, self.border):
+            button.avoid = editor.annotation_on_screen  # sus colores, sin tapar la anotación
         self._info: core_edit.Editable | None = None
+        self._open_popup = None
 
     def set_info(self, info: core_edit.Editable) -> None:
         self._info = info
@@ -907,11 +998,28 @@ class AnnotationStyleBar(FloatingPanel):
         from .annotation_bar import WidthPopup
 
         popup = WidthPopup(value, minimum, maximum, step, suffix, title, self)
-        popup.changed.connect(apply)
-        popup.adjustSize()
-        pos = button.mapToGlobal(QPoint(0, button.height() + 8))
-        popup.move(pos.x() - popup.width() // 2 + button.width() // 2, pos.y())
+        popup.changed.connect(apply)  # a cada paso del deslizador: el cambio se ve mientras se mueve
+        self._open_popup = (popup, button)
+        popup.destroyed.connect(lambda: setattr(self, "_open_popup", None))
+        popup.slider.sliderReleased.connect(self.follow_popup)
+        place_popup(popup, button, self.editor.annotation_on_screen())
         popup.show()
+
+    def follow_popup(self) -> None:
+        """Si la anotación ha crecido hasta quedar debajo del desplegable abierto, se aparta (no mientras se arrastra
+        el deslizador: se movería bajo el ratón)."""
+        opened = self._open_popup
+        if opened is None:
+            return
+        popup, button = opened
+        try:
+            if not popup.isVisible() or popup.slider.isSliderDown():
+                return
+            avoid = self.editor.annotation_on_screen()
+            if avoid is not None and popup.frameGeometry().intersects(avoid):
+                place_popup(popup, button, avoid)
+        except RuntimeError:  # ya cerrado
+            self._open_popup = None
 
     def _open_width(self) -> None:
         if self._info is not None:

@@ -7,7 +7,7 @@ su color escritos en el panel.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame,
@@ -262,9 +262,7 @@ class CommentCard(QFrame):
         current = dot.color.name() if dot.color is not None else "#FFC53D"
         popup = ColorPopup(current, PRESET_COLORS, self)
         popup.picked.connect(lambda value: value and self.colorRequested.emit(self.comment, value))
-        popup.adjustSize()
-        popup.move(dot.mapToGlobal(QPoint(0, dot.height() + 4)))
-        popup.show()
+        popup.show_below(dot)
 
     def _start_edit(self) -> None:
         self._open_composer(self.tr("Escribe el comentario"), self.tr("Guardar"), self.comment.content,

@@ -12,13 +12,14 @@ from PySide6.QtCore import (
     QPoint,
     QPointF,
     QPropertyAnimation,
+    QRect,
     QRectF,
     QSize,
     Qt,
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QColorDialog,
@@ -142,8 +143,8 @@ SHADOW_TOP = 10
 SHADOW_BOTTOM = 18
 
 
-def paint_floating(painter: QPainter, rect: QRectF, radius: float = 12.0) -> None:
-    """Panel flotante con sombra suave pintada a mano.
+def paint_floating(painter: QPainter, rect: QRectF, radius: float = 12.0, shadow: float = 1.0) -> None:
+    """Panel flotante con sombra suave pintada a mano (`shadow`: cuánta, 1 la de siempre).
 
     Se evita QGraphicsEffect a propósito: anidado o con hijos que se repintan
     a menudo (listas, campos de texto) deja zonas sin dibujar.
@@ -152,7 +153,7 @@ def paint_floating(painter: QPainter, rect: QRectF, radius: float = 12.0) -> Non
     painter.save()
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
     painter.setPen(Qt.PenStyle.NoPen)
-    strength = 0.32 if p.is_dark else 0.09
+    strength = (0.32 if p.is_dark else 0.09) * shadow
     steps = 7
     for step in range(steps, 0, -1):
         spread = step * 2.0
@@ -174,9 +175,10 @@ class FloatingPanel(QFrame):
     """
 
     def __init__(self, parent: QWidget | None = None, inner: tuple[int, int, int, int] = (6, 5, 6, 5),
-                 radius: float = 12.0):
+                 radius: float = 12.0, shadow: float = 1.0):
         super().__init__(parent)
         self._radius = radius
+        self._shadow = shadow
         left, top, right, bottom = inner
         self._layout_margins = (SHADOW_SIDE + left, SHADOW_TOP + top, SHADOW_SIDE + right, SHADOW_BOTTOM + bottom)
 
@@ -188,7 +190,7 @@ class FloatingPanel(QFrame):
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
-        paint_floating(painter, self.panel_rect(), self._radius)
+        paint_floating(painter, self.panel_rect(), self._radius, self._shadow)
 
 
 class AutoStack(QStackedWidget):
@@ -490,15 +492,84 @@ class ColorSwatch(QToolButton):
         super().leaveEvent(event)
 
 
-class ColorPopup(QFrame):
+def place_popup(popup: QWidget, anchor: QWidget, avoid: QRect | None = None, gap: int = 6) -> None:
+    """Pone un desplegable junto a `anchor`: debajo, centrado, sin salirse de la pantalla. Con `avoid` (lo que se
+    está cambiando, en coordenadas de pantalla), donde no lo tape: primero por el lado contrario a ello y, si no
+    cabe, a un lado. Así se ve el cambio mientras se elige. Con un `PopupPanel`, lo que cuenta es su panel (la
+    sombra de alrededor puede quedar encima de lo que sea)."""
+    popup.adjustSize()
+    panel = popup.panel_rect().toAlignedRect() if isinstance(popup, PopupPanel) else popup.rect()
+    size = panel.size()
+    button = QRect(anchor.mapToGlobal(QPoint(0, 0)), anchor.size())
+    screen = anchor.screen() or QGuiApplication.primaryScreen()
+    area = screen.availableGeometry() if screen is not None else QRect(0, 0, 100000, 100000)
+    x = button.center().x() - size.width() // 2
+    below = QPoint(x, button.bottom() + 1 + gap)
+    above = QPoint(x, button.top() - gap - size.height())
+    candidates = [below, above]
+    if avoid is not None and avoid.isValid():
+        if avoid.center().y() > button.center().y():
+            candidates = [above, below]  # lo que se cambia está debajo de la barra: el desplegable, encima
+        y = button.top()
+        candidates += [QPoint(avoid.right() + 1 + gap, y), QPoint(avoid.left() - gap - size.width(), y)]
+
+    def inside(point: QPoint) -> QRect:
+        left = min(max(point.x(), area.left() + 4), area.right() - size.width() - 4)
+        top = min(max(point.y(), area.top() + 4), area.bottom() - size.height() - 4)
+        return QRect(QPoint(left, top), size)
+
+    best, best_cost = None, None
+    for order, point in enumerate(candidates):
+        rect = inside(point)
+        covered = rect.intersected(avoid) if avoid is not None and avoid.isValid() else QRect()
+        pushed = (rect.topLeft() - point).manhattanLength()  # lo que lo ha movido el borde de la pantalla
+        cost = covered.width() * covered.height() * 10 + pushed * 4 + order
+        if best_cost is None or cost < best_cost:
+            best, best_cost = rect, cost
+    popup.move(best.topLeft() - panel.topLeft())
+
+
+class PopupPanel(QFrame):
+    """Desplegable (se cierra al hacer clic fuera) con el panel redondeado y la sombra de las barras flotantes.
+
+    La ventana tiene el fondo transparente y el panel se pinta a mano: con una ventana opaca y el redondeo en la hoja
+    de estilo, las esquinas salían cuadradas o dentadas.
+    """
+
+    def __init__(self, parent: QWidget | None = None, inner: tuple[int, int, int, int] = (12, 12, 12, 12),
+                 radius: float = 12.0):
+        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint
+                         | Qt.WindowType.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setObjectName("PopupPanel")
+        self._radius = radius
+        left, top, right, bottom = inner
+        self._layout_margins = (SHADOW_SIDE + left, SHADOW_TOP + top, SHADOW_SIDE + right, SHADOW_BOTTOM + bottom)
+
+    def apply_margins(self, layout) -> None:
+        layout.setContentsMargins(*self._layout_margins)
+
+    def panel_rect(self) -> QRectF:
+        return QRectF(self.rect()).adjusted(SHADOW_SIDE, SHADOW_TOP, -SHADOW_SIDE, -SHADOW_BOTTOM)
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        paint_floating(painter, self.panel_rect(), self._radius)
+
+    def show_below(self, anchor: QWidget, avoid: QRect | None = None) -> None:
+        """Lo abre bajo `anchor` (o donde no tape `avoid`)."""
+        place_popup(self, anchor, avoid)
+        self.show()
+
+
+class ColorPopup(PopupPanel):
     picked = Signal(str)
 
     def __init__(self, current: str, presets: Sequence[str], parent: QWidget | None = None, allow_none: bool = False):
-        super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setObjectName("FloatingBar")
+        super().__init__(parent, inner=(8, 8, 8, 8))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(10, 10, 10, 10)
+        self.apply_margins(layout)
         layout.setSpacing(8)
         grid = QGridLayout()
         grid.setSpacing(4)
@@ -551,6 +622,8 @@ class ColorButton(QToolButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tr("Color"))
         self.clicked.connect(self._open)
+        self.avoid = None
+        """Opcional: devuelve lo que el desplegable no debe tapar (un QRect de pantalla), como la anotación."""
 
     def color(self) -> str:
         return self._color
@@ -562,10 +635,7 @@ class ColorButton(QToolButton):
     def _open(self) -> None:
         popup = ColorPopup(self._color, self._presets, self, self._allow_none)
         popup.picked.connect(self._picked)
-        popup.adjustSize()
-        pos = self.mapToGlobal(QPoint(0, self.height() + 6))
-        popup.move(pos.x() - popup.width() // 2 + self.width() // 2, pos.y())
-        popup.show()
+        popup.show_below(self, self.avoid() if self.avoid is not None else None)
 
     def _picked(self, value: str) -> None:
         self.set_color(value)

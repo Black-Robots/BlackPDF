@@ -134,8 +134,10 @@ def _stamp(annot: pymupdf.Annot, author: str | None = None, content: str | None 
     if content is not None:
         info["content"] = content
     annot.set_info(**info)
-    annot.update()
-    annotations.fix_text_box_border(annot)
+    if annot.type[0] == pymupdf.PDF_ANNOT_FREE_TEXT:
+        annotations.draw_text_box(annot)
+    else:
+        annot.update()
     if measure.is_measurement(annot):
         measure.redraw(annot.parent, annot)  # update() dibuja la figura sin su cifra
 

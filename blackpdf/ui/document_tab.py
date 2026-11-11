@@ -56,6 +56,7 @@ from .interaction import (
     SelectTool,
     SignatureTool,
     StampTool,
+    TextTool,
     create_tool,
 )
 from .keys import shortcut_text
@@ -1619,6 +1620,8 @@ class DocumentTab(QWidget):
                 tool.editor.commentRequested.connect(lambda xref: self.show_comments(reveal_xref=xref))
             if isinstance(tool, NoteTool):
                 tool.placed.connect(self._note_placed)
+            if isinstance(tool, TextTool):
+                tool.editRequested.connect(self._edit_text_box)
             self._tools[name] = tool
         if isinstance(tool, SignatureTool) and strokes:
             tool.set_strokes(strokes)
@@ -1634,6 +1637,14 @@ class DocumentTab(QWidget):
         self.viewer.set_tool(tool)
         self.annotation_bar.set_active(name)
         self.area.layout_overlays()
+
+    def _edit_text_box(self, page: int, xref: int) -> None:
+        """Con la herramienta de texto, un clic en un cuadro ya puesto lo deja reescribir (con la de seleccionar)."""
+        self.set_tool("select")
+        editor = getattr(self.viewer.tool, "editor", None)
+        if editor is not None:
+            editor.select(page, xref)
+            editor.edit_text()
 
     # ---------- medir ----------
     def _measure_scale(self, page: int, point=None):
