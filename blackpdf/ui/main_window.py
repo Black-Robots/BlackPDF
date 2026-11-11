@@ -329,6 +329,8 @@ class MainWindow(QMainWindow):
         if index <= 0 or index >= len(self._tabs):
             return False
         tab = self._tabs[index]
+        if isinstance(tab, MarkdownTab):
+            tab.shutdown()
         if isinstance(tab, DocumentTab):
             if not tab.maybe_close():
                 return False

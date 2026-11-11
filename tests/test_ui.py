@@ -474,8 +474,12 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
 
     (tmp_path / "otro.md").write_text("# Otro\n", encoding="utf-8")
     path = tmp_path / "LEEME.md"
-    path.write_text("# Léeme\n\nVer [abajo](#detalles) y [otro](otro.md).\n\n## Detalles\n\nUna palabra rara: zafiro.\n",
-                    encoding="utf-8")
+    filler = "".join(f"Párrafo {n} para que haga falta la barra de desplazamiento.\n\n" for n in range(80))
+    path.write_text("# Léeme\n\nVer [abajo](#detalles) y [otro](otro.md).\n\n" + filler
+                    + "## Detalles\n\nUna palabra rara: zafiro.\n", encoding="utf-8")
+    renders = []
+    original = MarkdownTab.render
+    monkeypatch.setattr(MarkdownTab, "render", lambda self: (renders.append(1), original(self)))
     tabs = len(window._tabs)
     window.open_files([str(path)])
     tab = window._current_widget()
@@ -485,6 +489,10 @@ def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch)
     assert "Léeme" in tab.browser.toPlainText() and "Detalles" in tab.browser.toPlainText()
     window.open_files([str(path)])
     assert len(window._tabs) == tabs + 1, "abierto ya: se vuelve a su pestaña"
+    pump(qapp, 0.3)
+    before = len(renders)
+    pump(qapp, 0.8)
+    assert len(renders) == before, "quieta no se vuelve a pintar (la barra de desplazamiento la haría parpadear)"
 
     # Buscar, acercar y alejar, con los atajos de siempre.
     window._on_tab("find")()

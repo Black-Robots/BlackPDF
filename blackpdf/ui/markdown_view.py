@@ -31,8 +31,11 @@ from .errors import show_crash, show_error
 from .settings import settings
 from .widgets import Button, IconButton, Toast, label, pdf_filter
 
-COLUMN = 860
-"""Anchura máxima del texto, en píxeles: con líneas más largas cuesta seguir la lectura."""
+COLUMN = 980
+"""Anchura máxima de la columna, en píxeles (la de GitHub): con líneas más largas cuesta seguir la lectura."""
+RELAYOUT_STEP = 40
+"""Lo que tiene que cambiar el ancho para volver a ajustar las imágenes. Menos que eso es la barra de
+desplazamiento, que aparece o desaparece al poner el texto: volver a ponerlo la haría parpadear sin fin."""
 BASE_FONT = 15
 ZOOM_STEPS = (0.75, 0.85, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0)
 
@@ -65,8 +68,10 @@ class _Reader(QTextBrowser):
         return path if path.is_absolute() else self.folder / path
 
     def text_width(self) -> int:
-        """Lo que mide de ancho el texto: la columna menos los márgenes del documento."""
-        return max(80, self.viewport().width() - 2 * int(self.document().documentMargin()) - 4)
+        """Lo que mide de ancho el texto: la columna menos los márgenes del documento y el sitio de la barra
+        de desplazamiento (así una imagen no se sale aunque la barra aparezca después)."""
+        bar = self.verticalScrollBar().sizeHint().width()
+        return max(80, self.viewport().width() - 2 * int(self.document().documentMargin()) - bar - 4)
 
     def loadResource(self, kind: int, url: QUrl):
         if kind == QTextDocument.ResourceType.ImageResource.value:
@@ -129,6 +134,7 @@ class MarkdownTab(QWidget):
         layout.addWidget(bar)
 
         self.browser = _Reader(self)
+        self.browser.document().setDocumentMargin(theme.space(6))
         self.browser.folder = Path(self.path).parent
         self.browser.anchorClicked.connect(self._follow)
         # Con otra anchura, las imágenes grandes se vuelven a ajustar a la columna.
@@ -136,7 +142,10 @@ class MarkdownTab(QWidget):
         self._relayout.setSingleShot(True)
         self._relayout.setInterval(150)
         self._relayout.timeout.connect(self.render)
-        self.browser.columnChanged.connect(self._relayout.start)
+        self.browser.columnChanged.connect(self._column_changed)
+        self._rendered_width = 0
+        self._pending = False
+        """Hay algo nuevo que poner, pero la pestaña aún no se ve (sin su tamaño, las imágenes saldrían mal)."""
         layout.addWidget(self.browser, 1)
         escape = QShortcut(QKeySequence("Escape"), self.find_edit)
         escape.activated.connect(self._close_find)
@@ -165,7 +174,21 @@ class MarkdownTab(QWidget):
             self._watcher.addPath(self.path)
         self.render()
 
+    def _column_changed(self) -> None:
+        if not self._pending and abs(self.browser.text_width() - self._rendered_width) >= RELAYOUT_STEP:
+            self._relayout.start()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if self._pending:
+            self.render()
+
     def render(self) -> None:
+        if not self.isVisible():
+            self._pending = True
+            return
+        self._pending = False
+        self._rendered_width = self.browser.text_width()
         bar = self.browser.verticalScrollBar()
         ratio = bar.value() / bar.maximum() if bar.maximum() else 0.0
         body, title = to_html(self.text, local_links=True)
@@ -175,7 +198,6 @@ class MarkdownTab(QWidget):
         self.browser.setStyleSheet(f"QTextBrowser {{ background: {p.surface}; border: none; }}")
         document = self.browser.document()
         document.setDefaultStyleSheet(self._css())
-        document.setDocumentMargin(theme.space(6))
         self.browser.setHtml(self._for_qt(body))
         bar.setValue(round(ratio * bar.maximum()))
 
@@ -333,6 +355,16 @@ class MarkdownTab(QWidget):
     def _export_finished(self) -> None:
         self._export_task = None
         self.export_button.setEnabled(True)
+
+    def shutdown(self) -> None:
+        """La pestaña se cierra: deja de seguir el tema y el archivo (después ya no existe para pintarse)."""
+        try:
+            theme.manager().changed.disconnect(self.render)
+        except (RuntimeError, TypeError):
+            pass
+        self._reload_timer.stop()
+        self._relayout.stop()
+        self._watcher.removePaths(self._watcher.files())
 
     def sizeHint(self) -> QSize:
         return QSize(1000, 760)
