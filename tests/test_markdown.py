@@ -111,3 +111,15 @@ def test_what_does_not_fit_is_refused_instead_of_hanging(tmp_path):
     wide = tmp_path / "utf16.md"
     wide.write_bytes("# Título en UTF-16\n".encode("utf-16"))
     assert "Título en UTF-16" in pymupdf.open("pdf", markdown_to_pdf(wide))[0].get_text()
+
+
+def test_export_and_links_for_the_reading_view(tmp_path):
+    from blackpdf.core.markdown import export_pdf
+
+    html, _ = to_html("[guía](docs/guía.md) [abs](/etc/passwd) [web](https://blackrobots.org)", local_links=True)
+    assert 'href="docs/gu%C3%ADa.md"' in html, "al leerlo, los enlaces a otros archivos de al lado sirven"
+    assert "/etc/passwd" not in html.split(">abs<")[0] and 'href="https://blackrobots.org"' in html
+    source = tmp_path / "guia.md"
+    source.write_text("# Guía\n\nTexto.\n", encoding="utf-8")
+    output = export_pdf(source, tmp_path / "guia.pdf")
+    assert output.exists() and "Guía" in pymupdf.open(output)[0].get_text()

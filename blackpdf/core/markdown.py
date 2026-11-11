@@ -1,8 +1,8 @@
-"""Markdown (.md) a PDF, para leerlo en el visor como cualquier otro documento.
+"""Markdown (.md): a HTML para leerlo en su vista y a PDF para exportarlo.
 
-El texto se pasa a HTML con markdown-it-py (CommonMark, con tablas y tachado) y PyMuPDF lo
-maqueta en páginas A4 con la fuente Inter: títulos, listas, tablas, código, citas, imágenes de
-la carpeta del archivo y enlaces que se pueden pulsar (también los que van a otro título).
+El texto se pasa a HTML con markdown-it-py (CommonMark, con tablas y tachado). Para exportar,
+PyMuPDF lo maqueta en páginas A4 con la fuente Inter: títulos, listas, tablas, código, citas,
+imágenes de la carpeta del archivo y enlaces que se pueden pulsar (también los que van a otro título).
 """
 
 from __future__ import annotations
@@ -18,7 +18,9 @@ from urllib.parse import unquote
 
 import pymupdf
 
-from .errors import DocumentTooLargeError, FileOpenError, NotPdfError
+from .errors import DocumentTooLargeError, FileOpenError, NotPdfError, WriteError
+from .files import atomic_write
+from .progress import ProgressCallback, report
 from .text import FONTS_DIR
 
 MARKDOWN_EXTENSIONS = (".md", ".markdown")
@@ -63,13 +65,22 @@ def _anchor(text: str) -> str:
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
+def _is_relative(href: str) -> bool:
+    """Una ruta a otro archivo, sin esquema («docs/guía.md»; no «javascript:...» ni «file:///...»)."""
+    return bool(href) and not href.startswith(("#", "/", "\\")) and not re.match(r"^[a-zA-Z][\w+.-]*:", href)
+
+
 def _plain(token) -> str:
     """El texto de un título sin su formato (sin asteriscos, sin la dirección de los enlaces)."""
     return "".join(child.content for child in token.children or () if child.type in ("text", "code_inline"))
 
 
-def to_html(text: str) -> tuple[str, str]:
-    """El HTML del Markdown y el texto del primer título (para el título del documento)."""
+def to_html(text: str, local_links: bool = False) -> tuple[str, str]:
+    """El HTML del Markdown y el texto del primer título (para el título del documento).
+
+    ``local_links``: conservar los enlaces a otros archivos («otro.md», «docs/plano.pdf»), que sirven
+    al leerlo en BlackPDF pero no en un PDF exportado.
+    """
     from markdown_it import MarkdownIt
 
     md = MarkdownIt("commonmark", {"html": True}).enable(["table", "strikethrough"])
@@ -93,7 +104,7 @@ def to_html(text: str) -> tuple[str, str]:
         for child in token.children or ():
             if child.type == "link_open":
                 href = str(child.attrGet("href") or "")
-                keep = href.lower().startswith(LINK_SCHEMES)
+                keep = href.lower().startswith(LINK_SCHEMES) or (local_links and _is_relative(href))
                 if href.startswith("#"):
                     target = _anchor(href[1:])
                     keep = target in used
@@ -204,6 +215,19 @@ def markdown_to_pdf(path: str | os.PathLike) -> bytes:
         return doc.tobytes(garbage=3, deflate=True)
     finally:
         doc.close()
+
+
+def export_pdf(path: str | os.PathLike, output: str | os.PathLike, *, progress: ProgressCallback | None = None) -> Path:
+    """Exporta el Markdown como PDF A4 en ``output``."""
+    report(progress, 0, 2)
+    data = markdown_to_pdf(path)
+    report(progress, 1, 2)
+    try:
+        target = atomic_write(output, lambda tmp: Path(tmp).write_bytes(data))
+    except OSError as exc:
+        raise WriteError(str(exc), path=str(output)) from exc
+    report(progress, 2, 2)
+    return target
 
 
 def _number_pages(doc: pymupdf.Document) -> None:

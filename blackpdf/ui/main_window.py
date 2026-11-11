@@ -26,7 +26,8 @@ from .. import APP_NAME, __version__
 from ..core.document import OPENABLE_EXTENSIONS
 from ..core.model3d import MODEL_EXTENSIONS
 from ..core import updates as core_updates
-from ..core.errors import BlackPdfError, PasswordRequiredError, WrongPasswordError
+from ..core.errors import BlackPdfError, FileOpenError, PasswordRequiredError, WrongPasswordError
+from ..core.markdown import MARKDOWN_EXTENSIONS
 from . import i18n, icons, platform, tasks, theme, tools
 from .command_palette import Command, CommandPalette
 from .dialogs.about import AboutDialog, ShortcutsDialog
@@ -35,6 +36,7 @@ from .dialogs.common import ask_password
 from .dialogs.forms import FormFillDialog
 from .document import PdfDocument
 from .document_tab import DocumentTab
+from .markdown_view import MarkdownTab
 from .keys import shortcut_text
 from .errors import show_error
 from .home import HomePage
@@ -269,6 +271,10 @@ class MainWindow(QMainWindow):
             self.tab_bar.moveTab(self._tabs.index(self.home), 0)
             self._fixing_home = False
 
+    def _current_widget(self) -> QWidget | None:
+        index = self.tab_bar.currentIndex()
+        return self._tabs[index] if 0 <= index < len(self._tabs) else None
+
     def current_tab(self) -> DocumentTab | None:
         index = self.tab_bar.currentIndex()
         if 0 <= index < len(self._tabs):
@@ -285,6 +291,8 @@ class MainWindow(QMainWindow):
             widget = self._tabs[index]
             if isinstance(widget, DocumentTab):
                 QTimer.singleShot(0, widget.viewer.setFocus)
+            elif isinstance(widget, MarkdownTab):
+                QTimer.singleShot(0, widget.browser.setFocus)
             else:
                 self.home.refresh_recents()
         self._update_window_title()
@@ -306,7 +314,11 @@ class MainWindow(QMainWindow):
 
     def _update_window_title(self) -> None:
         tab = self.current_tab()
-        if tab is None:
+        widget = self._current_widget()
+        if isinstance(widget, MarkdownTab):
+            self.setWindowTitle(f"{Path(widget.path).name} - {APP_NAME}")
+            self.setWindowModified(False)
+        elif tab is None:
             self.setWindowTitle(APP_NAME)
             self.setWindowModified(False)
         else:
@@ -347,15 +359,16 @@ class MainWindow(QMainWindow):
         tab = self._tabs[index]
         menu.addAction(icons.icon("x"), self.tr("Cerrar"), lambda: self.close_tab(self._tabs.index(tab)))
         menu.addAction(self.tr("Cerrar las demás"), lambda: self._close_others(tab))
-        if isinstance(tab, DocumentTab) and tab.document.path:
+        shown = tab.document.path if isinstance(tab, DocumentTab) else getattr(tab, "path", "")
+        if shown:
             menu.addSeparator()
             menu.addAction(icons.icon("folder-open"), self.tr("Mostrar en la carpeta"),
-                           lambda: platform.reveal_in_folder(tab.document.path))
+                           lambda: platform.reveal_in_folder(shown))
         menu.exec(self.tab_bar.mapToGlobal(pos))
 
     def _close_others(self, keep: QWidget) -> None:
         for widget in list(self._tabs):
-            if widget is not keep and isinstance(widget, DocumentTab):
+            if widget is not keep and isinstance(widget, (DocumentTab, MarkdownTab)):
                 if not self.close_tab(self._tabs.index(widget)):
                     return
 
@@ -392,11 +405,14 @@ class MainWindow(QMainWindow):
         self.activateWindow()
         self.open_files(paths)
 
-    def _find_open(self, path: str) -> DocumentTab | None:
+    def _find_open(self, path: str) -> QWidget | None:
         try:
             target = Path(path).resolve()
         except OSError:
             return None
+        for widget in self._tabs:
+            if isinstance(widget, MarkdownTab) and Path(widget.path) == target:
+                return widget
         for tab in self.document_tabs():
             if tab.document.path:
                 try:
@@ -406,13 +422,15 @@ class MainWindow(QMainWindow):
                     continue
         return None
 
-    def _open_one(self, path: str) -> DocumentTab | None:
+    def _open_one(self, path: str) -> QWidget | None:
         existing = self._find_open(path)
         if existing is not None:
             return existing
         if Path(path).suffix.lower() in MODEL_EXTENSIONS:
             self.open_model_file(path)
             return None
+        if Path(path).suffix.lower() in MARKDOWN_EXTENSIONS:
+            return self.open_markdown(path)
         if Path(path).suffix.lower() not in OPENABLE_EXTENSIONS:
             Toast.show_message(self, self.tr("«{0}» no es un formato compatible").format(Path(path).name), kind="warning")
             return None
@@ -449,6 +467,19 @@ class MainWindow(QMainWindow):
         self.tab_bar.setTabToolTip(index, model.path or model.display_name)
         if model.path:
             settings().add_recent(model.path)
+        return tab
+
+    def open_markdown(self, path: str) -> MarkdownTab | None:
+        """Un .md, en su vista de lectura (como la vista previa de un editor), no como PDF."""
+        if not Path(path).is_file():
+            show_error(self, FileOpenError("no existe", path=path))
+            settings().remove_recent(path)
+            return None
+        tab = MarkdownTab(path, self)
+        tab.openRequested.connect(self.open_files)
+        index = self._add_page(tab, format_icon(Path(path).suffix), Path(path).name)
+        self.tab_bar.setTabToolTip(index, tab.path)
+        settings().add_recent(tab.path)
         return tab
 
     def open_model_file(self, path: str) -> None:
@@ -542,14 +573,16 @@ class MainWindow(QMainWindow):
         action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         action.triggered.connect(slot)
         action.setProperty("needs_document", needs_document)
+        action.setProperty("tab_method", getattr(slot, "method", ""))
         self.addAction(action)
         return action
 
     def _on_tab(self, method: str):
         def call():
-            tab = self.current_tab()
-            if tab is not None:
-                getattr(tab, method)()
+            widget = self._current_widget()
+            if isinstance(widget, (DocumentTab, MarkdownTab)) and hasattr(widget, method):
+                getattr(widget, method)()
+        call.method = method
         return call
 
     def _install_actions(self) -> None:
@@ -565,27 +598,20 @@ class MainWindow(QMainWindow):
             self._action(self.tr("Deshacer"), "Ctrl+Z", self._on_tab("undo"), True),
             self._action(self.tr("Rehacer"), ["Ctrl+Y", "Ctrl+Shift+Z"], self._on_tab("redo"), True),
             self._action(self.tr("Buscar"), "Ctrl+F", self._on_tab("find"), True),
-            self._action(self.tr("Acercar"), ["Ctrl++", "Ctrl+=", "+"], self._zoom_in, True),
-            self._action(self.tr("Alejar"), ["Ctrl+-", "-"], self._zoom_out, True),
+            self._action(self.tr("Acercar"), ["Ctrl++", "Ctrl+=", "+"], self._on_tab("zoom_in"), True),
+            self._action(self.tr("Alejar"), ["Ctrl+-", "-"], self._on_tab("zoom_out"), True),
             self._action(self.tr("Pantalla completa"), "F11", self.toggle_fullscreen),
             self._action(self.tr("Salir"), "Ctrl+Q", self.close),
         ]
 
-    def _zoom_in(self) -> None:
-        tab = self.current_tab()
-        if tab is not None:
-            tab.zoom_in()
-
-    def _zoom_out(self) -> None:
-        tab = self.current_tab()
-        if tab is not None:
-            tab.zoom_out()
-
     def _update_actions(self) -> None:
-        has_document = self.current_tab() is not None
+        widget = self._current_widget()
         for action in self._actions:
             if action.property("needs_document"):
-                action.setEnabled(has_document)
+                # En un Markdown solo tienen sentido buscar, el zoom y «Guardar como» (exportar a PDF).
+                method = action.property("tab_method") or ""
+                action.setEnabled(isinstance(widget, DocumentTab) or (
+                    isinstance(widget, MarkdownTab) and method in ("find", "zoom_in", "zoom_out", "save_as")))
 
     def show_palette(self) -> None:
         self.palette_overlay.open(self._commands())

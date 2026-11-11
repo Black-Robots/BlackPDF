@@ -465,18 +465,59 @@ def test_reading_position_is_restored(qapp, window, tmp_path):
     assert settings().reading_position(str(path))["page"] == 2
 
 
-def test_markdown_opens_for_reading(qapp, window, tmp_path):
+def test_markdown_opens_in_its_reading_view(qapp, window, tmp_path, monkeypatch):
+    """Un .md se lee como en la vista previa de un editor (sin páginas) y se puede exportar a PDF."""
+    from PySide6.QtCore import QUrl
+    from PySide6.QtWidgets import QFileDialog
+
+    from blackpdf.ui.markdown_view import MarkdownTab
+
+    (tmp_path / "otro.md").write_text("# Otro\n", encoding="utf-8")
     path = tmp_path / "LEEME.md"
-    path.write_text("# Léeme\n\nUn [enlace](https://blackrobots.org).\n", encoding="utf-8")
-    tabs = len(window.document_tabs())
+    path.write_text("# Léeme\n\nVer [abajo](#detalles) y [otro](otro.md).\n\n## Detalles\n\nUna palabra rara: zafiro.\n",
+                    encoding="utf-8")
+    tabs = len(window._tabs)
     window.open_files([str(path)])
-    assert wait_until(qapp, lambda: len(window.document_tabs()) == tabs + 1, 30)
-    tab = window.current_tab()
-    assert tab.document.format_suffix == ".md" and tab.document.suggested_path == "LEEME.pdf"
-    assert not tab.document.is_modified, "se abre para leer: al cerrar no pregunta si guardar"
-    assert "Léeme" in tab.document.doc[0].get_text()
+    tab = window._current_widget()
+    assert isinstance(tab, MarkdownTab) and len(window._tabs) == tabs + 1
+    assert window.current_tab() is None, "no es un PDF: guardar, imprimir o deshacer no se aplican"
+    assert window.windowTitle().startswith("LEEME.md")
+    assert "Léeme" in tab.browser.toPlainText() and "Detalles" in tab.browser.toPlainText()
+    window.open_files([str(path)])
+    assert len(window._tabs) == tabs + 1, "abierto ya: se vuelve a su pestaña"
+
+    # Buscar, acercar y alejar, con los atajos de siempre.
+    window._on_tab("find")()
+    assert tab.find_edit.isVisible()
+    tab.find_edit.setText("zafiro")
+    assert tab.browser.textCursor().selectedText() == "zafiro"
+    before = tab._zoom
+    window._on_tab("zoom_in")()
+    assert tab._zoom == before + 1
+
+    # Enlaces: a otro título (se queda), a otro .md (se abre en BlackPDF).
+    opened = []
+    tab.openRequested.connect(opened.append)
+    tab._follow(QUrl("#detalles"))
+    tab._follow(QUrl("otro.md"))
+    assert opened and Path(opened[0][0]).name == "otro.md"
+    other = window._current_widget()
+    assert isinstance(other, MarkdownTab) and Path(other.path).name == "otro.md"
     window.close_current_tab()
-    assert len(window.document_tabs()) == tabs
+    window.tab_bar.setCurrentIndex(window._tabs.index(tab))
+
+    # Se actualiza solo al guardar el archivo.
+    path.write_text("# Léeme\n\nTexto nuevo guardado desde el editor.\n", encoding="utf-8")
+    assert wait_until(qapp, lambda: "Texto nuevo" in tab.browser.toPlainText(), 10)
+
+    # Exportar a PDF (Guardar como).
+    output = tmp_path / "leeme.pdf"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args, **kwargs: (str(output), ""))
+    window._on_tab("save_as")()
+    assert wait_until(qapp, lambda: output.exists() and tab._export_task is None, 60)
+    assert "Texto nuevo" in pymupdf.open(output)[0].get_text()
+    window.close_current_tab()
+    assert len(window._tabs) == tabs
 
 
 def test_comments_panel_flow(qapp, opened):

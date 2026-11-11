@@ -23,7 +23,8 @@ Available for **Windows 10/11** and **Linux**, in English, Spanish, Portuguese a
 - Night mode that keeps colors, full screen, thumbnails, outline and search with highlighting.
 - Navigation history (Alt+Left or the mouse Back button) and internal and external links.
 - Split view (Ctrl+\\): the same document at two places, another open PDF or any PDF on disk, with optional synchronized scrolling to compare versions.
-- Also opens images, XPS, EPUB and Markdown (.md) by converting them to PDF: Markdown with headings, tables, code, images and clickable links.
+- Also opens images, XPS and EPUB by converting them to PDF.
+- Reads Markdown (.md) like an editor's preview: formatted, without pages, in the light or dark theme, with working links and images; it updates when the file is saved and can be exported to PDF.
 - Layers panel for drawings: show or hide each layer and choose which ones are visible when the PDF opens.
 - Page labels (i, ii, iii or A-101...) in the page box and the thumbnails, with an editor and live preview.
 
