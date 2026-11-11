@@ -88,3 +88,13 @@ algo nuevo que haya costado, añádelo aquí en una línea.
   `tasks.start("blackpdf.core.modulo:funcion", ...)`.
 - pyHanko marca como «OTHER» cualquier anotación añadida tras firmar; BlackPDF decide si solo son
   comentarios con `signatures.comments_only_after`.
+- `pymupdf.Matrix()` sin argumentos es la matriz CERO, no la identidad: `pymupdf.Matrix(1, 0, 0, 1, 0, 0)`.
+- Las capas (`add_ocg(on=False)`) de un documento recién creado en memoria no se aplican al dibujar hasta
+  reabrirlo (`pymupdf.open("pdf", doc.tobytes())`); en la aplicación siempre viene de un archivo.
+
+## SVG de `page.get_svg_image` (impresión vectorial, `core/printing.py`)
+- Omite `stroke-width` solo en las líneas de grosor 0; el texto que recorta (modo 7) sale como `<mask>`
+  de letras blancas; `data-text` puede llevar caracteres no válidos en XML (quítalo antes de analizarlo).
+- Los sombreados salen como imagen a la escala de `matrix` (con la identidad, a 72 ppp).
+- QtSvg no sirve para pintarlo: ignora `clip-path` y `mix-blend-mode`, y su motor PDF traza cada relleno con
+  un lápiz `NoBrush` de 1 unidad (glifos engordados).
