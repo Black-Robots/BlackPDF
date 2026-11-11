@@ -195,7 +195,8 @@ def _target(page: pymupdf.Page, annot: pymupdf.Annot) -> Target | None:
         quads = tuple(pymupdf.Quad([pymupdf.Point(v) * page.rotation_matrix for v in vertices[i:i + 4]]).rect
                       for i in range(0, len(vertices) - 3, 4))
         return Target(annot.xref, rect, quads=quads or (rect,), movable=False)
-    movable = not _flags(annot) & _LOCKED
+    # El comentario de una página va siempre en su esquina: no se mueve (se elige para leerlo).
+    movable = not _flags(annot) & _LOCKED and not annotations.is_page_comment(annot)
     if kind in ("FreeText", "Stamp") or kind in ICONS:
         return Target(annot.xref, rect, solid=True, movable=movable)
     width = float((annot.border or {}).get("width") or 1.0)
@@ -324,6 +325,7 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
     doc = page.parent
     kind = annot.type[1]
     locked = bool(_flags(annot) & _LOCKED)
+    page_comment = annotations.is_page_comment(annot)
     measured = measure.measurement_kind(annot)
     colors = annot.colors or {}
     color, fill = _rgb(colors.get("stroke")), _rgb(colors.get("fill"))
@@ -372,7 +374,7 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
         kind=kind,
         rect=annotations.to_visual_rect(page, annot.rect).normalize(),
         ends=ends,
-        movable=kind not in MARKUP and not locked,
+        movable=kind not in MARKUP and not locked and not page_comment,
         resize=resize,
         styles=() if locked else styles,
         color=color,
@@ -382,7 +384,7 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
         font_size=font_size,
         measurement=measured,
         arrow=arrow,
-        copyable=kind not in MARKUP,
+        copyable=kind not in MARKUP and not page_comment,
         deletable=not locked,
         text=info.get("content") or "",
         border=border,
@@ -423,6 +425,8 @@ def move(page: pymupdf.Page, xref: int, dx: float, dy: float) -> None:
     annot = _find(page, xref)
     if annot.type[1] in MARKUP:
         raise InvalidOptionError("el marcado de texto va con el texto", option="kind")
+    if annotations.is_page_comment(annot):
+        raise InvalidOptionError("el comentario de la página va en su esquina", option="kind")
     matrix = _in_pdf(page, pymupdf.Matrix(1, 0, 0, 1, dx, dy))
     _transform(page, annot, matrix)
     _move_popup(page.parent, annot, matrix)

@@ -1005,6 +1005,31 @@ def test_clicking_a_note_shows_its_comment(qapp, opened):
     assert {card.comment.kind for card in cards} == {"Text"}, "ni el resaltado ni la flecha salen en comentarios"
 
 
+def test_page_comment_stays_in_the_corner_but_opens_on_click(qapp, opened):
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotation_edit
+    from blackpdf.core import comments as core_comments
+
+    _, tab, _ = opened
+    xref = tab.document.edit("c", lambda doc: core_comments.add_page_comment(doc[0], "Revisar", "Ana"))
+    tab.set_tool("select")
+    page = tab.document.doc[0]
+    before = annotation_edit.describe(page, xref).rect
+    center = QPointF((before.x0 + before.x1) / 2, (before.y0 + before.y1) / 2)
+    drag(tab.viewer, 0, center, center + QPointF(-120, 80))
+    page = tab.document.doc[0]
+    assert tuple(annotation_edit.describe(page, xref).rect) == pytest.approx(tuple(before)), "no se mueve"
+    assert not tab.document.history.can_undo() or tab.document.history.undo_label() != "Mover anotación"
+    editor = tab.viewer.tool.editor
+    assert editor._bubble.isVisible(), "intentar arrastrarlo cuenta como un clic: se despliega"
+    editor.close_bubble()
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, center).toPoint())
+    pump(qapp, 0.1)
+    assert editor._bubble.isVisible() and editor._bubble.body.text() == "Revisar"
+
+
 def test_add_a_note_from_the_comments_panel(qapp, opened):
     """«Añadir nota»: un clic en la página elige el sitio; el texto y el color se escriben en el panel."""
     from PySide6.QtTest import QTest

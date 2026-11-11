@@ -158,10 +158,11 @@ def add_page_comment(
     color: tuple[float, float, float] = (1.0, 0.78, 0.2),
     icon: str = "Comment",
 ) -> int:
-    """Nota de comentario en la página. Sin punto, en la esquina superior derecha. `icon`: «Comment» (bocadillo)
-    o «Note» (pósit)."""
+    """Nota de comentario en la página. Sin punto, es el comentario de la página entera: va en su esquina superior
+    derecha y no se mueve. `icon`: «Comment» (bocadillo) o «Note» (pósit)."""
     if not text.strip():
         raise InvalidOptionError("comentario vacío", option="text")
+    whole_page = point is None
     if point is None:
         taken = [c.rect for c in page_comments(page) if c.kind == "Text"]
         x = page.rect.width - NOTE_SIZE - 16
@@ -173,6 +174,8 @@ def add_page_comment(
     annot = page.add_text_annot(target, text.strip(), icon=icon)
     annot.set_colors(stroke=color)
     annotations.make_private(annot)
+    if whole_page:
+        annotations.mark_page_comment(annot)
     _stamp(annot, author=author)
     return annot.xref
 

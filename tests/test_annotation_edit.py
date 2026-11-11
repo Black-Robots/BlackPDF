@@ -367,3 +367,18 @@ def test_replies_are_not_picked_on_the_page():
     xrefs = [target.xref for target in edit.targets(page)]
     assert note in xrefs and reply not in xrefs
     assert edit.pick(edit.targets(page), (105, 105)) == note
+
+
+def test_page_comments_stay_in_their_corner():
+    """El comentario de la página va en su esquina superior derecha: no se mueve ni se duplica. Las notas, sí."""
+    doc, page = _page(0, crop=False)
+    corner = comments.add_page_comment(page, "De la página", "Ana")
+    note = comments.add_page_comment(page, "Nota", "Ana", point=(100, 100), icon="Note")
+    page = doc[0]
+    info = edit.describe(page, corner)
+    assert not info.movable and not info.copyable and info.deletable
+    assert edit.describe(page, note).movable
+    assert {t.xref: t.movable for t in edit.targets(page)} == {corner: False, note: True}
+    with pytest.raises(InvalidOptionError):
+        edit.move(page, corner, -50, 50)
+    assert annots.is_page_comment(next(a for a in page.annots() if a.xref == corner))

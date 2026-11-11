@@ -241,6 +241,18 @@ def fix_text_box_border(annot: pymupdf.Annot) -> None:
         doc.update_stream(ap_xref, fixed)
 
 
+PAGE_COMMENT_KEY = "BPDFPageComment"
+"""Marca propia del comentario de una página: va siempre en su esquina superior derecha y no se mueve."""
+
+
+def mark_page_comment(annot: pymupdf.Annot) -> None:
+    annot.parent.parent.xref_set_key(annot.xref, PAGE_COMMENT_KEY, "true")
+
+
+def is_page_comment(annot: pymupdf.Annot) -> bool:
+    return annot.parent.parent.xref_get_key(annot.xref, PAGE_COMMENT_KEY) == ("bool", "true")
+
+
 def make_private(annot: pymupdf.Annot) -> None:
     """Sin la marca de imprimir: un comentario se guarda en el PDF, pero no sale en papel (tampoco en Acrobat)."""
     annot.set_flags(int(annot.flags or 0) & ~pymupdf.PDF_ANNOT_IS_PRINT)

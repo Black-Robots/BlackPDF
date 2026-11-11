@@ -1056,6 +1056,7 @@ class NoteTool(AnnotationTool):
     def __init__(self, viewer):
         super().__init__(viewer)
         self.pending: tuple[int, QPointF] | None = None
+        self._icon_cache: tuple[tuple, tuple[QImage, QSizeF] | None] | None = None
 
     def cursor(self):
         return make_cursor("sticky-note", 4, 4)
@@ -1075,15 +1076,46 @@ class NoteTool(AnnotationTool):
         self.pending = None
         self.update()
 
+    def _icon(self) -> tuple[QImage, QSizeF] | None:
+        """La nota tal como va a quedar (el mismo icono que dibuja el PDF, con su color), a la escala de la vista."""
+        zoom = self.viewer.scale * self.viewer.viewport().devicePixelRatioF()
+        key = (self.style.color, round(zoom, 3))
+        if self._icon_cache is not None and self._icon_cache[0] == key:
+            return self._icon_cache[1]
+        try:
+            doc = pymupdf.open()
+            page = doc.new_page(width=60, height=60)
+            annot = page.add_text_annot((10, 10), "", icon="Note")
+            annot.set_colors(stroke=self.style.rgb())
+            annot.update()
+            pix = annot.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True)
+            image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGBA8888).copy()
+            found = (image, QSizeF(annot.rect.width, annot.rect.height))
+            doc.close()
+        except Exception:
+            found = None
+        self._icon_cache = (key, found)
+        return found
+
     def paint_page(self, painter, page):
         if self.pending is None or self.pending[0] != page:
             return
-        size = 20.0
         point = self.pending[1]
-        color = QColor(self.style.color)
-        painter.setPen(QPen(theme.color("accent"), 1.5 / max(self.viewer.scale, 0.1), Qt.PenStyle.DashLine))
-        painter.setBrush(color)
-        painter.drawRoundedRect(QRectF(point.x(), point.y(), size, size), 3, 3)
+        icon = self._icon()
+        size = icon[1] if icon is not None else QSizeF(16, 16)
+        frame = QRectF(point, size)
+        # Un halo suave: está puesta, a falta de escribirla en el panel.
+        halo = QColor(theme.color("accent"))
+        halo.setAlphaF(0.22)
+        margin = 4 / max(self.viewer.scale, 0.1)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(halo)
+        painter.drawRoundedRect(frame.adjusted(-margin, -margin, margin, margin), 2 * margin, 2 * margin)
+        if icon is not None:
+            painter.drawImage(frame, icon[0])
+        else:
+            painter.setBrush(QColor(self.style.color))
+            painter.drawRect(frame)
 
 
 class SignatureTool(AnnotationTool):

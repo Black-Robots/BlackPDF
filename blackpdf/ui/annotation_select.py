@@ -287,6 +287,9 @@ class AnnotationEditor(QObject):
         if self.info is None:
             return False
         if not self.info.movable:
+            if self.is_note():
+                self._start("click", pos)  # el comentario de una página no se mueve, pero un clic lo despliega
+                return True
             # Un resaltado se elige con un clic, pero arrastrando desde él se sigue seleccionando texto.
             return False
         copy = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier) and self.info.copyable
@@ -301,6 +304,8 @@ class AnnotationEditor(QObject):
         drag = self._drag
         if drag is None:
             return False
+        if drag.mode == "click":
+            return True  # algo que no se arrastra
         if not drag.moved:
             if (event.position() - drag.press).manhattanLength() < DRAG_THRESHOLD:
                 return True
