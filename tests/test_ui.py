@@ -2057,6 +2057,54 @@ def test_markdown_view_review_fixes(qapp, window, tmp_path, monkeypatch):
     window.close_current_tab()
 
 
+def test_markdown_view_second_review(qapp, window, tmp_path):
+    """Lo que encontró la segunda revisión de la vista de Markdown."""
+    from PySide6.QtGui import QImage
+    from PySide6.QtTest import QTest
+
+    from blackpdf.ui.markdown_view import MarkdownTab
+
+    picture = QImage(800, 300, QImage.Format.Format_RGB32)
+    picture.fill(0x3366AA)
+    picture.save(str(tmp_path / "p.png"))
+    path = tmp_path / "doc.md"
+    path.write_text("[![insignia](p.png)](https://example.org)\n\nDebajo del enlace.\n\n"
+                    '<img src="p.png" width="100"> <img src="p.png" width="300">\n', encoding="utf-8")
+    window.open_files([str(path)])
+    tab = window._current_widget()
+    assert isinstance(tab, MarkdownTab)
+    pump(qapp, 0.3)
+    browser, document = tab.browser, tab.browser.document()
+
+    # Una imagen con enlace (insignias, capturas) tampoco deja hueco debajo.
+    cursor = document.find("Debajo del enlace")
+    layout = document.documentLayout()
+    gap = layout.blockBoundingRect(cursor.block()).top() - layout.blockBoundingRect(cursor.block().previous()).bottom()
+    assert gap < 40, f"hueco bajo la imagen con enlace: {gap}"
+
+    # La misma imagen con dos anchos: cada una con el suyo.
+    assert {100, 300} <= set(browser.image_widths.values())
+
+    # Esc con la búsqueda cerrada llega a la ventana y sale de pantalla completa.
+    window.toggle_fullscreen()
+    pump(qapp, 0.2)
+    browser.setFocus()
+    QTest.keyClick(browser, Qt.Key.Key_Escape)
+    pump(qapp, 0.2)
+    assert not window.isFullScreen()
+    # Con la búsqueda abierta, Esc la cierra.
+    tab.find()
+    QTest.keyClick(tab.find_edit, Qt.Key.Key_Escape)
+    assert not tab.find_edit.isVisible()
+
+    # Las imágenes que el documento ya no usa no se quedan en memoria.
+    assert browser._originals
+    path.write_text("# Sin imágenes\n", encoding="utf-8")
+    assert wait_until(qapp, lambda: "Sin imágenes" in browser.toPlainText(), 10)
+    assert not browser._originals
+    window.close_current_tab()
+
+
 def theme_color_in_document(document, name) -> bool:
     """Alguna celda del documento pintada con ese color del tema (las líneas son tablas de 1 px)."""
     from PySide6.QtGui import QTextCursor

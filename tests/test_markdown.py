@@ -123,3 +123,13 @@ def test_export_and_links_for_the_reading_view(tmp_path):
     source.write_text("# Guía\n\nTexto.\n", encoding="utf-8")
     output = export_pdf(source, tmp_path / "guia.pdf")
     assert output.exists() and "Guía" in pymupdf.open(output)[0].get_text()
+
+
+def test_task_lists_show_checkboxes_in_the_view_and_the_pdf(tmp_path):
+    html, _ = to_html("- [x] hecha\n- [ ] pendiente\n")
+    assert "☑ hecha" in html and "☐ pendiente" in html and "list-style-type:none" in html
+    source = tmp_path / "tareas.md"
+    source.write_text("# Tareas\n\n- [x] hecha\n- [ ] pendiente\n", encoding="utf-8")
+    text = pymupdf.open("pdf", markdown_to_pdf(source))[0].get_text()
+    assert "☑ hecha" in text and "☐ pendiente" in text
+    assert "[x]" not in text and "•" not in text
