@@ -1,8 +1,11 @@
-"""Herramientas de edición: marca de agua, números, recorte, tamaño y aplanado."""
+"""Herramientas de edición: marca de agua, números, encabezado y pie, Bates, recorte, tamaño y aplanado."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+import re
+from pathlib import Path
+
+from PySide6.QtCore import QDate, QLocale, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QImageReader, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -11,6 +14,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QSlider,
     QSpinBox,
@@ -20,15 +24,41 @@ from PySide6.QtWidgets import (
 
 import pymupdf
 
+from ...core.document import needs_password, open_pdf
+from ...core.errors import BlackPdfError, WrongPasswordError
 from ...core.geometry import MM, Margins, auto_crop_page, crop_page, resize_document
-from ...core.numbering import FORMAT_PRESETS, PageNumberOptions, numbering_plan, preview_page_numbers
+from ...core.numbering import (
+    BATES_MAX_DIGITS,
+    FORMAT_PRESETS,
+    BatesOptions,
+    HeaderFooterOptions,
+    PageNumberOptions,
+    bates_code,
+    header_footer_plan,
+    numbering_plan,
+    preview_bates,
+    preview_header_footer,
+    preview_page_numbers,
+)
 from ...core.ranges import parse_page_selection
 from ...core.text import FONT_CHOICES
 from ...core.watermark import WatermarkOptions, apply_watermark
-from .. import theme
+from .. import icons, theme
 from ..interaction import PRESET_COLORS
-from ..widgets import AutoStack, ColorButton, PageRangeEdit, PathPicker, SegmentedControl, image_filter, label
-from .base import PagePreview, ValidationError, field_block, field_row, preview_page
+from ..settings import settings
+from ..widgets import (
+    AutoStack,
+    ColorButton,
+    FileListWidget,
+    PageRangeEdit,
+    PathPicker,
+    SegmentedControl,
+    image_filter,
+    label,
+    pdf_filter,
+)
+from .base import OutputPicker, PagePreview, ToolDialog, ValidationError, field_block, field_row, preview_page
+from .common import ask_password
 from .organize import _SingleSourceDialog
 
 
@@ -687,3 +717,599 @@ class FlattenDialog(_SingleSourceDialog):
             "forms": self.forms.isChecked(),
             **self.common_kwargs(),
         }
+
+
+# ======================================================================
+# Encabezado y pie de página
+# ======================================================================
+def _date_patterns() -> list[str]:
+    """Formatos de fecha del idioma: el corto con el año entero, el largo sin el día de la semana, e ISO."""
+    locale = QLocale()
+    short = locale.dateFormat(QLocale.FormatType.ShortFormat)
+    short = re.sub(r"(?<!y)y{1,2}(?!y)", "yyyy", short)
+    short = re.sub(r"(?<!d)d(?!d)", "dd", short)
+    short = re.sub(r"(?<!M)M(?!M)", "MM", short)
+    long = re.sub(r"\s*,?\s*dddd\s*,?\s*", " ", locale.dateFormat(QLocale.FormatType.LongFormat)).strip()
+    patterns: list[str] = []
+    for pattern in (short, long, "yyyy-MM-dd"):
+        if pattern and pattern not in patterns:
+            patterns.append(pattern)
+    return patterns
+
+
+def _font_row(titles: tuple[str, str, str], font: str, size: int, color: str,
+              sizes: tuple[int, int] = (6, 72)) -> tuple[QWidget, QComboBox, QSpinBox, ColorButton]:
+    """Fila «Fuente / Tamaño / Color» de los formularios que escriben texto en la página."""
+    font_box = QComboBox()
+    for key, name in FONT_CHOICES.items():
+        font_box.addItem(name, key)
+    font_box.setCurrentIndex(max(0, font_box.findData(font)))
+    size_box = QSpinBox()
+    size_box.setRange(*sizes)
+    size_box.setValue(size)
+    size_box.setSuffix(" pt")
+    color_button = ColorButton(color, PRESET_COLORS)
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(12)
+    layout.addWidget(field_block(titles[0], font_box), 2)
+    layout.addWidget(field_block(titles[1], size_box), 1)
+    layout.addWidget(field_block(titles[2], color_button), 0)
+    return row, font_box, size_box, color_button
+
+
+def _millimetres(value: float, maximum: int = 100) -> QSpinBox:
+    box = QSpinBox()
+    box.setRange(0, maximum)
+    box.setValue(round(value))
+    box.setSuffix(" mm")
+    return box
+
+
+class HeaderFooterForm(QWidget):
+    """Ajustes del encabezado y el pie: un texto en cada una de las seis posiciones que se quiera.
+
+    Los textos llevan variables entre llaves que se ven en el idioma de la interfaz ({fecha}, {archivo});
+    :meth:`options` las pasa a las de core ({date}, {file}). {n} y {total} son iguales en todos.
+    """
+
+    changed = Signal()
+
+    def __init__(self, preset: dict | None = None, parent=None):
+        super().__init__(parent)
+        preset = preset or {}
+        self.page_count = 0
+        self._file_name = ""
+        form = QVBoxLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(16)
+
+        texts = preset.get("texts") or {"top-left": "{file}", "top-right": "{date}",
+                                        "bottom-center": self.tr("Página {n} de {total}")}
+        self.texts: dict[str, QLineEdit] = {}
+        columns = (("left", self.tr("Izquierda")), ("center", self.tr("Centro")), ("right", self.tr("Derecha")))
+        for row, title in (("top", self.tr("Encabezado (arriba)")), ("bottom", self.tr("Pie de página (abajo)"))):
+            box = QWidget()
+            grid = QGridLayout(box)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(12)
+            grid.setVerticalSpacing(8)
+            grid.setColumnStretch(1, 1)
+            for line, (column, name) in enumerate(columns):
+                key = f"{row}-{column}"
+                edit = QLineEdit(self._to_display(texts.get(key, "")))
+                edit.setClearButtonEnabled(True)
+                add = edit.addAction(icons.icon("plus"), QLineEdit.ActionPosition.TrailingPosition)
+                add.setToolTip(self.tr("Añadir el número de página, la fecha o el nombre del archivo"))
+                add.triggered.connect(lambda _=False, e=edit: self._show_variables(e))
+                self.texts[key] = edit
+                grid.addWidget(label(name, "muted"), line, 0)
+                grid.addWidget(edit, line, 1)
+            form.addWidget(field_block(title, box))
+        form.addWidget(label(self.tr("Con + añades el número de página, el total, la fecha de hoy o el nombre del "
+                                     "archivo."), "caption", wrap=True))
+
+        self.date_format = QComboBox()
+        today = QDate.currentDate()
+        for pattern in _date_patterns():
+            self.date_format.addItem(QLocale().toString(today, pattern), pattern)
+        self.date_block = field_block(self.tr("Formato de la fecha"), self.date_format)
+        form.addWidget(self.date_block)
+
+        row, self.font_box, self.size_box, self.color = _font_row(
+            (self.tr("Fuente"), self.tr("Tamaño"), self.tr("Color")), preset.get("font", "helv"),
+            preset.get("size", 10), preset.get("color", "#3F3F46"))
+        form.addWidget(row)
+        self.margin_y = _millimetres(preset.get("margin", 10))
+        self.margin_x = _millimetres(preset.get("margin", 15))
+        form.addWidget(field_row(field_block(self.tr("Margen arriba y abajo"), self.margin_y),
+                                 field_block(self.tr("Margen a los lados"), self.margin_x)))
+
+        self.ranges = PageRangeEdit(allow_empty=True)
+        self.ranges.setText(preset.get("pages", ""))
+        self.parity = SegmentedControl([("all", self.tr("Todas")), ("odd", self.tr("Impares")), ("even", self.tr("Pares"))])
+        pages = QWidget()
+        pages_layout = QVBoxLayout(pages)
+        pages_layout.setContentsMargins(0, 0, 0, 0)
+        pages_layout.setSpacing(8)
+        pages_layout.addWidget(self.ranges)
+        pages_layout.addWidget(self.parity)
+        form.addWidget(field_block(self.tr("Páginas"), pages, self.tr("Déjalo vacío para todas.")))
+        self.start = QSpinBox()
+        self.start.setRange(0, 99999)
+        self.start.setValue(preset.get("start", 1))
+        form.addWidget(field_row(field_block(self.tr("Primer número de página"), self.start), QWidget()))
+
+        for edit in self.texts.values():
+            edit.textChanged.connect(self._texts_changed)
+        for signal in (self.date_format.currentIndexChanged, self.font_box.currentIndexChanged,
+                       self.size_box.valueChanged, self.color.colorChanged, self.margin_x.valueChanged,
+                       self.margin_y.valueChanged, self.ranges.textChanged, self.parity.changed,
+                       self.start.valueChanged):
+            signal.connect(lambda *_: self.changed.emit())
+        self._texts_changed()
+
+    # ---------- variables ----------
+    def _names(self) -> dict[str, str]:
+        """Cómo se escribe cada variable de core en este idioma (sin llaves)."""
+        return {"date": self.tr("fecha"), "file": self.tr("archivo")}
+
+    def _to_display(self, text: str) -> str:
+        for key, name in self._names().items():
+            text = text.replace("{%s}" % key, "{%s}" % name)
+        return text
+
+    def _to_core(self, text: str) -> str:
+        for key, name in self._names().items():
+            text = text.replace("{%s}" % name, "{%s}" % key)
+        return text
+
+    def _show_variables(self, edit: QLineEdit) -> None:
+        names = self._names()
+        menu = QMenu(self)
+        for text, value, sample in (
+            (self.tr("Número de página"), "{n}", "1"),
+            (self.tr("Total de páginas"), "{total}", str(self.page_count) if self.page_count else ""),
+            (self.tr("Página 1 de 10"), self.tr("Página {n} de {total}"), ""),
+            (self.tr("Fecha de hoy"), "{%s}" % names["date"], self._date_text()),
+            (self.tr("Nombre del archivo"), "{%s}" % names["file"], self._file_name),
+        ):
+            # Lo que saldrá, a la derecha como un atajo: así se entiende qué es cada variable («&&»: un «&» del
+            # nombre del archivo no es un acelerador).
+            action = menu.addAction(f"{text}\t{sample.replace('&', '&&')}" if sample else text)
+            action.triggered.connect(lambda _=False, v=value: self._insert(edit, v))
+        menu.exec(edit.mapToGlobal(QPoint(edit.width() - menu.sizeHint().width(), edit.height() + 4)))
+
+    @staticmethod
+    def _insert(edit: QLineEdit, value: str) -> None:
+        text, cursor = edit.text(), edit.cursorPosition()
+        if cursor > 0 and not text[cursor - 1].isspace():
+            value = " " + value
+        if cursor < len(text) and not text[cursor].isspace():
+            value += " "
+        edit.insert(value)
+        edit.setFocus()
+
+    def _uses_date(self) -> bool:
+        tokens = ("{date}", "{%s}" % self._names()["date"])
+        return any(token in edit.text() for edit in self.texts.values() for token in tokens)
+
+    def _texts_changed(self, *_) -> None:
+        self.date_block.setVisible(self._uses_date())
+        self.changed.emit()
+
+    def _date_text(self) -> str:
+        return QLocale().toString(QDate.currentDate(), self.date_format.currentData())
+
+    # ---------- estado ----------
+    def set_page_count(self, count: int) -> None:
+        self.page_count = count
+        self.ranges.set_page_count(count)
+
+    def set_file_name(self, name: str) -> None:
+        self._file_name = name
+
+    def options(self) -> HeaderFooterOptions:
+        return HeaderFooterOptions(
+            texts={key: self._to_core(edit.text()) for key, edit in self.texts.items() if edit.text().strip()},
+            start=self.start.value(),
+            font=self.font_box.currentData(),
+            font_size=float(self.size_box.value()),
+            color=_rgb(self.color.color()),
+            margin_x=self.margin_x.value() * MM,
+            margin_y=self.margin_y.value() * MM,
+            pages=self.ranges.text(),
+            parity=self.parity.value(),
+            date=self._date_text() if self._uses_date() else "",
+            file_name=self._file_name,
+        )
+
+    def problem(self) -> str:
+        """Lo que impide ponerlo, o "" si está todo."""
+        if not any(edit.text().strip() for edit in self.texts.values()):
+            return self.tr("Escribe algún texto arriba o abajo.")
+        if not self.ranges.is_valid():
+            return self.tr("Revisa las páginas: por ejemplo 1-3, 5.")
+        if self.page_count and self.parity.value() != "all":
+            try:
+                targets = parse_page_selection(self.ranges.text(), self.page_count, allow_empty_all=True)
+            except BlackPdfError:
+                return self.tr("Revisa las páginas: por ejemplo 1-3, 5.")
+            if not header_footer_plan(targets, self.options()):
+                return (self.tr("Ninguna de esas páginas es impar.") if self.parity.value() == "odd"
+                        else self.tr("Ninguna de esas páginas es par."))
+        return ""
+
+    def is_ready(self) -> bool:
+        return not self.problem()
+
+
+class HeaderFooterDialog(PageNumbersDialog):
+    """El mismo formulario que el panel en directo, para un archivo que no está abierto."""
+
+    icon_name = "file-type"
+    output_suffix = "encabezado"
+
+    def title(self):
+        return self.tr("Encabezado y pie de página")
+
+    def description(self):
+        return self.tr("Pon texto arriba y abajo de las páginas: el número, la fecha, el nombre del archivo o lo "
+                       "que quieras.")
+
+    def action_text(self):
+        return self.tr("Añadir encabezado y pie")
+
+    def build(self):
+        self.add_source()
+        self.begin_columns()
+        self.fields = HeaderFooterForm(self.preset)
+        self.ranges = self.fields.ranges
+        self.form.addWidget(self.fields)
+        self.end_columns()
+        self.add_output()
+        self.fields.changed.connect(self.update_preview)
+        self.fields.changed.connect(self.refresh)
+        self.finish_build()
+        self.update_preview()
+
+    def on_source_changed(self):
+        self.fields.set_page_count(self.source.page_count)
+        self.fields.set_file_name(self.source.stem())
+        self.update_preview()
+
+    def options(self) -> HeaderFooterOptions:
+        return self.fields.options()
+
+    def preview_target(self) -> tuple[int, pymupdf.Document | None]:
+        """La primera página que lleva encabezado o pie, ya con ellos."""
+        source = self.source.preview_document()
+        if source is None:
+            return 0, None
+        options = self.options()
+        try:
+            plan = header_footer_plan(parse_page_selection(options.pages, source.page_count, allow_empty_all=True),
+                                      options)
+            index = min(plan, default=0)
+            return index, preview_header_footer(source, index, options, plan) or preview_page(source, index)
+        except Exception:  # páginas a medio escribir o sin texto: la página tal cual
+            return 0, preview_page(source, 0)
+
+    def job(self):
+        source = self.require_source()
+        problem = self.fields.problem()
+        if problem:
+            raise ValidationError(problem)
+        output = self.require_output(self.output, [self.source.original_path()])
+        return "blackpdf.core.numbering:add_header_footer", (source, output, self.options()), self.common_kwargs()
+
+
+# ======================================================================
+# Numeración Bates
+# ======================================================================
+class BatesForm(QWidget):
+    """Ajustes de la numeración Bates: los usan el diálogo de varios archivos y el panel en directo."""
+
+    changed = Signal()
+
+    def __init__(self, preset: dict | None = None, parent=None):
+        super().__init__(parent)
+        options = (preset or {}).get("bates") or BatesOptions()
+        self.page_count = 0
+        form = QVBoxLayout(self)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setSpacing(16)
+
+        self.prefix = QLineEdit(options.prefix)
+        self.prefix.setPlaceholderText(self.tr("Opcional"))
+        self.digits = QSpinBox()
+        self.digits.setRange(1, BATES_MAX_DIGITS)
+        self.digits.setValue(options.digits)
+        self.digits.setToolTip(self.tr("Con 6 cifras, el 1 se escribe 000001."))
+        self.suffix = QLineEdit(options.suffix)
+        self.suffix.setPlaceholderText(self.tr("Opcional"))
+        code = QWidget()
+        code_layout = QHBoxLayout(code)
+        code_layout.setContentsMargins(0, 0, 0, 0)
+        code_layout.setSpacing(12)
+        code_layout.addWidget(field_block(self.tr("Prefijo"), self.prefix), 3)
+        code_layout.addWidget(field_block(self.tr("Cifras"), self.digits), 2)
+        code_layout.addWidget(field_block(self.tr("Sufijo"), self.suffix), 3)
+        for edit in (self.prefix, self.suffix):  # a la altura de «Cifras», en la misma fila
+            edit.setFixedHeight(self.digits.sizeHint().height())
+        form.addWidget(code)
+        self.start = QSpinBox()
+        self.start.setRange(0, 999_999_999)
+        self.start.setValue(options.start)
+        self.summary = label("", "caption", wrap=True)
+        start = QWidget()
+        start_layout = QVBoxLayout(start)
+        start_layout.setContentsMargins(0, 0, 0, 0)
+        start_layout.setSpacing(8)
+        start_layout.addWidget(field_row(field_block(self.tr("Primer número"), self.start), QWidget()))
+        start_layout.addWidget(self.summary)
+        form.addWidget(start)
+
+        position_row = QWidget()
+        position_layout = QHBoxLayout(position_row)
+        position_layout.setContentsMargins(0, 0, 0, 0)
+        position_layout.setSpacing(16)
+        self.position = PositionPicker(
+            [["top-left", "top-center", "top-right"], ["", "", ""], ["bottom-left", "bottom-center", "bottom-right"]],
+            options.position,
+        )
+        position_layout.addWidget(self.position)
+        side = QVBoxLayout()
+        side.setSpacing(8)
+        self.margin = _millimetres(options.margin / MM)
+        side.addWidget(field_block(self.tr("Margen"), self.margin))
+        side.addStretch(1)
+        position_layout.addLayout(side, 1)
+        form.addWidget(field_block(self.tr("Posición"), position_row))
+        row, self.font_box, self.size_box, self.color = _font_row(
+            (self.tr("Fuente"), self.tr("Tamaño"), self.tr("Color")), options.font, int(options.font_size),
+            QColor.fromRgbF(*options.color).name())
+        form.addWidget(row)
+
+        for signal in (self.prefix.textChanged, self.digits.valueChanged, self.suffix.textChanged,
+                       self.start.valueChanged, self.position.changed, self.margin.valueChanged,
+                       self.font_box.currentIndexChanged, self.size_box.valueChanged, self.color.colorChanged):
+            signal.connect(lambda *_: (self._update_summary(), self.changed.emit()))
+        self._update_summary()
+
+    def set_page_count(self, count: int) -> None:
+        """Páginas que se van a numerar (0 si no se sabe): el resumen dice del primer al último código."""
+        self.page_count = count
+        self._update_summary()
+
+    def _update_summary(self) -> None:
+        options = self.options()
+        first = bates_code(options, options.start)
+        if self.page_count > 1:
+            text = self.tr("Del {0} al {1}").format(first, bates_code(options, options.start + self.page_count - 1))
+        else:
+            text = self.tr("Primer código: {0}").format(first)
+        self.summary.setText(text)
+
+    def options(self) -> BatesOptions:
+        return BatesOptions(
+            prefix=self.prefix.text(),
+            digits=self.digits.value(),
+            suffix=self.suffix.text(),
+            start=self.start.value(),
+            position=self.position.value(),
+            font=self.font_box.currentData(),
+            font_size=float(self.size_box.value()),
+            color=_rgb(self.color.color()),
+            margin=self.margin.value() * MM,
+        )
+
+    def problem(self) -> str:
+        return ""
+
+    def is_ready(self) -> bool:
+        return not self.problem()
+
+
+class BatesDialog(ToolDialog):
+    """Numeración Bates de varios archivos seguidos: cada uno se guarda aparte, con la numeración continuada."""
+
+    icon_name = "file-stack"
+    output_mode = "folder"
+    output_suffix = "bates"
+
+    def title(self):
+        return self.tr("Numeración Bates")
+
+    def description(self):
+        return self.tr("Pon un código único en cada página (por ejemplo, EXP-000001) que sigue de un archivo al "
+                       "siguiente. Cada archivo se guarda aparte y los originales no cambian.")
+
+    def action_text(self):
+        return self.tr("Numerar archivos")
+
+    def build(self):
+        self._passwords: dict[str, str] = {}
+        self._counts: dict[str, tuple[int | None, bool]] = {}
+        self._preview_path = ""
+        self._preview_doc: pymupdf.Document | None = None
+        self._last: tuple[str, int] | None = None
+
+        self.files = FileListWidget((".pdf",), pdf_filter(), self)
+        self.files.list.setMinimumHeight(120)
+        self.add_field(self.tr("Archivos, en el orden en que se numeran"), self.files)
+        self.note = label("", "caption", wrap=True)
+        self.note.setVisible(False)
+        self.form.addWidget(self.note)
+
+        holder = QWidget()
+        columns = QHBoxLayout(holder)
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(24)
+        self.fields = BatesForm(self.preset)
+        columns.addWidget(self.fields, 1)
+        right = QVBoxLayout()
+        right.setSpacing(8)
+        self.preview = PagePreview(self._render_preview, self, 240)
+        right.addWidget(self.preview)
+        caption = label(self.tr("Primera página del primer archivo"), "caption")
+        caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        right.addWidget(caption)
+        right.addStretch(1)
+        columns.addLayout(right)
+        self.form.addWidget(holder)
+
+        self.output = OutputPicker("folder", "", self)
+        self.add_field(self.tr("Carpeta de destino"), self.output,
+                       self.tr("Cada archivo se guarda como uno nuevo, con «_bates» al final del nombre."))
+
+        self.files.changed.connect(self._files_changed)
+        self.fields.changed.connect(self._options_changed)
+        context = self.context
+        files = list(self.preset.get("files", []))
+        if not files and context is not None and context.path:
+            files = [context.path]
+        if context is not None and context.modified and context.path in files:
+            self.note.setText(self.tr("«{0}» tiene cambios sin guardar: se numera tal como está guardado.").format(
+                Path(context.path).name))
+            self.note.setVisible(True)
+        if files:
+            self.files.add_files(files)
+
+    # ---------- páginas de cada archivo ----------
+    def _info(self, path: str) -> tuple[int | None, bool]:
+        """(páginas, o None si no se sabe; si pide contraseña). Se mira una vez por archivo: abrirlo lo lee entero."""
+        if path not in self._counts:
+            count, protected = None, False
+            try:
+                protected = needs_password(path)
+                password = self._passwords.get(path)
+                if password is not None or not protected:
+                    with open_pdf(path, password) as doc:
+                        count = doc.page_count
+            except BlackPdfError:
+                count = None
+            self._counts[path] = (count, protected)
+        return self._counts[path]
+
+    def _count(self, path: str) -> int | None:
+        return self._info(path)[0]
+
+    def _update_ranges(self) -> None:
+        """Cada archivo de la lista con sus páginas y los códigos que le tocan; el resumen, con todos."""
+        options = self.fields.options()
+        protected = self.tr("(protegido)")
+        number = options.start
+        known = True
+        total = 0
+        for row in range(self.files.list.count()):
+            item = self.files.list.item(row)
+            path = item.data(Qt.ItemDataRole.UserRole)
+            count, is_protected = self._info(path)
+            name = Path(path).name
+            if count is None:
+                known = False
+                item.setText(f"{name}    {protected}" if is_protected else name)
+                continue
+            pages = self.tr("1 pág.") if count == 1 else self.tr("{0} págs.").format(count)
+            if known:
+                codes = bates_code(options, number) if count == 1 else "{0} – {1}".format(
+                    bates_code(options, number), bates_code(options, number + count - 1))
+                item.setText(f"{name}    {pages}  ·  {codes}")
+            else:
+                item.setText(f"{name}    {pages}")
+            number += count
+            total += count
+        self.fields.set_page_count(total if known else 0)
+
+    def _files_changed(self) -> None:
+        files = self.files.files()
+        if files:
+            self.output.suggest(str(Path(files[0]).parent))
+        self._update_ranges()
+        self.preview.schedule()
+        self.refresh()
+
+    def _options_changed(self) -> None:
+        self._update_ranges()
+        self.preview.schedule()
+        self.refresh()
+
+    def _render_preview(self):
+        files = self.files.files()
+        if not files:
+            return None
+        if files[0] != self._preview_path:
+            self._preview_path = files[0]
+            self._close_preview()
+            try:
+                self._preview_doc = open_pdf(files[0], self._passwords.get(files[0]))
+            except BlackPdfError:
+                pass
+        if self._preview_doc is None:
+            return None
+        page = preview_bates(self._preview_doc, 0, self.fields.options())[0]
+        scale = self.preview.render_scale(page.rect)
+        return page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+
+    def _close_preview(self) -> None:
+        if self._preview_doc is not None:
+            self._preview_doc.close()
+            self._preview_doc = None
+
+    def done(self, result: int) -> None:
+        self._close_preview()
+        super().done(result)
+
+    # ---------- ejecución ----------
+    def is_ready(self):
+        return bool(self.files.files()) and self.fields.is_ready()
+
+    def _ask(self, path: str) -> str | None:
+        retry = False
+        while True:
+            password = ask_password(self, path, retry)
+            if password is None:
+                return None
+            try:
+                open_pdf(path, password).close()
+            except WrongPasswordError:
+                retry = True
+                continue
+            self._passwords[path] = password
+            self._counts.pop(path, None)
+            self._preview_path = ""  # si era el primero, ya se puede ver
+            return password
+
+    def job(self):
+        files = self.files.files()
+        if not files:
+            raise ValidationError(self.tr("Añade al menos un archivo."))
+        folder = self.require_folder(self.output, files)
+        passwords = {}
+        for index, path in enumerate(files):
+            if needs_password(path):
+                password = self._passwords.get(path) or self._ask(path)
+                if password is None:
+                    raise ValidationError(self.tr("Falta la contraseña de «{0}».").format(Path(path).name))
+                passwords[index] = password
+        self._update_ranges()
+        # Antes de empezar, que se puedan abrir todos: si no, quedarían numerados solo los de delante.
+        unreadable = next((path for path in files if self._count(path) is None), None)
+        if unreadable is not None:
+            raise ValidationError(self.tr("No se puede abrir «{0}». Quítalo de la lista o prueba con otro.").format(
+                Path(unreadable).name))
+        options = self.fields.options()
+        following = options.start + sum(self._count(path) for path in files)
+        self._last = (bates_code(options, following - 1), following)
+        settings().last_directory = folder
+        return "blackpdf.core.numbering:add_bates_numbers", (files, folder, options), {"passwords": passwords}
+
+    def describe_result(self, result):
+        title, detail, paths = super().describe_result(result)
+        if self._last is not None:
+            last, following = self._last
+            detail += "\n" + self.tr("El último código es {0}. Para seguir con otros archivos, empieza en {1}.").format(
+                last, following)
+        return title, detail, paths
