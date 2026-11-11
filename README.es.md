@@ -39,6 +39,7 @@ Disponible para **Windows 10/11** y **Linux**, en español, inglés, portugués 
 - Proteger con AES-256 y desbloquear, recortar márgenes (automático o manual), cambiar el tamaño de página.
 - Rellenar formularios y aplanar.
 - Reconocimiento de texto (OCR) en español, inglés, portugués y francés incluido, sin instalar nada más.
+- PDF a Word (.docx) editable: párrafos, letras, colores, listas, tablas, imágenes y columnas en su sitio; las páginas escaneadas pueden pasar antes por el OCR.
 - Tablas a Excel (.xlsx) o CSV, una hoja por tabla, con los números como números.
 - Extraer imágenes con su calidad original, cada una una sola vez.
 - Limpiar datos ocultos antes de compartir (metadatos, JavaScript, adjuntos, miniaturas y, si se quiere, comentarios, enlaces y formularios).

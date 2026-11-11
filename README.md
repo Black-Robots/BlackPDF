@@ -40,6 +40,7 @@ Available for **Windows 10/11** and **Linux**, in English, Spanish, Portuguese a
 - Protect with AES-256 and unlock, crop margins (automatic or manual), change the page size.
 - Fill in and flatten forms.
 - Built-in text recognition (OCR) in English, Spanish, Portuguese and French, with nothing else to install.
+- PDF to Word (.docx) you can edit: paragraphs, fonts, colours, lists, tables, images and columns in place; scanned pages can go through OCR first.
 - Tables to Excel (.xlsx) or CSV, one sheet per table, with numbers stored as numbers.
 - Extract images at their original quality, each one once.
 - Remove hidden data before sharing (metadata, JavaScript, attachments, thumbnails and, optionally, comments, links and forms).

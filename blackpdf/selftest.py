@@ -110,6 +110,17 @@ def _markdown_check(folder: Path) -> bool:
         doc.close()
 
 
+def _word_check(folder: Path, source: Path) -> bool:
+    """PDF a Word: el .docx se crea en el subproceso y lleva el texto."""
+    import zipfile
+
+    from .procworker import run_blocking
+
+    result = run_blocking("blackpdf.core.word:pdf_to_word", str(source), str(folder / "prueba.docx"))
+    with zipfile.ZipFile(result.path) as archive:
+        return "Prueba de BlackPDF" in archive.read("word/document.xml").decode("utf-8")
+
+
 def _translations_check() -> bool:
     """Las traducciones compiladas viajan con la aplicación y se pueden leer."""
     from PySide6.QtCore import QTranslator
@@ -229,6 +240,7 @@ def run(target: str | None = None) -> int:
             attempt("modelos PRC nativos", lambda: _prc_check(resources), "biblioteca sin compilar")
             attempt("CAD STEP y piezas 3D en PDF", lambda: _cad_check(resources), "gmsh no instalado")
             attempt("Markdown", lambda: _markdown_check(Path(folder)))
+            attempt("PDF a Word", lambda: _word_check(Path(folder), source))
     except Exception as exc:  # cualquier fallo debe quedar en el informe
         check("ejecución", False, repr(exc))
     if skip_qt:

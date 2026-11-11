@@ -42,6 +42,7 @@ def tool_specs() -> list[ToolSpec]:
         ToolSpec("rotate", _tr("Rotar PDF"), _tr("Gira todas las páginas o solo algunas."), "rotate-cw", "organize"),
         ToolSpec("compress", _tr("Comprimir PDF"), _tr("Reduce el tamaño manteniendo la mejor calidad posible."), "shrink", "optimize"),
         ToolSpec("ocr", _tr("Reconocer texto (OCR)"), _tr("Hace buscable y copiable el texto de documentos escaneados."), "scan-text", "optimize"),
+        ToolSpec("to_word", _tr("PDF a Word"), _tr("Convierte el PDF en un Word editable, con su formato."), "file-type", "convert"),
         ToolSpec("to_images", _tr("PDF a imagen"), _tr("Convierte cada página en PNG o JPG."), "image", "convert"),
         ToolSpec("extract_images", _tr("Extraer imágenes"), _tr("Guarda las fotos del PDF con su calidad original."), "image-down", "convert"),
         ToolSpec("tables", _tr("Tablas a Excel"), _tr("Pasa las tablas del PDF a Excel o CSV."), "sheet", "convert"),
@@ -76,6 +77,7 @@ def dialog_class(tool_id: str):
         "extract": organize.ExtractDialog,
         "rotate": organize.RotateDialog,
         "compress": convert.CompressDialog,
+        "to_word": convert.PdfToWordDialog,
         "to_images": convert.PdfToImagesDialog,
         "extract_images": convert.ExtractImagesDialog,
         "tables": convert.TablesDialog,
@@ -96,7 +98,7 @@ def dialog_class(tool_id: str):
 def document_menu_entries() -> list[tuple[str, str, str]]:
     """Herramientas aplicables al documento abierto, para su menú."""
     order = ["compress", "ocr", "-", "insert3d", "watermark", "page_numbers", "crop", "resize", "flatten", "forms", "-",
-             "split", "extract", "rotate", "merge", "alternate", "-", "to_images", "extract_images", "tables", "-", "sign_certificate", "protect", "unlock", "clean"]
+             "split", "extract", "rotate", "merge", "alternate", "-", "to_word", "to_images", "extract_images", "tables", "-", "sign_certificate", "protect", "unlock", "clean"]
     specs = {t.id: t for t in tool_specs()}
     entries = []
     for tool_id in order:

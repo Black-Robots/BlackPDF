@@ -1558,6 +1558,42 @@ def test_tables_tool(qapp, window, tmp_path):
     dialog.close()
 
 
+def test_pdf_to_word_tool(qapp, window, tmp_path):
+    import docx
+
+    from tests.test_word import _pdf, _scanned
+
+    from blackpdf.ui import tools
+
+    assert "to_word" in [entry[0] for entry in tools.document_menu_entries()]
+    path = tmp_path / "informe.pdf"
+    path.write_bytes(_pdf())
+    window.open_files([str(path)])
+    pump(qapp, 0.6)
+    tab = window.current_tab()
+    dialog = tools.dialog_class("to_word")(window, window._context_for(tab), {})
+    assert dialog.output.path().endswith("informe.docx")
+    assert not dialog.scan_notice.isVisibleTo(dialog) and not dialog.ocr.isChecked()
+    assert not dialog.language_block.isVisibleTo(dialog)
+    dialog.ranges.setText("2")
+    dialog.run()
+    assert wait_until(qapp, lambda: dialog.pages.currentWidget() is dialog.result_panel, 60)
+    result = tmp_path / "informe.docx"
+    assert [p.text for p in docx.Document(str(result)).paragraphs if p.text] == ["Página apaisada"]
+    assert dialog.open_button.isVisibleTo(dialog) and dialog.open_button.text() == "Abrir"
+    assert "1 página" in dialog.result_panel.detail.text()
+    dialog.close()
+
+    scan = tmp_path / "escaneo.pdf"
+    scan.write_bytes(_scanned())
+    dialog = tools.dialog_class("to_word")(window, None, {})
+    assert dialog.source.set_file(str(scan))
+    assert dialog.output.path().endswith("escaneo.docx")
+    assert dialog.scan_notice.isVisibleTo(dialog) and dialog.ocr.isChecked(), "con un escaneo propone el OCR"
+    assert dialog.language_block.isVisibleTo(dialog) and dialog.language.count() > 0
+    dialog.close()
+
+
 def test_measure_tool_with_scale_snapping_and_calibration(qapp, opened, monkeypatch):
     from blackpdf.core import measure as core_measure
     from blackpdf.ui import measure as ui_measure

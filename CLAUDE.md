@@ -41,6 +41,7 @@ tests/           → tests de core con PDFs generados en el propio test.
 - Extraer páginas.
 - Comprimir (niveles bajo/medio/alto: recomprimir imágenes + `garbage=4, deflate`).
 - PDF a imágenes (PNG/JPG, DPI) e imágenes a PDF.
+- PDF a Word (.docx editable, sin dependencias: `core/layout.py` analiza la página y `core/word.py` escribe el OOXML).
 - Marca de agua (texto o imagen, opacidad, rotación, posición).
 - Números de página (posición, formato "1", "1/10", "Página 1").
 - Proteger con contraseña (AES-256) y desbloquear.

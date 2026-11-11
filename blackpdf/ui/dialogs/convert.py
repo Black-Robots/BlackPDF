@@ -6,13 +6,15 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QLocale, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter, QPen
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QHBoxLayout, QSlider, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
 
 from ...core.files import unique_path
 from ...core.images import IMAGE_EXTENSIONS
-from .. import formatting, theme
+from ...core.word import scanned_pages
+from .. import formatting, icons, theme
 from ..widgets import FileListWidget, PageRangeEdit, SegmentedControl, image_filter, label, pdf_filter
 from .base import OutputPicker, ToolDialog, ValidationError
+from .ocr import language_combo
 from .organize import _SingleSourceDialog
 
 
@@ -235,12 +237,28 @@ class ExtractImagesDialog(_SingleSourceDialog):
         return self.tr("Imágenes extraídas"), detail, [Path(p) for p in result]
 
 
+class SystemOpenMixin:
+    """«Abrir» el resultado con la aplicación del sistema (Excel, Word...) en vez de en BlackPDF."""
+
+    def _on_success(self, result) -> None:
+        super()._on_success(result)
+        if len(self._outputs) == 1:
+            # Con el contexto de siempre: «self.tr» buscaría la traducción con el nombre de cada diálogo.
+            self.open_button.setText(QCoreApplication.translate("TablesDialog", "Abrir"))
+            self.open_button.setVisible(True)
+
+    def _open_result(self) -> None:
+        if self._outputs:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._outputs[0])))
+            self.accept()
+
+
 def spreadsheet_filter(fmt: str) -> str:
     return QCoreApplication.translate("TablesDialog", "Libro de Excel (*.xlsx)") if fmt == "xlsx" else \
         QCoreApplication.translate("TablesDialog", "Texto CSV (*.csv)")
 
 
-class TablesDialog(_SingleSourceDialog):
+class TablesDialog(SystemOpenMixin, _SingleSourceDialog):
     icon_name = "sheet"
     output_suffix = "tablas"
 
@@ -314,16 +332,106 @@ class TablesDialog(_SingleSourceDialog):
             detail += " " + self.tr("Carpeta: {0}").format(Path(result.paths[0]).parent)
         return self.tr("Tablas exportadas"), detail, [Path(p) for p in result.paths]
 
-    def _on_success(self, result) -> None:
-        super()._on_success(result)
-        if len(self._outputs) == 1:
-            self.open_button.setText(self.tr("Abrir"))
-            self.open_button.setVisible(True)
 
-    def _open_result(self) -> None:
-        if self._outputs:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self._outputs[0])))
-            self.accept()
+class PdfToWordDialog(SystemOpenMixin, _SingleSourceDialog):
+    icon_name = "file-type"
+
+    def title(self):
+        return self.tr("PDF a Word")
+
+    def description(self):
+        return self.tr("Convierte el PDF en un documento de Word (.docx) que se puede editar, con su formato, "
+                       "listas, tablas e imágenes en su sitio.")
+
+    def action_text(self):
+        return self.tr("Convertir a Word")
+
+    def build(self):
+        self.add_source()
+        self.ranges = PageRangeEdit(allow_empty=True)
+        self.ranges.setText(self.preset.get("pages", ""))
+        self.ranges.textChanged.connect(lambda _: self.refresh())
+        self.add_field(self.tr("Páginas"), self.ranges, self.tr("Déjalo vacío para convertir todas."))
+        self.scan_notice = QFrame()
+        self.scan_notice.setProperty("role", "panel")
+        notice = QHBoxLayout(self.scan_notice)
+        notice.setContentsMargins(12, 10, 12, 10)
+        notice.setSpacing(12)
+        glyph = QLabel()
+        glyph.setPixmap(icons.pixmap("scan-text", 20, icons.ROLE_WARNING, self.devicePixelRatioF()))
+        notice.addWidget(glyph, 0, Qt.AlignmentFlag.AlignTop)
+        notice.addWidget(label(self.tr(
+            "Este PDF parece escaneado: sin reconocer el texto, sus páginas saldrán como imagen y no se podrán "
+            "editar."), "caption", wrap=True), 1)
+        self.scan_notice.setVisible(False)
+        self.form.addWidget(self.scan_notice)
+        self.ocr = QCheckBox(self.tr("Reconocer el texto de las páginas escaneadas (OCR)"))
+        self.ocr.toggled.connect(self._ocr_toggled)
+        self.form.addWidget(self.ocr)
+        self.language = language_combo()
+        self.language_block = self.add_field(self.tr("Idioma del documento"), self.language)
+        self.language_block.setVisible(False)
+        self.ocr.setEnabled(self.language.count() > 0)
+        self.output = OutputPicker("save", word_filter(), self)
+        self.add_field(self.tr("Guardar como"), self.output)
+        self.finish_build()
+
+    def _ocr_toggled(self, checked: bool) -> None:
+        self.language_block.setVisible(checked)
+
+    def _source_changed(self):
+        if self.source.is_ready():
+            self.output.suggest(str(unique_path(self.source.folder() / f"{self.source.stem()}.docx")))
+        self.on_source_changed()
+        self.refresh()
+
+    def on_source_changed(self):
+        self.ranges.set_page_count(self.source.page_count)
+        doc = self.source.preview_document()
+        scanned = False
+        if doc is not None:
+            try:
+                count, looked = scanned_pages(doc)
+                scanned = looked > 0 and count * 2 > looked
+            except Exception:
+                scanned = False
+        self.scan_notice.setVisible(scanned)
+        self.ocr.setChecked(scanned and self.ocr.isEnabled())
+
+    def is_ready(self):
+        return self.source.is_ready() and self.ranges.is_valid() and bool(self.output.path())
+
+    def job(self):
+        source = self.require_source()
+        output = self.output.path()
+        if not output:
+            raise ValidationError(self.tr("Elige dónde guardar el resultado."))
+        output = self.absolute_path(output, [self.source.original_path()])
+        if not output.lower().endswith(".docx"):
+            output += ".docx"
+        ocr = self.ocr.isChecked() and self.language.count() > 0
+        return "blackpdf.core.word:pdf_to_word", (source, output), {
+            "pages": self.ranges.text(),
+            "ocr": ocr,
+            "languages": self.language.currentData() if ocr else None,
+            **self.common_kwargs(),
+        }
+
+    def describe_result(self, result):
+        detail = (self.tr("Se ha convertido 1 página.") if result.pages == 1
+                  else self.tr("Se han convertido {0} páginas.").format(result.pages))
+        detail += " " + self.tr("Archivo: {0}").format(Path(result.path).name)
+        if result.recognized:
+            detail += "\n" + self.tr("Se ha reconocido el texto de las páginas escaneadas: revísalo, el OCR puede "
+                                     "confundir alguna letra.")
+        if result.scanned:
+            detail += "\n" + self.tr("Hay páginas escaneadas que han quedado como imagen. Para poder editarlas, "
+                                     "convierte de nuevo con «Reconocer el texto» activado.")
+        return self.tr("Documento de Word creado"), detail, [Path(result.path)]
+
+
+def word_filter() -> str:
+    return QCoreApplication.translate("PdfToWordDialog", "Documento de Word (*.docx)")
 
 
 class ImagesToPdfDialog(ToolDialog):
