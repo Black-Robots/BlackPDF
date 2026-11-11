@@ -1,8 +1,13 @@
-"""Panel de comentarios: lista por página, edición, respuestas y navegación."""
+"""Panel de comentarios: lista por página, edición, respuestas y navegación.
+
+Los comentarios son notas privadas (no se imprimen ni se exportan). Se crean desde aquí: un
+comentario de la página entera o una nota en el sitio que se elija con un clic, con su texto y
+su color escritos en el panel.
+"""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (
     QFrame,
@@ -16,13 +21,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core import annotation_edit as core_edit
 from ..core import comments as core_comments
 from ..core.errors import BlackPdfError
 from . import icons, theme
 from .document import PdfDocument
 from .errors import show_error
 from .settings import settings
-from .widgets import Button, SectionLabel, label
+from .widgets import Button, ColorButton, ColorPopup, SectionLabel, label
 
 KIND_ICONS = {
     "Text": "message-square",
@@ -63,11 +69,23 @@ def kind_label(kind: str) -> str:
 
 
 class ColorDot(QLabel):
-    def __init__(self, icon_name: str, color: QColor | None, parent=None):
+    clicked = Signal()
+
+    def __init__(self, icon_name: str, color: QColor | None, parent=None, clickable: bool = False):
         super().__init__(parent)
         self.icon_name = icon_name
         self.color = color
+        self.clickable = clickable
         self.setFixedSize(28, 28)
+        if clickable:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.setToolTip(QCoreApplication.translate("Comments", "Cambiar el color"))
+
+    def mouseReleaseEvent(self, event) -> None:
+        if self.clickable and event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+            return
+        super().mouseReleaseEvent(event)
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
@@ -88,16 +106,28 @@ class Composer(QWidget):
     submitted = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, placeholder: str, action: str, initial: str = "", parent=None):
+    def __init__(self, placeholder: str, action: str, initial: str = "", parent=None, color: str | None = None,
+                 title: str = ""):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(6)
+        self._title = label(title, "caption", wrap=True) if title else None
+        if self._title is not None:
+            layout.addWidget(self._title)
         self.edit = QPlainTextEdit(initial)
         self.edit.setPlaceholderText(placeholder)
         self.edit.setFixedHeight(72)
         layout.addWidget(self.edit)
         row = QHBoxLayout()
+        self.color_button: ColorButton | None = None
+        if color is not None:
+            # Una nota lleva su color (el del icono en la página).
+            from .interaction import PRESET_COLORS
+
+            self.color_button = ColorButton(color, PRESET_COLORS, self)
+            self.color_button.setToolTip(self.tr("Color de la nota"))
+            row.addWidget(self.color_button)
         row.addStretch(1)
         cancel = Button(self.tr("Cancelar"), "ghost")
         cancel.clicked.connect(self.cancelled)
@@ -112,6 +142,13 @@ class Composer(QWidget):
         if text:
             self.submitted.emit(text)
 
+    def event(self, event) -> bool:
+        # Esc es para este campo (cancelar), no para el atajo de la ventana.
+        if event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape:
+            event.accept()
+            return True
+        return super().event(event)
+
     def keyPressEvent(self, event) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             self._submit()
@@ -120,6 +157,10 @@ class Composer(QWidget):
             self.cancelled.emit()
             return
         super().keyPressEvent(event)
+
+    def set_title(self, text: str) -> None:
+        if self._title is not None:
+            self._title.setText(text)
 
     def focus(self) -> None:
         self.edit.setFocus()
@@ -133,6 +174,7 @@ class CommentCard(QFrame):
     editRequested = Signal(object, str)
     replyRequested = Signal(object, str)
     deleteRequested = Signal(object)
+    colorRequested = Signal(object, str)
 
     def __init__(self, comment: core_comments.Comment, reply: bool = False, parent=None):
         super().__init__(parent)
@@ -146,7 +188,9 @@ class CommentCard(QFrame):
         header = QHBoxLayout()
         header.setSpacing(8)
         color = QColor.fromRgbF(*comment.color) if comment.color else None
-        header.addWidget(ColorDot(KIND_ICONS.get(comment.kind, "sticky-note"), color))
+        dot = ColorDot(KIND_ICONS.get(comment.kind, "sticky-note"), color, clickable=not reply)
+        dot.clicked.connect(lambda: self._pick_color(dot))
+        header.addWidget(dot)
         names = QVBoxLayout()
         names.setSpacing(0)
         author = label(comment.author or self.tr("Sin autor"), "", wrap=True)
@@ -212,6 +256,16 @@ class CommentCard(QFrame):
             self._composer.deleteLater()
             self._composer = None
 
+    def _pick_color(self, dot: ColorDot) -> None:
+        from .interaction import PRESET_COLORS
+
+        current = dot.color.name() if dot.color is not None else "#FFC53D"
+        popup = ColorPopup(current, PRESET_COLORS, self)
+        popup.picked.connect(lambda value: value and self.colorRequested.emit(self.comment, value))
+        popup.adjustSize()
+        popup.move(dot.mapToGlobal(QPoint(0, dot.height() + 4)))
+        popup.show()
+
     def _start_edit(self) -> None:
         self._open_composer(self.tr("Escribe el comentario"), self.tr("Guardar"), self.comment.content,
                             lambda text: self.editRequested.emit(self.comment, text))
@@ -229,6 +283,12 @@ class CommentsPanel(QWidget):
 
     commentActivated = Signal(int, QRectF)
     countChanged = Signal(int)
+    notePlacementRequested = Signal()
+    """«Añadir nota»: hay que elegir en la página dónde va."""
+    noteColorChanged = Signal(str)
+    """El color que se está eligiendo para la nota (para la marca en la página)."""
+    noteFinished = Signal()
+    """La nota se ha creado o se ha cancelado: se deja de elegir sitio."""
 
     def __init__(self, document: PdfDocument, current_page, parent=None):
         super().__init__(parent)
@@ -241,9 +301,17 @@ class CommentsPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
         self.add_button = Button(self.tr("Comentar esta página"), "", "message-square-plus")
         self.add_button.clicked.connect(self.start_page_comment)
-        layout.addWidget(self.add_button)
+        buttons.addWidget(self.add_button, 1)
+        self.note_button = Button(self.tr("Añadir nota"), "", "sticky-note")
+        self.note_button.setToolTip(self.tr("Haz clic en la página donde quieras la nota (N)"))
+        self.note_button.clicked.connect(self.notePlacementRequested)
+        buttons.addWidget(self.note_button, 1)
+        layout.addLayout(buttons)
+        self._note_place: tuple[int, QPointF] | None = None
         self.composer_slot = QVBoxLayout()
         layout.addLayout(self.composer_slot)
         self._composer: Composer | None = None
@@ -340,6 +408,7 @@ class CommentsPanel(QWidget):
             card.editRequested.connect(self._edit)
             card.replyRequested.connect(self._reply)
             card.deleteRequested.connect(self._delete)
+            card.colorRequested.connect(self._recolor)
             self.list_layout.addWidget(card)
             if self._pending_edit is not None and comment.xref == self._pending_edit:
                 target_card = card
@@ -404,15 +473,59 @@ class CommentsPanel(QWidget):
         self._apply(self.tr("Responder comentario"), comment.page,
                     lambda page: core_comments.add_reply(page, comment.xref, text, settings().author_name))
 
+    def _recolor(self, comment, value: str) -> None:
+        color = QColor(value)
+        rgb = (color.redF(), color.greenF(), color.blueF())
+        self._apply(self.tr("Color de la nota"), comment.page,
+                    lambda page: core_edit.restyle(page, comment.xref, color=rgb))
+
     def _delete(self, comment) -> None:
         self._apply(self.tr("Eliminar comentario"), comment.page,
                     lambda page: core_comments.delete_comment(page, comment.xref))
 
-    def start_page_comment(self) -> None:
-        page = self.current_page()
-        if self._composer is not None:
+    def start_note(self, page: int, point: QPointF) -> None:
+        """Escribir la nota que va en `point` (o cambiarla de sitio, si ya se estaba escribiendo una)."""
+        from .interaction import load_style
+
+        title = self.tr("Nota en la página {0}").format(page + 1)
+        if self._composer is not None and self._composer.color_button is not None:
+            self._note_place = (page, QPointF(point))
+            self._composer.set_title(title)
             self._composer.focus()
             return
+        self._close_composer()
+        self._note_place = (page, QPointF(point))
+        composer = Composer(self.tr("Escribe la nota"), self.tr("Añadir nota"), "", self,
+                            color=load_style("note").color, title=title)
+        composer.submitted.connect(self._add_note)
+        composer.cancelled.connect(self._close_composer)
+        composer.color_button.colorChanged.connect(self.noteColorChanged)
+        self.composer_slot.addWidget(composer)
+        self._composer = composer
+        QTimer.singleShot(0, composer.focus)
+
+    def _add_note(self, text: str) -> None:
+        from .interaction import load_style, save_style
+
+        if self._note_place is None or self._composer is None or self._composer.color_button is None:
+            return
+        page, point = self._note_place
+        style = load_style("note")
+        style.color = self._composer.color_button.color()
+        save_style("note", style)  # la próxima nota, del mismo color
+        self._close_composer()
+        rgb = style.rgb()
+        xref = self._apply(self.tr("Añadir nota"), page, lambda pg: core_comments.add_page_comment(
+            pg, text, settings().author_name, (point.x(), point.y()), rgb, icon="Note"))
+        if xref:
+            self.reveal_comment_later(xref)
+
+    def start_page_comment(self) -> None:
+        page = self.current_page()
+        if self._composer is not None and self._composer.color_button is None:
+            self._composer.focus()
+            return
+        self._close_composer()
         composer = Composer(self.tr("Comentario para la página {0}").format(page + 1), self.tr("Comentar"), "", self)
         composer.submitted.connect(lambda text: self._add_page_comment(page, text))
         composer.cancelled.connect(self._close_composer)
@@ -420,11 +533,23 @@ class CommentsPanel(QWidget):
         self._composer = composer
         QTimer.singleShot(0, composer.focus)
 
+    def writing_note(self) -> bool:
+        """Se está escribiendo una nota nueva (con su sitio ya elegido o por elegir)."""
+        return self._note_place is not None
+
+    def cancel_note(self) -> None:
+        if self._note_place is not None:
+            self._close_composer()
+
     def _close_composer(self) -> None:
+        note = self._note_place is not None
+        self._note_place = None
         if self._composer is not None:
             self._composer.hide()
             self._composer.deleteLater()
             self._composer = None
+        if note:
+            self.noteFinished.emit()
 
     def _add_page_comment(self, page: int, text: str) -> None:
         self._close_composer()

@@ -164,3 +164,26 @@ def test_comment_dates_carry_the_offset_of_today():
             set_comment(page, xref, "cambiada")
             changed = next(a for a in page.annots() if a.xref == xref)
             assert changed.info["modDate"].endswith(local_offset()), zone
+
+
+def test_a_note_has_the_note_icon_and_is_private():
+    doc = build_pdf(1)
+    page = doc[0]
+    xref = add_page_comment(page, "Revisar", "Ana", point=(100, 120), color=(0.2, 0.6, 1.0), icon="Note")
+    annot = next(a for a in page.annots() if a.xref == xref)
+    assert doc.xref_get_key(xref, "Name") == ("name", "/Note")
+    assert not annot.flags & pymupdf.PDF_ANNOT_IS_PRINT
+    [comment] = page_comments(page)
+    assert comment.kind == "Text" and comment.color == pytest.approx((0.2, 0.6, 1.0))
+
+
+def test_removing_a_text_box_border_leaves_no_trace():
+    from blackpdf.core import annotations
+
+    doc = build_pdf(1)
+    page = doc[0]
+    box = annotations.add_text_box(page, pymupdf.Rect(100, 100, 220, 130), "Hola", 12, border=(1, 0, 0))
+    assert doc.xref_get_key(box.xref, annotations.BORDER_KEY)[0] == "array"
+    annotations.set_text_box_border(box, None)
+    assert annotations.BORDER_KEY not in doc.xref_object(box.xref), "la clave ya no está, ni a null"
+    assert annotations.text_box_border(box) is None

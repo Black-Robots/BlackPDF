@@ -25,7 +25,7 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
 )
-from PySide6.QtWidgets import QInputDialog, QPlainTextEdit
+from PySide6.QtWidgets import QPlainTextEdit
 
 from ..core import annotations as core_annots
 from ..core import measure as core_measure
@@ -36,7 +36,7 @@ from .settings import settings
 from .measure import format_measure
 from .stamps import StampChoice, stamp_image
 from .viewer import PageHit, PdfViewer, to_rect
-from .widgets import Toast
+from .widgets import Button, Toast
 
 DRAG_THRESHOLD = 3
 
@@ -64,12 +64,23 @@ class ToolStyle:
     width: float = 2.0
     opacity: float = 1.0
     font_size: float = 14.0
+    fill: str = ""
+    """Fondo de un cuadro de texto («» = sin fondo)."""
+    border: str = ""
+    """Recuadro de un cuadro de texto («» = sin recuadro)."""
 
     def qcolor(self) -> QColor:
         return QColor(self.color)
 
     def rgb(self) -> tuple[float, float, float]:
         color = QColor(self.color)
+        return color.redF(), color.greenF(), color.blueF()
+
+    @staticmethod
+    def rgb_or_none(value: str) -> tuple[float, float, float] | None:
+        if not value:
+            return None
+        color = QColor(value)
         return color.redF(), color.greenF(), color.blueF()
 
 
@@ -99,14 +110,17 @@ def load_style(tool: str) -> ToolStyle:
             width=float(stored.get("width", base.width)),
             opacity=float(stored.get("opacity", base.opacity)),
             font_size=float(stored.get("font_size", base.font_size)),
+            fill=str(stored.get("fill", base.fill) or ""),
+            border=str(stored.get("border", base.border) or ""),
         )
     except (TypeError, ValueError, AttributeError):
-        return ToolStyle(base.color, base.width, base.opacity, base.font_size)
+        return ToolStyle(base.color, base.width, base.opacity, base.font_size, base.fill, base.border)
 
 
 def save_style(tool: str, style: ToolStyle) -> None:
     settings().set_tool_style(
-        tool, {"color": style.color, "width": style.width, "opacity": style.opacity, "font_size": style.font_size}
+        tool, {"color": style.color, "width": style.width, "opacity": style.opacity, "font_size": style.font_size,
+               "fill": style.fill, "border": style.border}
     )
 
 
@@ -837,9 +851,12 @@ class TextTool(AnnotationTool):
         font.setPixelSize(max(6, round(self.style.font_size * self.viewer.scale)))
         self._editor.setFont(font)
         p = theme.current()
+        # Con el fondo y el recuadro que va a tener, para ver cómo queda mientras se escribe.
+        background = self.style.fill or "rgba(255,255,255,0.92)"
+        border = f"1px solid {self.style.border}" if self.style.border else f"1px dashed {p.accent}"
         self._editor.setStyleSheet(
-            "QPlainTextEdit { background: rgba(255,255,255,0.92); color: %s; border: 1px dashed %s;"
-            " border-radius: 2px; padding: 0px; }" % (self.style.color, p.accent)
+            "QPlainTextEdit { background: %s; color: %s; border: %s; border-radius: 2px; padding: 0px; }"
+            % (background, self.style.color, border)
         )
 
     def viewport_changed(self) -> None:
@@ -847,11 +864,8 @@ class TextTool(AnnotationTool):
             return
         self._style_editor()
         pos = self.viewer.page_to_viewport(self._page, self._origin)
-        metrics = QFontMetricsF(self._editor.font())
-        lines = self._editor.toPlainText().splitlines() or [""]
-        width = max(metrics.horizontalAdvance(line) for line in lines) + metrics.averageCharWidth() * 3
-        height = metrics.lineSpacing() * (len(lines) + 0.6) + 8
-        self._editor.setGeometry(int(pos.x()), int(pos.y()), int(max(width, 120)), int(height))
+        size = self._editor.text_size()
+        self._editor.setGeometry(int(pos.x()), int(pos.y()), int(size.width()), int(size.height()))
 
     def commit(self) -> None:
         if self._editor is None:
@@ -879,15 +893,15 @@ class TextTool(AnnotationTool):
         self.apply(
             self.tr("Cuadro de texto"),
             page,
-            lambda pg: core_annots.add_text_box(pg, rect, text, style.font_size, style.rgb(), turn=turn),
+            lambda pg: core_annots.add_text_box(pg, rect, text, style.font_size, style.rgb(),
+                                                fill=ToolStyle.rgb_or_none(style.fill),
+                                                border=ToolStyle.rgb_or_none(style.border), turn=turn),
         )
 
     def _close_editor(self) -> None:
         editor, self._editor = self._editor, None
         if editor is not None:
-            editor.blockSignals(True)
-            editor.hide()
-            editor.deleteLater()
+            editor.dispose()
         self._page = -1
         self.viewer.setFocus()
 
@@ -899,6 +913,8 @@ class TextTool(AnnotationTool):
 
 
 class _InlineTextEdit(QPlainTextEdit):
+    """Campo para escribir sobre la página. Intro es un salto de línea; se termina con «Listo» o Ctrl+Intro."""
+
     committed = Signal()
     cancelled = Signal()
 
@@ -909,17 +925,69 @@ class _InlineTextEdit(QPlainTextEdit):
         self.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.setPlaceholderText(self.tr("Escribe aquí"))
         self.document().setDocumentMargin(4)
+        self.minimum = QSizeF(120, 0)
+        """Tamaño mínimo (el del cuadro que se está reescribiendo)."""
+        self.confirm = Button(self.tr("Listo"), "primary", "check", parent)
+        self.confirm.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # pulsarlo no saca el foco del campo
+        self.confirm.setToolTip(self.tr("Terminar de escribir (Ctrl+Intro)"))
+        self.confirm.clicked.connect(self.committed)
+        self.confirm.hide()
         self.textChanged.connect(self._grow)
 
-    def _grow(self) -> None:
-        tool_parent = self.parent()
+    def text_size(self) -> QSizeF:
         metrics = QFontMetricsF(self.font())
-        lines = self.toPlainText().splitlines() or [""]
+        # split y no splitlines: tras un Intro, la línea nueva (aún vacía) también cuenta.
+        lines = self.toPlainText().split("\n")
         width = max(metrics.horizontalAdvance(line) for line in lines) + metrics.averageCharWidth() * 3
         height = metrics.lineSpacing() * (len(lines) + 0.6) + 8
-        self.resize(int(max(width, 120)), int(height))
-        if tool_parent is not None:
-            self.raise_()
+        return QSizeF(max(width, self.minimum.width()), max(height, self.minimum.height()))
+
+    def _grow(self) -> None:
+        size = self.text_size()
+        self.resize(int(size.width()), int(size.height()))
+        # Con todo a la vista, que no quede desplazado hacia arriba lo ya escrito.
+        self.verticalScrollBar().setValue(0)
+        self.raise_()
+
+    def _place_confirm(self) -> None:
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        frame, button = self.geometry(), self.confirm
+        button.adjustSize()
+        x, y = frame.right() + 8, frame.top()
+        if x + button.width() > parent.width() - 4:
+            x, y = frame.right() - button.width() + 1, frame.bottom() + 6  # sin sitio a la derecha: debajo
+        # Siempre dentro de la ventana, aunque el campo llegue al borde: si no, no se podría pulsar.
+        x = max(4, min(x, parent.width() - button.width() - 4))
+        y = max(4, min(y, parent.height() - button.height() - 4))
+        button.move(x, y)
+        button.raise_()
+
+    def moveEvent(self, event) -> None:
+        super().moveEvent(event)
+        self._place_confirm()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._place_confirm()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.confirm.show()
+        self._place_confirm()
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.confirm.hide()
+
+    def dispose(self) -> None:
+        """Lo quita (con su botón «Listo») sin avisar de nada más."""
+        self.blockSignals(True)
+        self.confirm.blockSignals(True)
+        self.hide()
+        self.confirm.deleteLater()
+        self.deleteLater()
 
     def event(self, event) -> bool:
         if event.type() == QEvent.Type.ShortcutOverride and event.key() == Qt.Key.Key_Escape:
@@ -942,24 +1010,43 @@ class _InlineTextEdit(QPlainTextEdit):
 
 
 class NoteTool(AnnotationTool):
+    """Elige dónde va una nota (un comentario privado). Lo que dice y su color se escriben en el panel de
+    comentarios; mientras tanto se ve dónde va a quedar y otro clic la cambia de sitio."""
+
     name = "note"
+    placed = Signal(int, QPointF)
+
+    def __init__(self, viewer):
+        super().__init__(viewer)
+        self.pending: tuple[int, QPointF] | None = None
 
     def cursor(self):
         return make_cursor("sticky-note", 4, 4)
+
+    def activate(self) -> None:
+        self.style = load_style(self.name)  # el color de la última nota (se elige en el panel)
 
     def release(self, event):
         hit = self.viewer.hit_test(event.position())
         if hit is None:
             return
-        text, ok = QInputDialog.getMultiLineText(self.viewer, self.tr("Nueva nota"), self.tr("Texto de la nota:"))
-        if not ok or not text.strip():
+        self.pending = (hit.page, QPointF(hit.point))
+        self.update()
+        self.placed.emit(hit.page, QPointF(hit.point))
+
+    def cancel(self):
+        self.pending = None
+        self.update()
+
+    def paint_page(self, painter, page):
+        if self.pending is None or self.pending[0] != page:
             return
-        style, point = self.style, hit.point
-        self.apply(
-            self.tr("Nota"),
-            hit.page,
-            lambda pg: core_annots.add_note(pg, (point.x(), point.y()), text.strip(), style.rgb()),
-        )
+        size = 20.0
+        point = self.pending[1]
+        color = QColor(self.style.color)
+        painter.setPen(QPen(theme.color("accent"), 1.5 / max(self.viewer.scale, 0.1), Qt.PenStyle.DashLine))
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(point.x(), point.y(), size, size), 3, 3)
 
 
 class SignatureTool(AnnotationTool):
@@ -1631,7 +1718,8 @@ TOOL_CLASSES = {
 }
 
 STYLED_TOOLS = ("pen", "highlight", "underline", "strikeout", "rect", "ellipse", "line", "arrow", "polygon", "text",
-                "note", "signature", "measure")
+                "signature", "measure")
+"""Las de la barra de dibujar con color propio (la nota no: su color se elige en el panel de comentarios)."""
 WIDTH_TOOLS = ("pen", "rect", "ellipse", "line", "arrow", "polygon", "signature")
 
 

@@ -32,7 +32,7 @@ MARKUP = ("Highlight", "Underline", "Squiggly", "StrikeOut")
 ICONS = ("Text", "FileAttachment", "Caret", "Sound")
 """Iconos de tamaño fijo: se mueven, pero no cambian de tamaño."""
 EDITABLE = MARKUP + ICONS + ("FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Ink", "Stamp")
-STYLES = ("color", "fill", "width", "opacity", "font_size")
+STYLES = ("color", "fill", "border", "width", "opacity", "font_size")
 MIN_SIZE = 2.0
 """Lado mínimo (en puntos) de lo que se redimensiona."""
 COPY_KEY = "BPDFCopy"
@@ -150,6 +150,7 @@ def _redraw(page: pymupdf.Page, annot: pymupdf.Annot) -> None:
         measure.redraw(page, annot)
     elif annot.type[1] not in ("Stamp", *ICONS):
         annot.update()
+        annotations.fix_text_box_border(annot)
 
 
 # ======================================================================
@@ -303,6 +304,8 @@ class Editable:
     deletable: bool
     text: str
     """Contenido: el texto de un cuadro de texto o el comentario."""
+    border: Color | None = None
+    """Color del recuadro de un cuadro de texto (None: sin recuadro)."""
 
 
 def _rgb(values) -> Color | None:
@@ -323,9 +326,11 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
     colors = annot.colors or {}
     color, fill = _rgb(colors.get("stroke")), _rgb(colors.get("fill"))
     font_size = 0.0
+    border = None
     if kind == "FreeText":
         fill = color  # en un cuadro de texto /C es el fondo
         color, font_size = _da(doc, xref)
+        border = annotations.text_box_border(annot)
     width = float((annot.border or {}).get("width") or 0.0)
     opacity = annot.opacity if annot.opacity is not None and annot.opacity >= 0 else 1.0
     if kind in ("Square", "Circle"):
@@ -335,7 +340,7 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
     elif kind in ("Line", "PolyLine", "Polygon", "Ink"):
         styles = ("color", "width") if measured else ("color", "width", "opacity")
     elif kind == "FreeText":
-        styles = ("color", "fill", "opacity", "font_size")
+        styles = ("color", "fill", "border", "opacity", "font_size")
     elif kind == "Stamp":
         styles = ("color",) if _own_stamp(doc, xref) else ()
     else:  # marcado de texto e iconos
@@ -378,6 +383,7 @@ def describe(page: pymupdf.Page, xref: int) -> Editable | None:
         copyable=kind not in MARKUP,
         deletable=not locked,
         text=info.get("content") or "",
+        border=border,
     )
 
 
@@ -515,15 +521,17 @@ def _recolor_stamp(doc: pymupdf.Document, annot: pymupdf.Annot, color: Color) ->
 
 
 def restyle(page: pymupdf.Page, xref: int, *, color=_KEEP, fill=_KEEP, width=_KEEP, opacity=_KEEP,
-            font_size=_KEEP) -> None:
-    """Cambia el estilo de una anotación. Solo lo indicado; `fill=None` quita el relleno.
+            font_size=_KEEP, border=_KEEP) -> None:
+    """Cambia el estilo de una anotación. Solo lo indicado; `fill=None` quita el relleno y `border=None`, el recuadro
+    de un cuadro de texto.
 
     `color` es el del trazo, el del texto en un cuadro de texto o el de la tinta de un sello de BlackPDF.
     """
     annot = _find(page, xref)
     info = describe(page, xref)
     changes = {name: value for name, value in (("color", color), ("fill", fill), ("width", width),
-                                                ("opacity", opacity), ("font_size", font_size)) if value is not _KEEP}
+                                                ("opacity", opacity), ("font_size", font_size), ("border", border))
+               if value is not _KEEP}
     if info is None or not changes:
         return
     unsupported = [name for name in changes if name not in info.styles]
@@ -543,6 +551,8 @@ def restyle(page: pymupdf.Page, xref: int, *, color=_KEEP, fill=_KEEP, width=_KE
             annot.set_opacity(max(0.05, float(opacity)))
         if fill is None:
             mupdf.pdf_dict_dels(mupdf.pdf_annot_obj(annot.this), "C")
+        if border is not _KEEP:
+            annotations.set_text_box_border(annot, tuple(border) if border is not None else None)
         if font_size is not _KEEP and info.font_size > 0:
             # El cuadro crece o mengua con la letra: el texto se reparte igual en sus líneas.
             factor = float(font_size) / info.font_size
@@ -552,6 +562,7 @@ def restyle(page: pymupdf.Page, xref: int, *, color=_KEEP, fill=_KEEP, width=_KE
         annot.update(text_color=tuple(color) if color is not _KEEP else None,
                      fill_color=tuple(fill) if fill not in (_KEEP, None) else None,
                      fontsize=float(font_size) if font_size is not _KEEP else 0)
+        annotations.fix_text_box_border(annot)
     else:
         if color is not _KEEP:
             annot.set_colors(stroke=tuple(color))
@@ -605,6 +616,7 @@ def set_text(page: pymupdf.Page, xref: int, text: str) -> None:
     fit_text_box(page, annot, text)
     annot.set_info(content=text, modDate=pdf_date())
     annot.update()
+    annotations.fix_text_box_border(annot)
 
 
 # ======================================================================

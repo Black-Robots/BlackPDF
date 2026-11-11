@@ -13,7 +13,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pymupdf
 import pytest
 from PySide6.QtCore import QEvent, QLocale, QPoint, QPointF, QRectF, QSettings, Qt
-from PySide6.QtGui import QKeyEvent, QMouseEvent
+from PySide6.QtGui import QColor, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import QApplication, QLabel
 
 from .conftest import build_pdf, page_labels
@@ -368,25 +368,88 @@ def test_double_click_on_a_highlighted_word_still_selects_it(qapp, opened):
     assert tab.viewer.selected_text().strip() == "texto"
 
 
-def test_sidebar_thumbnails_grow_with_the_panel(qapp, opened):
-    """Al ensanchar el panel lateral, las hojas crecen (y se vuelven a dibujar nítidas)."""
+def test_sidebar_thumbnails_like_acrobat(qapp, opened):
+    """Panel lateral ancho: más hojas por fila, del mismo tamaño. Ctrl+rueda las agranda, y se recuerda."""
+    from PySide6.QtGui import QWheelEvent
+
+    from blackpdf.ui.settings import settings
+
     _, tab, _ = opened
-    tab.set_sidebar_visible(True) if hasattr(tab, "set_sidebar_visible") else None
     tab._sidebar_view_changed("pages")
     view = tab.thumbnails
-    sizes = []
-    for width in (260, 460):
+
+    def layout_at(width):
         total = sum(tab.splitter.sizes())
         tab.splitter.setSizes([width, total - width] + tab.splitter.sizes()[2:])
         pump(qapp, 0.3)
-        index = view.model().index(0, 0)
-        page = view.itemDelegate()._page_rect(view.visualRect(index), index)
-        assert view.visualRect(index).width() <= view.viewport().width(), "la casilla no se sale del panel"
-        assert abs(page.left() - (view.viewport().width() - page.right())) < 1.5, "centrada"
-        sizes.append(page.width())
-    assert sizes[1] > sizes[0] + 150
+        model = view.model()
+        rects = [view.visualRect(model.index(row, 0)) for row in range(model.rowCount())]
+        columns = len({r.left() for r in rects if r.top() == rects[0].top()})
+        return columns, rects[0].width()
+
+    narrow, wide = layout_at(220), layout_at(460)
+    assert narrow[0] == 1 and wide[0] >= 3 and wide[1] == narrow[1], "más por fila, no más grandes"
+    box = view.box
+    position = QPointF(view.viewport().rect().center())
+    wheel = QWheelEvent(position, view.viewport().mapToGlobal(position.toPoint()).toPointF(), QPoint(0, 0),
+                        QPoint(0, 240), Qt.MouseButton.NoButton, Qt.KeyboardModifier.ControlModifier,
+                        Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(view.viewport(), wheel)
+    pump(qapp, 0.2)
+    assert view.box > box and settings().thumbnail_size == view.box
     assert wait_until(qapp, lambda: (image := tab.renderer.thumbnail(0)) is not None
-                      and image.width() / image.devicePixelRatio() >= sizes[1] - 1, 10), "nítida"
+                      and max(image.width(), image.height()) / image.devicePixelRatio() >= view.box - 1, 10), "nítidas"
+    settings().thumbnail_size = 132
+
+
+def test_review_fixes_for_notes_text_and_thumbnails(qapp, opened):
+    """La cuadrícula se recentra al cambiar de páginas, «Listo» no se sale y Esc cancela la nota a medias."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core.comments import list_comments
+
+    _, tab, _ = opened
+    tab._sidebar_view_changed("pages")
+    view = tab.thumbnails
+    total = sum(tab.splitter.sizes())
+    tab.splitter.setSizes([460, total - 460] + tab.splitter.sizes()[2:])
+    pump(qapp, 0.3)
+
+    def columns():
+        model = view.model()
+        rects = [view.visualRect(model.index(row, 0)) for row in range(model.rowCount())]
+        return len({r.left() for r in rects if r.top() == rects[0].top()})
+
+    before = columns()
+    for _ in range(4):
+        tab.insert_blank(after=True)
+    pump(qapp, 0.3)
+    assert columns() >= before and columns() >= 3, "con más páginas caben más por fila"
+
+    # «Listo», dentro de la ventana aunque el campo llegue al borde derecho.
+    tab.set_tool("text")
+    viewport = tab.viewer.viewport()
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     QPoint(viewport.width() - 60, viewport.height() // 2))
+    editor = tab.viewer.tool._editor
+    QTest.keyClicks(editor, "Un texto bastante largo para llegar al borde")
+    pump(qapp, 0.05)
+    assert viewport.rect().contains(editor.confirm.geometry()), "se puede pulsar"
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    tab.set_tool("select")
+
+    # Esc con la nota a medias: ni nota, ni marca, ni campo abierto.
+    tab.show_comments()
+    pump(qapp, 0.2)
+    tab.comments.note_button.click()
+    QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(200, 300)).toPoint())
+    pump(qapp, 0.1)
+    tab.comments._composer.edit.setPlainText("a medias")
+    QTest.keyClick(tab.comments._composer.edit, Qt.Key.Key_Escape)
+    pump(qapp, 0.1)
+    assert tab.comments._composer is None and tab._tool_name == "select"
+    assert list_comments(tab.document.doc) == []
 
 
 def test_edit_a_text_box_in_place(qapp, opened):
@@ -907,17 +970,107 @@ def test_clicking_a_note_shows_its_comment(qapp, opened):
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                      tab.viewer.page_to_viewport(0, QPointF(360, 450)).toPoint())
     pump(qapp, 0.1)
-    assert editor.info.kind == "Line" and not editor.bar.comment_button.isVisibleTo(editor.bar)
+    assert editor.info.kind == "Line" and editor.bar.isVisible()
     assert not tab.comments_button.isChecked()
 
     # La nota: el panel se abre con su tarjeta marcada.
     QTest.mouseClick(viewport, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                      tab.viewer.page_to_viewport(0, QPointF(108, 408)).toPoint())
     pump(qapp, 0.4)
-    assert editor.info.kind == "Text" and editor.bar.comment_button.isVisibleTo(editor.bar)
+    assert editor.info.kind == "Text" and not editor.bar.isVisible(), "una nota no tiene barra: se edita en el panel"
     assert tab.comments_button.isChecked() and tab.comments.current_comment() == note
     cards = tab.comments.body.findChildren(CommentCard)
     assert [card.comment.kind for card in cards] == ["Text"], "ni el resaltado ni la flecha salen en comentarios"
+
+
+def test_add_a_note_from_the_comments_panel(qapp, opened):
+    """«Añadir nota»: un clic en la página elige el sitio; el texto y el color se escriben en el panel."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotation_edit
+    from blackpdf.core.comments import list_comments
+    from blackpdf.ui.annotation_bar import TOOL_GROUPS
+    from blackpdf.ui.comments import CommentCard
+
+    _, tab, _ = opened
+    assert "note" not in [name for group in TOOL_GROUPS for name, _icon in group], "no es un dibujo"
+    tab.show_comments()
+    pump(qapp, 0.2)
+    panel = tab.comments
+    panel.note_button.click()
+    assert tab._tool_name == "note"
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(300, 500)).toPoint())
+    pump(qapp, 0.1)
+    composer = panel._composer
+    assert composer is not None and composer.color_button is not None
+    # Otro clic la cambia de sitio antes de escribirla.
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(320, 520)).toPoint())
+    pump(qapp, 0.1)
+    assert panel._composer is composer, "el mismo campo, sin perder lo escrito"
+    composer.edit.setPlainText("Revisar esta cota")
+    composer.color_button.set_color("#30A46C")
+    composer._submit()
+    pump(qapp, 0.4)
+    [comment] = list_comments(tab.document.doc)
+    assert comment.content == "Revisar esta cota" and comment.kind == "Text"
+    assert comment.rect.x0 == pytest.approx(320, abs=1) and comment.rect.y0 == pytest.approx(520, abs=1)
+    assert QColor.fromRgbF(*comment.color).name() == "#30a46c"
+    assert tab._tool_name == "select" and panel.current_comment() == comment.xref
+    page = tab.document.doc[0]
+    assert not page.first_annot.flags & pymupdf.PDF_ANNOT_IS_PRINT, "no se imprime"
+
+    # El color se cambia en el panel, pulsando su icono.
+    card = next(c for c in panel.body.findChildren(CommentCard) if c.comment.xref == comment.xref)
+    card.colorRequested.emit(card.comment, "#E5484D")
+    pump(qapp, 0.3)
+    page = tab.document.doc[0]
+    assert QColor.fromRgbF(*annotation_edit.describe(page, comment.xref).color).name() == "#e5484d"
+
+    # Cancelar no deja nada y suelta la herramienta.
+    panel.note_button.click()
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(100, 600)).toPoint())
+    pump(qapp, 0.1)
+    panel._composer.cancelled.emit()
+    pump(qapp, 0.1)
+    assert len(list_comments(tab.document.doc)) == 1 and tab._tool_name == "select"
+
+
+def test_writing_a_text_box_with_enter_and_done(qapp, opened):
+    """Intro hace un salto de línea sin que lo escrito se esconda; «Listo» termina. Con fondo y recuadro."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotation_edit
+    from blackpdf.ui.interaction import load_style, save_style
+
+    _, tab, _ = opened
+    style = load_style("text")
+    style.fill, style.border = "#FFC53D", "#0090FF"
+    save_style("text", style)
+    tab.set_tool("text")
+    assert tab.annotation_bar.fill_button.isVisible() and tab.annotation_bar.border_button.isVisible()
+    QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     tab.viewer.page_to_viewport(0, QPointF(100, 500)).toPoint())
+    editor = tab.viewer.tool._editor
+    pump(qapp, 0.05)
+    QTest.keyClicks(editor, "Primera")
+    height = editor.height()
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    QTest.keyClicks(editor, "Segunda")
+    QTest.keyClick(editor, Qt.Key.Key_Return)
+    pump(qapp, 0.05)
+    assert editor.height() > height + 10, "crece con cada línea"
+    assert editor.verticalScrollBar().value() == 0 and editor.firstVisibleBlock().blockNumber() == 0, \
+        "la primera línea se sigue viendo"
+    assert editor.confirm.isVisible()
+    QTest.mouseClick(editor.confirm, Qt.MouseButton.LeftButton)
+    pump(qapp, 0.1)
+    page = tab.document.doc[0]
+    info = annotation_edit.describe(page, page.first_annot.xref)
+    assert info.text == "Primera\nSegunda" and info.kind == "FreeText"
+    assert QColor.fromRgbF(*info.fill).name() == "#ffc53d" and QColor.fromRgbF(*info.border).name() == "#0090ff"
 
 
 def test_comments_panel_on_the_right(qapp, opened):

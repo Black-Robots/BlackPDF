@@ -12,6 +12,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QFileSystemWatcher,
     QPoint,
+    QPointF,
     QRect,
     Qt,
     QTimer,
@@ -49,6 +50,7 @@ from .errors import show_crash, show_error
 from .interaction import (
     STYLED_TOOLS,
     MeasureTool,
+    NoteTool,
     PlaceRectTool,
     RedactTool,
     SelectTool,
@@ -610,7 +612,8 @@ class DocumentTab(QWidget):
         layout.addLayout(header)
         self.sidebar_stack = QStackedWidget(frame)
         self.thumb_model = ThumbnailModel(self.document, self.renderer, self)
-        self.thumbnails = ThumbnailView(frame)
+        self.thumbnails = ThumbnailView(frame, box=settings().thumbnail_size)
+        self.thumbnails.boxChanged.connect(lambda box: setattr(settings(), "thumbnail_size", box))
         self.thumbnails.setModel(self.thumb_model)
         self.thumbnails.pageActivated.connect(lambda p: self.viewer.go_to_page(p))
         self.thumbnails.contextMenuAt.connect(self._thumbnail_menu)
@@ -689,6 +692,9 @@ class DocumentTab(QWidget):
         self.comments = CommentsPanel(self.document, lambda: self.viewer.current_page, frame)
         self.comments.commentActivated.connect(self._show_comment)
         self.comments.countChanged.connect(self._comments_count_changed)
+        self.comments.notePlacementRequested.connect(self._choose_note_place)
+        self.comments.noteFinished.connect(self._note_finished)
+        self.comments.noteColorChanged.connect(self._note_color_changed)
         layout.addWidget(self.comments, 1)
         return frame
 
@@ -1565,6 +1571,8 @@ class DocumentTab(QWidget):
             self.search_bar.close_bar()
         elif self.live_panel is not None:
             self.cancel_live_tool()
+        elif self.comments.writing_note():
+            self.comments.cancel_note()  # la nota a medias, con su marca, y se vuelve a seleccionar
         elif getattr(self.viewer.tool, "busy", False):
             self.viewer.tool.cancel()  # primero se descarta el polígono a medias
         elif self._tool_name not in ("select", "hand"):
@@ -1588,8 +1596,8 @@ class DocumentTab(QWidget):
             strokes = dialog.strokes()
         else:
             strokes = None
-        if name not in ("select", "hand") and self.annotation_bar.isHidden():
-            self.toggle_annotation_bar()
+        if name not in ("select", "hand", "note") and self.annotation_bar.isHidden():
+            self.toggle_annotation_bar()  # las notas son comentarios: van con su panel, no con la barra de dibujar
         tool = self._tools.get(name)
         if tool is None:
             tool = create_tool(name, self.viewer)
@@ -1603,6 +1611,8 @@ class DocumentTab(QWidget):
                     self.window(), self.tr("Contenido censurado de forma definitiva"), self.tr("Deshacer"), self.undo))
             if isinstance(tool, SelectTool) and tool.editor is not None:
                 tool.editor.commentRequested.connect(lambda xref: self.show_comments(reveal_xref=xref))
+            if isinstance(tool, NoteTool):
+                tool.placed.connect(self._note_placed)
             self._tools[name] = tool
         if isinstance(tool, SignatureTool) and strokes:
             tool.set_strokes(strokes)
@@ -1938,8 +1948,8 @@ class DocumentTab(QWidget):
             if note and editor is None:
                 menu.addAction(icons.icon("message-square-text"), self.tr("Ver el comentario"),
                                lambda: self.show_comments(reveal_xref=xref))
-            menu.addAction(icons.icon("message-square-plus"), self.tr("Añadir comentario aquí"),
-                           lambda: self._comment_at(hit.page, hit.point))
+            menu.addAction(icons.icon("sticky-note"), self.tr("Añadir nota aquí"),
+                           lambda: self._note_placed(hit.page, hit.point))
             menu.addAction(icons.icon("box"), self.tr("Insertar modelo 3D..."), lambda: self.insert_model_3d())
             menu.addAction(icons.icon("text-select"), self.tr("Seleccionar texto de la página"),
                            lambda: self.viewer.select_page_text(hit.page))
@@ -1952,20 +1962,35 @@ class DocumentTab(QWidget):
         shortcut_hints(menu).exec(global_pos)
         menu.deleteLater()
 
-    def _comment_at(self, page: int, point) -> None:
-        from PySide6.QtWidgets import QInputDialog
+    # ---------- notas ----------
+    def _choose_note_place(self) -> None:
+        """«Añadir nota» en el panel: se elige el sitio con un clic en la página."""
+        self.set_tool("note")
+        Toast.show_message(self.window(), self.tr("Haz clic en la página donde quieras la nota."), duration=3000)
 
-        from ..core.comments import add_page_comment
+    def _note_placed(self, page: int, point) -> None:
+        """Sitio elegido: la nota se escribe (texto y color) en el panel de comentarios."""
+        if self._tool_name != "note":
+            self.set_tool("note")
+        tool = self._tools.get("note")
+        if isinstance(tool, NoteTool):
+            tool.pending = (page, QPointF(point))
+            tool.update()
+        self.show_comments()
+        self.comments.start_note(page, QPointF(point))
 
-        text, ok = QInputDialog.getMultiLineText(self, self.tr("Nuevo comentario"),
-                                                 self.tr("Comentario en la página {0}:").format(page + 1))
-        if not ok or not text.strip():
-            return
-        position = (point.x(), point.y())
-        result = self._edit(self.tr("Añadir comentario"),
-                            lambda doc: add_page_comment(doc[page], text, settings().author_name, position), [page])
-        if result:
-            self.show_comments()
+    def _note_color_changed(self, value: str) -> None:
+        tool = self._tools.get("note")
+        if isinstance(tool, NoteTool):
+            tool.style.color = value
+            tool.update()
+
+    def _note_finished(self) -> None:
+        tool = self._tools.get("note")
+        if isinstance(tool, NoteTool):
+            tool.cancel()
+        if self._tool_name == "note":
+            self.set_tool("select")
 
     def _markup_selection(self, kind: str) -> None:
         from ..core import annotations as core_annots

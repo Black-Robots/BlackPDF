@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 import pymupdf
+from pymupdf import mupdf
 
 from .errors import InvalidOptionError
 from .metadata import pdf_date
@@ -181,11 +182,63 @@ def add_text_box(
         fontname="helv",
         text_color=color,
         fill_color=fill,
-        border_color=border,
-        border_width=1 if border else 0,
+        border_width=0,
         rotate=(page.rotation + int(turn)) % 360,
     )
-    return _finish(annot)
+    set_text_box_border(annot, border)
+    _finish(annot)
+    fix_text_box_border(annot)
+    return annot
+
+
+BORDER_KEY = "BPDFBorder"
+"""Color propio del recuadro de un cuadro de texto: MuPDF lo dibuja siempre del color del texto."""
+BORDER_WIDTH = 1.0
+
+
+def set_text_box_border(annot: pymupdf.Annot, color: Color | None) -> None:
+    """Recuadro de ese color, o ninguno con None. Hay que redibujar después (`update` y `fix_text_box_border`)."""
+    doc = annot.parent.parent
+    if color is None:
+        mupdf.pdf_dict_dels(mupdf.pdf_annot_obj(annot.this), BORDER_KEY)
+        annot.set_border(width=0)
+        return
+    doc.xref_set_key(annot.xref, BORDER_KEY, "[" + " ".join(f"{float(c):.4g}" for c in color[:3]) + "]")
+    annot.set_border(width=BORDER_WIDTH)
+
+
+def text_box_border(annot: pymupdf.Annot) -> Color | None:
+    """Color del recuadro de un cuadro de texto, o None si no tiene."""
+    if float((annot.border or {}).get("width") or 0) <= 0:
+        return None
+    doc = annot.parent.parent
+    kind, value = doc.xref_get_key(annot.xref, BORDER_KEY)
+    if kind == "array":
+        values = [float(v) for v in value.strip("[]").split()]
+        if len(values) >= 3:
+            return values[0], values[1], values[2]
+    # De otro programa: MuPDF lo dibuja del color del texto.
+    found = re.search(r"([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+rg", doc.xref_get_key(annot.xref, "DA")[1])
+    return tuple(float(v) for v in found.groups()) if found else (0.0, 0.0, 0.0)
+
+
+def fix_text_box_border(annot: pymupdf.Annot) -> None:
+    """Tras cada `update()` de un cuadro de texto: el recuadro, con su color y no con el del texto."""
+    if annot.type[0] != pymupdf.PDF_ANNOT_FREE_TEXT:
+        return
+    doc = annot.parent.parent
+    kind, value = doc.xref_get_key(annot.xref, BORDER_KEY)
+    if kind != "array" or float((annot.border or {}).get("width") or 0) <= 0:
+        return
+    ap_kind, ap = doc.xref_get_key(annot.xref, "AP/N")
+    if ap_kind != "xref":
+        return
+    ap_xref = int(ap.split()[0])
+    rgb = " ".join(f"{float(v):.4g}" for v in value.strip("[]").split()[:3]).encode()
+    stream = doc.xref_stream(ap_xref)
+    fixed = re.sub(rb"(?m)^[\d.]+ [\d.]+ [\d.]+ RG$", lambda _m: rgb + b" RG", stream, count=1)
+    if fixed != stream:
+        doc.update_stream(ap_xref, fixed)
 
 
 def make_private(annot: pymupdf.Annot) -> None:

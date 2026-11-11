@@ -18,8 +18,8 @@ import math
 from dataclasses import dataclass
 
 import pymupdf
-from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter, QPen
+from PySide6.QtCore import QMimeData, QObject, QPoint, QPointF, QRectF, QSizeF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QImage, QKeyEvent, QKeySequence, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QWidget
 
 from ..core import annotation_edit as core_edit
@@ -680,11 +680,9 @@ class AnnotationEditor(QObject):
             "QPlainTextEdit { background: rgba(255,255,255,0.95); color: %s; border: 1px dashed %s;"
             " border-radius: 2px; padding: 0px; }" % (color, theme.current().accent))
         rect = self.viewer.page_rect_to_viewport(self.page, to_rect(self.info.rect))
-        metrics = QFontMetricsF(font)
-        lines = editor.toPlainText().splitlines() or [""]
-        width = max(max(metrics.horizontalAdvance(line) for line in lines) + metrics.averageCharWidth() * 3, rect.width())
-        height = max(metrics.lineSpacing() * (len(lines) + 0.6) + 8, rect.height())
-        editor.setGeometry(int(rect.left()), int(rect.top()), int(max(width, 120)), int(height))
+        editor.minimum = QSizeF(max(rect.width(), 120), rect.height())
+        size = editor.text_size()
+        editor.setGeometry(int(rect.left()), int(rect.top()), int(size.width()), int(size.height()))
 
     def _close_text_editor(self, commit: bool) -> None:
         if self._text_editor is None:
@@ -692,9 +690,7 @@ class AnnotationEditor(QObject):
         editor, page, xref = self._text_editor
         self._text_editor = None
         text = editor.toPlainText().rstrip()
-        editor.blockSignals(True)
-        editor.hide()
-        editor.deleteLater()
+        editor.dispose()
         self.viewer.setFocus()
         if commit and text.strip() and self.info is not None and xref == self.info.xref and text != self.info.text.rstrip():
             self._edit_page(page, self.tr("Cambiar el texto"), lambda doc: core_edit.set_text(doc[page], xref, text))
@@ -708,6 +704,10 @@ class AnnotationEditor(QObject):
 
     def _show_bar(self) -> None:
         if self.info is None or self._text_editor is not None:
+            return
+        if self.is_note():
+            # Una nota solo se mueve o se abre: su texto y su color se cambian en el panel de comentarios.
+            self._hide_bar()
             return
         if self._bar is None:
             self._bar = AnnotationStyleBar(self, self.viewer.viewport())
@@ -764,9 +764,12 @@ class AnnotationStyleBar(FloatingPanel):
         self.color = ColorButton("#000000", PRESET_COLORS, self)
         self.color.setToolTip(self.tr("Color"))
         self.color.colorChanged.connect(lambda value: self.editor.restyle(color=_rgb(value)))
-        self.fill = ColorButton("", PRESET_COLORS, self, allow_none=True)
+        self.fill = ColorButton("", PRESET_COLORS, self, allow_none=True, kind="fill")
         self.fill.setToolTip(self.tr("Relleno"))
         self.fill.colorChanged.connect(lambda value: self.editor.restyle(fill=_rgb(value) if value else None))
+        self.border = ColorButton("", PRESET_COLORS, self, allow_none=True, kind="border")
+        self.border.setToolTip(self.tr("Recuadro"))
+        self.border.colorChanged.connect(lambda value: self.editor.restyle(border=_rgb(value) if value else None))
         self.width_button = IconButton("pen-line", self.tr("Grosor del trazo"), self)
         self.width_button.clicked.connect(self._open_width)
         self.opacity_button = IconButton("blend", self.tr("Opacidad"), self)
@@ -774,16 +777,14 @@ class AnnotationStyleBar(FloatingPanel):
         self.size_button = IconButton("type", self.tr("Tamaño del texto"), self)
         self.size_button.clicked.connect(self._open_font_size)
         self.style_separator = separator(vertical=True)
-        self.comment_button = IconButton("message-square-text", self.tr("Ver el comentario (Intro)"), self)
-        self.comment_button.clicked.connect(lambda: editor.info and editor.commentRequested.emit(editor.info.xref))
         self.text_button = IconButton("text-cursor-input", self.tr("Cambiar el texto (Intro)"), self)
         self.text_button.clicked.connect(editor.edit_text)
         self.duplicate_button = IconButton("copy", self.tr("Duplicar (o arrastrar con Ctrl)"), self)
         self.duplicate_button.clicked.connect(editor.duplicate)
         self.delete_button = IconButton("trash-2", self.tr("Borrar (Supr)"), self, role=icons.ROLE_DANGER)
         self.delete_button.clicked.connect(editor.delete)
-        for widget in (self.color, self.fill, self.width_button, self.opacity_button, self.size_button,
-                       self.style_separator, self.text_button, self.comment_button, self.duplicate_button,
+        for widget in (self.color, self.fill, self.border, self.width_button, self.opacity_button, self.size_button,
+                       self.style_separator, self.text_button, self.duplicate_button,
                        self.delete_button):
             layout.addWidget(widget)
         self._info: core_edit.Editable | None = None
@@ -795,16 +796,19 @@ class AnnotationStyleBar(FloatingPanel):
         if "color" in styles:
             self.color.set_color(_hex(info.color) or "#000000")
             self.color.setToolTip(self.tr("Color del texto") if info.kind == "FreeText" else self.tr("Color"))
+            self.color.set_kind("text" if info.kind == "FreeText" else "dot")
         self.fill.setVisible("fill" in styles)
         if "fill" in styles:
             self.fill.set_color(_hex(info.fill))
             self.fill.setToolTip(self.tr("Fondo") if info.kind == "FreeText" else self.tr("Relleno"))
+        self.border.setVisible("border" in styles)
+        if "border" in styles:
+            self.border.set_color(_hex(info.border))
         self.width_button.setVisible("width" in styles)
         self.opacity_button.setVisible("opacity" in styles)
         self.size_button.setVisible("font_size" in styles)
         self.style_separator.setVisible(bool(styles))
         self.text_button.setVisible(info.kind == "FreeText" and bool(styles))
-        self.comment_button.setVisible(info.kind == "Text")  # solo las notas son comentarios
         self.duplicate_button.setVisible(info.copyable)
         self.delete_button.setVisible(info.deletable)
         self.adjustSize()

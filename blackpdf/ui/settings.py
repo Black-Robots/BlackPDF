@@ -177,6 +177,18 @@ class Settings:
         self._qs.setValue("viewer/sidebarWidth", int(value))
 
     @property
+    def thumbnail_size(self) -> int:
+        """Alto de las hojas del panel lateral (se cambia con Ctrl+rueda sobre él)."""
+        try:
+            return max(72, min(360, int(self._qs.value("viewer/thumbnailSize", 132))))
+        except (TypeError, ValueError):
+            return 132
+
+    @thumbnail_size.setter
+    def thumbnail_size(self, value: int) -> None:
+        self._qs.setValue("viewer/thumbnailSize", int(value))
+
+    @property
     def comments_visible(self) -> bool:
         return self._bool("viewer/comments", False)
 

@@ -18,7 +18,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QDragEnterEvent, QDropEvent, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QColorDialog,
@@ -535,14 +535,18 @@ class ColorPopup(QFrame):
 
 
 class ColorButton(QToolButton):
+    """Elige un color. `kind` dice para qué es, y se ve en el botón: «dot» (un color), «text» (una A con el
+    color debajo), «fill» (un cuadrado relleno) o «border» (un cuadrado hueco)."""
+
     colorChanged = Signal(str)
 
     def __init__(self, color: str = "#E5484D", presets: Sequence[str] = (), parent: QWidget | None = None,
-                 allow_none: bool = False):
+                 allow_none: bool = False, kind: str = "dot"):
         super().__init__(parent)
         self._color = color
         self._presets = presets
         self._allow_none = allow_none
+        self._kind = kind
         self.setFixedSize(32, 32)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(tr("Color"))
@@ -573,7 +577,38 @@ class ColorButton(QToolButton):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         p = theme.current()
         rect = QRectF(self.rect()).adjusted(8, 8, -8, -8)
-        painter.setPen(QPen(p.qcolor("border_strong"), 1.2))
+        outline = QPen(p.qcolor("border_strong"), 1.2)
+        if self._kind == "text":
+            font = QFont(self.font())
+            font.setPixelSize(13)
+            font.setWeight(QFont.Weight.DemiBold)
+            painter.setFont(font)
+            painter.setPen(p.qcolor("text"))
+            painter.drawText(QRectF(rect.left(), rect.top() - 3, rect.width(), rect.height()),
+                             Qt.AlignmentFlag.AlignCenter, "A")
+            bar = QRectF(rect.left(), rect.bottom() - 2.5, rect.width(), 4)
+            painter.setPen(outline)
+            painter.setBrush(QColor(self._color) if self._color else Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(bar, 1.5, 1.5)
+            return
+        if self._kind in ("fill", "border"):
+            square = rect.adjusted(0.5, 0.5, -0.5, -0.5)
+            if not self._color:
+                painter.setPen(QPen(p.qcolor("border_strong"), 1.2, Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRoundedRect(square, 3, 3)
+                painter.setPen(outline)
+                painter.drawLine(square.bottomLeft() + QPointF(2, -2), square.topRight() + QPointF(-2, 2))
+            elif self._kind == "fill":
+                painter.setPen(outline)
+                painter.setBrush(QColor(self._color))
+                painter.drawRoundedRect(square, 3, 3)
+            else:
+                painter.setPen(QPen(QColor(self._color), 3))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRoundedRect(square.adjusted(1, 1, -1, -1), 2.5, 2.5)
+            return
+        painter.setPen(outline)
         if not self._color:
             # Sin color: el círculo vacío y tachado.
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -582,6 +617,11 @@ class ColorButton(QToolButton):
             return
         painter.setBrush(QColor(self._color))
         painter.drawEllipse(rect)
+
+    def set_kind(self, kind: str) -> None:
+        if kind != self._kind:
+            self._kind = kind
+            self.update()
 
 
 class Toast(FloatingPanel):

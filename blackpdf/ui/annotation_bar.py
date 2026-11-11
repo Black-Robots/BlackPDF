@@ -15,7 +15,7 @@ TOOL_GROUPS = (
     (("select", "mouse-pointer-2"), ("hand", "hand")),
     (("pen", "pencil"), ("highlight", "highlighter"), ("underline", "underline"), ("strikeout", "strikethrough")),
     (("rect", "square"), ("ellipse", "circle"), ("arrow", "move-up-right"), ("line", "minus"), ("polygon", "pentagon")),
-    (("text", "type"), ("note", "sticky-note"), ("stamp", "stamp"), ("signature", "signature")),
+    (("text", "type"), ("stamp", "stamp"), ("signature", "signature")),
     (("measure", "ruler"),),
     (("redact", "eye-off"), ("eraser", "eraser")),
 )
@@ -48,7 +48,7 @@ def tool_labels() -> dict[str, str]:
     }
 
 
-COMPACT_HIDDEN = ("underline", "strikeout", "ellipse", "line", "arrow", "polygon", "note")
+COMPACT_HIDDEN = ("underline", "strikeout", "ellipse", "line", "arrow", "polygon")
 
 TOOL_SHORTCUTS = {
     "select": "V", "hand": "H", "pen": "P", "highlight": "R", "underline": "U",
@@ -136,6 +136,15 @@ class AnnotationBar(FloatingPanel):
         self.color_button = ColorButton("#E5484D", PRESET_COLORS, self)
         self.color_button.colorChanged.connect(self._color_changed)
         layout.addWidget(self.color_button)
+        # Cuadro de texto: fondo y recuadro, cada uno con su color o sin él.
+        self.fill_button = ColorButton("", PRESET_COLORS, self, allow_none=True, kind="fill")
+        self.fill_button.setToolTip(self.tr("Fondo"))
+        self.fill_button.colorChanged.connect(lambda value: self._box_changed("fill", value))
+        layout.addWidget(self.fill_button)
+        self.border_button = ColorButton("", PRESET_COLORS, self, allow_none=True, kind="border")
+        self.border_button.setToolTip(self.tr("Recuadro"))
+        self.border_button.colorChanged.connect(lambda value: self._box_changed("border", value))
+        layout.addWidget(self.border_button)
         self.width_button = IconButton("sliders-horizontal", self.tr("Grosor"), self, size=34)
         self.width_button.clicked.connect(self._open_width)
         layout.addWidget(self.width_button)
@@ -197,6 +206,8 @@ class AnnotationBar(FloatingPanel):
         self.more_button.set_icon_name(icon_name)
         styled = name in STYLED_TOOLS
         self.color_button.setVisible(styled)
+        self.fill_button.setVisible(name == "text")
+        self.border_button.setVisible(name == "text")
         self.width_button.setVisible(name in WIDTH_TOOLS or name == "text")
         self.stamp_button.setVisible(name == "stamp")
         self.measure_button.setVisible(name == "measure")
@@ -205,6 +216,10 @@ class AnnotationBar(FloatingPanel):
         if styled:
             self._style = load_style(name)
             self.color_button.set_color(self._style.color)
+            self.color_button.setToolTip(self.tr("Color del texto") if name == "text" else self.tr("Color"))
+            self.color_button.set_kind("text" if name == "text" else "dot")
+            self.fill_button.set_color(self._style.fill)
+            self.border_button.set_color(self._style.border)
             self.width_button.setToolTip(self.tr("Tamaño del texto") if name == "text" else self.tr("Grosor"))
         self.adjustSize()
 
@@ -231,6 +246,12 @@ class AnnotationBar(FloatingPanel):
     def _stamp_picked(self, choice: StampChoice) -> None:
         self.set_stamp(choice)
         self.stampChanged.emit(choice)
+
+    def _box_changed(self, part: str, value: str) -> None:
+        if self._style is None:
+            return
+        setattr(self._style, part, value)
+        self.styleChanged.emit(self._active, self._style)
 
     def _color_changed(self, value: str) -> None:
         if self._style is None:

@@ -135,6 +135,7 @@ def _stamp(annot: pymupdf.Annot, author: str | None = None, content: str | None 
         info["content"] = content
     annot.set_info(**info)
     annot.update()
+    annotations.fix_text_box_border(annot)
     if measure.is_measurement(annot):
         measure.redraw(annot.parent, annot)  # update() dibuja la figura sin su cifra
 
@@ -155,8 +156,10 @@ def add_page_comment(
     author: str,
     point: tuple[float, float] | None = None,
     color: tuple[float, float, float] = (1.0, 0.78, 0.2),
+    icon: str = "Comment",
 ) -> int:
-    """Nota de comentario en la página. Sin punto, en la esquina superior derecha."""
+    """Nota de comentario en la página. Sin punto, en la esquina superior derecha. `icon`: «Comment» (bocadillo)
+    o «Note» (pósit)."""
     if not text.strip():
         raise InvalidOptionError("comentario vacío", option="text")
     if point is None:
@@ -167,7 +170,7 @@ def add_page_comment(
             y += NOTE_SIZE + 8
         point = (x, y)
     target = pymupdf.Point(point) * page.derotation_matrix
-    annot = page.add_text_annot(target, text.strip(), icon="Comment")
+    annot = page.add_text_annot(target, text.strip(), icon=icon)
     annot.set_colors(stroke=color)
     annotations.make_private(annot)
     _stamp(annot, author=author)

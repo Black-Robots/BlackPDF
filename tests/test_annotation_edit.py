@@ -330,3 +330,29 @@ def test_set_text_fits_the_box(turn):
     page, info = _reload(doc, xref)
     width, height = annots.text_box_size("Corto", 14)
     assert info.rect.width == pytest.approx(height if turn else width, abs=1)
+
+
+def test_text_box_background_and_border_have_their_own_colors():
+    """Fondo y recuadro con o sin color, cada uno el suyo (MuPDF pintaría el recuadro del color del texto)."""
+    doc, page = _page(90)
+    xref = annots.add_text_box(page, pymupdf.Rect(100, 100, 260, 140), "Con recuadro", 14, (0, 0, 0),
+                               fill=(1, 1, 0.8), border=(1, 0, 0)).xref
+    info = edit.describe(page, xref)
+    assert "border" in info.styles and info.border == pytest.approx((1, 0, 0)) and info.fill == pytest.approx((1, 1, 0.8))
+
+    def edge_and_inside():
+        frame = edit.describe(page, xref).rect
+        pix = page.get_pixmap(clip=frame + (-1, -1, 1, 1))
+        return pix.pixel(1, pix.height // 2), pix.pixel(pix.width // 2, 3)
+
+    edge, inside = edge_and_inside()
+    assert edge[0] > 200 and edge[1] < 60, "recuadro rojo con el texto negro"
+    edit.restyle(page, xref, border=(0, 0, 1))
+    assert edge_and_inside()[0][2] > 200 and edit.describe(page, xref).border == pytest.approx((0, 0, 1))
+    edit.set_text(page, xref, "Con recuadro y más texto")
+    edit.restyle(page, xref, font_size=20)
+    assert edge_and_inside()[0][2] > 200, "rehacer el dibujo no le quita su color"
+    edit.restyle(page, xref, border=None, fill=None)
+    info = edit.describe(page, xref)
+    assert info.border is None and info.fill is None
+    assert edge_and_inside() == ((255, 255, 255), (255, 255, 255)), "ni recuadro ni fondo"

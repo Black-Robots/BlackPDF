@@ -34,9 +34,6 @@ MIME_PAGES = "application/x-blackpdf-pages"
 THUMB_BOX = 132
 LABEL_HEIGHT = 22
 PADDING = 10
-SIDE_MARGIN = 14
-"""Aire a cada lado de la hoja en el panel lateral, además del de su casilla: la hoja ocupa el resto del ancho."""
-MIN_PAGE_WIDTH = 48
 
 
 class ThumbnailModel(QAbstractListModel):
@@ -162,8 +159,7 @@ class ThumbnailDelegate(QStyledItemDelegate):
         height = self.box + LABEL_HEIGHT + 2 * PADDING
         if self.grid:
             return QSize(int(self.box * 0.82) + 2 * PADDING, height)
-        # En el panel lateral, la casilla ocupa el ancho del panel (la hoja ya se ajusta a él).
-        return QSize(max(self.view.viewport().width(), MIN_PAGE_WIDTH + 2 * PADDING), height)
+        return QSize(max(option.rect.width(), self.box + 2 * PADDING), height)
 
     def _page_rect(self, rect: QRect, index: QModelIndex) -> QRectF:
         size = index.data(Qt.ItemDataRole.UserRole)
@@ -269,14 +265,27 @@ class ThumbnailDelegate(QStyledItemDelegate):
 
 
 class ThumbnailView(QListView):
+    """Páginas del panel lateral, en cuadrícula: con el panel ancho caben varias por fila, como en Acrobat."""
+
     pageActivated = Signal(int)
     contextMenuAt = Signal(QPoint)
+    boxChanged = Signal(int)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, box: int = THUMB_BOX):
         super().__init__(parent)
         self.current_page = 0
         self.night = False
-        self.setItemDelegate(ThumbnailDelegate(self))
+        self._top_margin = 4
+        self.setItemDelegate(ThumbnailDelegate(self, box=box, grid=True))
+        self.setViewMode(QListView.ViewMode.IconMode)
+        self.setFlow(QListView.Flow.LeftToRight)
+        self.setWrapping(True)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        # Static evita que Qt mueva las casillas a su aire, pero también desactiva arrastrar y soltar:
+        # se vuelve a activar, el arrastre lo gestiona esta clase.
+        self.setMovement(QListView.Movement.Static)
+        self.setDragEnabled(True)
+        self.viewport().setAcceptDrops(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
         self.setDefaultDropAction(Qt.DropAction.MoveAction)
@@ -296,51 +305,67 @@ class ThumbnailView(QListView):
         self.setSpacing(0)
         self.setFrameShape(QListView.Shape.NoFrame)
 
+    # ---------- tamaño ----------
+    MIN_BOX, MAX_BOX = 72, 360
+
+    @property
+    def box(self) -> int:
+        return self.itemDelegate().box
+
+    def set_box(self, box: int) -> None:
+        """Alto de cada hoja. Al ensanchar el panel no crecen: caben más por fila (Ctrl+rueda las agranda)."""
+        box = max(self.MIN_BOX, min(self.MAX_BOX, int(box)))
+        model = self.model()
+        if model is not None and hasattr(model, "renderer"):
+            model.renderer.set_thumbnail_size(box)
+        delegate = self.itemDelegate()
+        if box != delegate.box:
+            delegate.box = box
+            self._center()
+            self.scheduleDelayedItemsLayout()
+            self.viewport().update()
+            self.boxChanged.emit(box)
+
+    def _center(self) -> None:
+        """Centra la cuadrícula repartiendo el espacio sobrante a ambos lados."""
+        item = self.itemDelegate().sizeHint(None, QModelIndex())
+        cell = item.width() + self.spacing()
+        scrollbar = self.verticalScrollBar().sizeHint().width()
+        available = max(cell, self.width() - scrollbar - 4)
+        columns = max(1, (available - self.spacing()) // cell)
+        if self.model() is not None:
+            columns = max(1, min(columns, self.model().rowCount()))
+        side = max(0, (available - columns * cell - self.spacing()) // 2)
+        if self.viewportMargins().left() != side:
+            self.setViewportMargins(side, self._top_margin, 0, self._top_margin)
+
     def setModel(self, model) -> None:
         super().setModel(model)
         if model is not None:
+            # Con otro número de páginas caben otras columnas (se limitan a las que hay).
             for signal in (model.modelReset, model.rowsInserted, model.rowsRemoved):
-                signal.connect(self._fit_box)
-        self._fit_box()
+                signal.connect(self._recenter)
+            if hasattr(model, "renderer"):
+                model.renderer.set_thumbnail_size(self.box)
+        self._center()
+
+    def _recenter(self, *_args) -> None:
+        self._center()
 
     def resizeEvent(self, event) -> None:
+        self._center()
         super().resizeEvent(event)
-        self._fit_box()
 
-    def _page_ratio(self) -> float:
-        """Alto entre ancho de las páginas (la mediana de una muestra, como el ajuste al ancho del visor)."""
-        model = self.model()
-        count = model.rowCount() if model is not None else 0
-        ratios = []
-        for row in range(0, count, max(1, count // 64)):
-            size = model.index(row, 0).data(Qt.ItemDataRole.UserRole)
-            if size is not None and size.width() > 0 and size.height() > 0:
-                ratios.append(size.height() / size.width())
-        if not ratios:
-            return 1.414
-        ratios.sort()
-        return ratios[len(ratios) // 2]
-
-    def _fit_box(self, *_args) -> None:
-        """Las hojas llenan el ancho del panel: al ensancharlo, crecen.
-
-        Se cuenta siempre con la barra de desplazamiento: si no, al aparecer y desaparecer
-        cambiaría el ancho y con él el tamaño de las hojas, una y otra vez.
-        """
-        delegate = self.itemDelegate()
-        if not isinstance(delegate, ThumbnailDelegate) or delegate.grid:
+    def wheelEvent(self, event) -> None:
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            steps = event.angleDelta().y() / 120
+            box = round(self.box * (1.1 ** steps))
+            if box == self.box and steps:
+                box += 1 if steps > 0 else -1  # ruedas finas: que cada paso se note
+            self.set_box(box)
+            event.accept()
             return
-        width = self.contentsRect().width() - self.verticalScrollBar().sizeHint().width() - 2 * (PADDING + SIDE_MARGIN)
-        width = max(MIN_PAGE_WIDTH, width)
-        ratio = self._page_ratio()
-        box = max(MIN_PAGE_WIDTH, round(width * ratio))
-        model = self.model()
-        if model is not None and hasattr(model, "renderer"):
-            model.renderer.set_thumbnail_size(max(width, box))
-        if box != delegate.box:
-            delegate.box = box
-            self.scheduleDelayedItemsLayout()
-            self.viewport().update()
+        super().wheelEvent(event)
 
     def _on_clicked(self, index) -> None:
         # Ctrl+clic para quitar una página de la selección no lleva el visor a ella.
@@ -576,16 +601,7 @@ class OrganizerView(ThumbnailView):
 
     def __init__(self, parent=None, box: int = 210):
         super().__init__(parent)
-        self.setViewMode(QListView.ViewMode.IconMode)
-        self.setFlow(QListView.Flow.LeftToRight)
-        self.setWrapping(True)
-        self.setResizeMode(QListView.ResizeMode.Adjust)
-        self.setMovement(QListView.Movement.Static)
-        # setMovement(Static) desactiva el arrastre: se reactiva, lo gestiona esta clase.
-        self.setDragEnabled(True)
-        self.setAcceptDrops(True)
-        self.viewport().setAcceptDrops(True)
-        self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+        self._top_margin = 8
         self.setSpacing(6)
         self.setUniformItemSizes(True)
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
@@ -610,41 +626,6 @@ class OrganizerView(ThumbnailView):
     def _delete_clicked(self, row: int) -> None:
         self.deleteRequested.emit(self._targets(row))
 
-    def set_box(self, box: int) -> None:
-        box = max(self.MIN_BOX, min(self.MAX_BOX, box))
-        model = self.model()
-        if model is not None and hasattr(model, "renderer"):
-            model.renderer.set_thumbnail_size(box)
-        if box != self.organizer_delegate.box:
-            self.organizer_delegate.box = box
-            self._center()
-            self.scheduleDelayedItemsLayout()
-            self.viewport().update()
-
-    def _center(self) -> None:
-        """Centra la cuadrícula repartiendo el espacio sobrante a ambos lados."""
-        item = self.organizer_delegate.sizeHint(self.viewOptions() if hasattr(self, "viewOptions") else None, QModelIndex())
-        cell = item.width() + self.spacing()
-        scrollbar = self.verticalScrollBar().sizeHint().width()
-        available = max(cell, self.width() - scrollbar - 4)
-        columns = max(1, (available - self.spacing()) // cell)
-        if self.model() is not None:
-            columns = max(1, min(columns, self.model().rowCount()))
-        side = max(0, (available - columns * cell - self.spacing()) // 2)
-        if self.viewportMargins().left() != side:
-            self.setViewportMargins(side, 8, 0, 8)
-
-    def resizeEvent(self, event) -> None:
-        self._center()
-        QListView.resizeEvent(self, event)
-
-    def wheelEvent(self, event) -> None:
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            steps = event.angleDelta().y() / 120
-            self.set_box(int(self.organizer_delegate.box * (1.1 ** steps)))
-            event.accept()
-            return
-        super().wheelEvent(event)
 
     def mouseMoveEvent(self, event) -> None:
         super().mouseMoveEvent(event)
