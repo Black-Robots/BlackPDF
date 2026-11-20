@@ -5019,3 +5019,121 @@ def test_menus_and_list_popups_have_round_corners(qapp, opened):
     container = combo.view().window()
     assert container.grab().toImage().pixelColor(0, 0).alpha() == 0
     combo.hidePopup()
+
+
+def _commit_tree_editor(tree, text: str) -> None:
+    """Escribe en el editor abierto de un árbol y lo confirma, como al pulsar Intro."""
+    from PySide6.QtWidgets import QAbstractItemDelegate, QLineEdit
+
+    # El editor anterior, ya cerrado, tarda un momento en destruirse: vale el que se ve.
+    editors = [e for e in tree.viewport().findChildren(QLineEdit) if e.isVisible()]
+    assert editors, "el nombre debe estar editándose"
+    editor = editors[-1]
+    editor.setText(text)
+    tree.commitData(editor)
+    tree.closeEditor(editor, QAbstractItemDelegate.EndEditHint.NoHint)
+
+
+def test_bookmarks_are_added_renamed_moved_and_removed(qapp, opened, tmp_path):
+    """Marcadores propios: Ctrl+B guarda el sitio que se ve, y el índice se edita y se deshace."""
+    window, tab, _ = opened
+    tree = tab.outline.tree
+    tab.viewer.go_to_page(2, smooth=False)
+    pump(qapp, 0.2)
+    tab.add_bookmark()
+    pump(qapp, 0.5)
+    assert tab.sidebar_switch.value() == "outline", "se abre el índice para ponerle nombre"
+    assert tree.topLevelItemCount() == 1 and tree.topLevelItem(0).text(0) == "Página 3"
+    assert tree.state() == tree.State.EditingState
+    _commit_tree_editor(tree, "  Lo importante ")
+    pump(qapp, 0.2)
+    assert [e[1] for e in tab.document.doc.get_toc()] == ["Lo importante"] and tab.document.is_modified
+
+    # Otro, de una página anterior: queda delante, en orden de lectura.
+    tab.viewer.go_to_page(0, smooth=False)
+    pump(qapp, 0.2)
+    tab.add_bookmark()
+    pump(qapp, 0.3)
+    _commit_tree_editor(tree, "Portada")
+    pump(qapp, 0.2)
+    assert [(e[1], e[2]) for e in tab.document.doc.get_toc()] == [("Portada", 1), ("Lo importante", 3)]
+
+    # Un nombre vacío no vale: se queda el que tenía.
+    tab.outline.rename(tree.topLevelItem(0))
+    pump(qapp, 0.1)
+    _commit_tree_editor(tree, "   ")
+    assert tree.topLevelItem(0).text(0) == "Portada"
+
+    # Arrastrar uno dentro de otro (lo que deja el árbol tras soltar).
+    moved = tree.takeTopLevelItem(1)
+    tree.topLevelItem(0).addChild(moved)
+    tree.arranged.emit()
+    pump(qapp, 0.2)
+    assert [(e[0], e[1]) for e in tab.document.doc.get_toc()] == [(1, "Portada"), (2, "Lo importante")]
+    assert tree.topLevelItem(0).isExpanded() and tree.topLevelItem(0).child(0).text(0) == "Lo importante"
+
+    # Un clic lleva al sitio guardado.
+    tab.viewer.go_to_page(3, smooth=False)
+    pump(qapp, 0.2)
+    tree.itemClicked.emit(tree.topLevelItem(0).child(0), 0)
+    assert wait_until(qapp, lambda: tab.viewer.current_page == 2, 5)
+
+    # Que lleve a otro sitio, y quitarlo con Supr (se va con lo que cuelga de él).
+    tab.viewer.go_to_page(3, smooth=False)
+    pump(qapp, 0.2)
+    tab.outline.retargetRequested.emit(tree.topLevelItem(0).child(0))
+    pump(qapp, 0.2)
+    assert tab.document.doc.get_toc()[1][2] == 4
+    tree.setCurrentItem(tree.topLevelItem(0))
+    QApplication.sendEvent(tree, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Delete, Qt.KeyboardModifier.NoModifier))
+    pump(qapp, 0.2)
+    assert tab.document.doc.get_toc() == [] and tab.outline.empty.isVisible()
+
+    # Todo se deshace, y al guardar los marcadores van en el PDF.
+    tab.document.undo()
+    pump(qapp, 0.3)
+    assert [e[1] for e in tab.document.doc.get_toc()] == ["Portada", "Lo importante"]
+    assert tree.topLevelItemCount() == 1 and tree.topLevelItem(0).childCount() == 1
+    target = tmp_path / "con_marcadores.pdf"
+    tab.document.save(str(target))
+    with pymupdf.open(target) as saved:
+        assert [(e[0], e[1], e[2]) for e in saved.get_toc()] == [(1, "Portada", 1), (2, "Lo importante", 4)]
+
+
+def test_bookmark_takes_the_selected_text_as_its_name(qapp, opened):
+    _, tab, _ = opened
+    tab.viewer.select_page_text(1)
+    pump(qapp, 0.2)
+    tab.add_bookmark()
+    pump(qapp, 0.4)
+    tree = tab.outline.tree
+    assert tree.topLevelItem(0).text(0).startswith("P2 texto de ejemplo")
+    _commit_tree_editor(tree, tree.topLevelItem(0).text(0))
+    entry = tab.document.doc.get_toc(simple=False)[0]
+    assert entry[2] == 2 and 60 < entry[3]["to"].y < 100, "apunta a donde empieza el texto elegido, no al borde"
+
+
+def test_links_and_bookmarks_land_on_the_exact_spot(qapp, window, tmp_path):
+    """Un enlace o un marcador que lleva a mitad de página deja ese sitio arriba, no el principio de la página."""
+    doc = build_pdf(5)
+    doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(60, 80, 300, 150), "page": 2,
+                        "to": pymupdf.Point(0, 500)})
+    doc.set_toc([[1, "A media página", 4, {"kind": pymupdf.LINK_GOTO, "to": pymupdf.Point(0, 420)}]])
+    path = tmp_path / "enlaces.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    viewer = tab.viewer
+    link = viewer.links(0)[0]
+    assert (link.page, round(link.top)) == (2, 500)
+    viewer.follow_link(link)
+    assert wait_until(qapp, lambda: viewer.position()[0] == 2 and abs(viewer.position()[1] - 500) < 40, 5), \
+        viewer.position()
+    assert viewer.position()[1] < 500, "con un poco de aire por encima"
+    assert viewer.go_back()
+    tab.sidebar_switch.set_value("outline")
+    pump(qapp, 0.3)
+    tab.outline.tree.itemClicked.emit(tab.outline.tree.topLevelItem(0), 0)
+    assert wait_until(qapp, lambda: viewer.position()[0] == 3 and abs(viewer.position()[1] - 420) < 40, 5), \
+        viewer.position()

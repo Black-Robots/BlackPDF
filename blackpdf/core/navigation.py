@@ -15,6 +15,12 @@ class OutlineItem:
     """Índice de página base 0, o -1 si el marcador no apunta a una página."""
     level: int
     children: list["OutlineItem"] = field(default_factory=list)
+    index: int = -1
+    """Posición en orden de lectura (la que usan las funciones de `core.outline`)."""
+    top: float = 0.0
+    """Altura visible dentro de la página a la que lleva; 0 = el principio."""
+    open: bool = False
+    """Si el documento pide enseñarlo desplegado."""
 
 
 PANELS_BY_PAGE_MODE = {"UseOutlines": "outline", "UseThumbs": "pages", "UseOC": "layers",
@@ -33,8 +39,18 @@ def get_outline(doc: pymupdf.Document) -> list[OutlineItem]:
     """Árbol de marcadores del documento."""
     roots: list[OutlineItem] = []
     stack: list[OutlineItem] = []
-    for level, title, page, *_ in doc.get_toc(simple=True):
-        item = OutlineItem(title=title.strip() or "-", page=page - 1 if page >= 1 else -1, level=level)
+    for index, (level, title, page, dest) in enumerate(doc.get_toc(simple=False)):
+        number = page - 1 if 1 <= page <= doc.page_count else -1
+        item = OutlineItem(title=title.strip() or "-", page=number, level=level, index=index,
+                           open=dest.get("collapse") is False)
+        to = dest.get("to")
+        if number >= 0 and to is not None:
+            # Los destinos corrientes llegan ya en coordenadas visibles; los que van por nombre, en las del
+            # PDF, y hay que abrir su página para convertirlos: se hace al seguirlos (`outline_top`).
+            if dest.get("kind") == pymupdf.LINK_NAMED:
+                item.top = -1.0
+            elif to[1] == to[1] and to[1] > 0:
+                item.top = float(to[1])
         while stack and stack[-1].level >= level:
             stack.pop()
         if stack:
@@ -43,6 +59,19 @@ def get_outline(doc: pymupdf.Document) -> list[OutlineItem]:
             roots.append(item)
         stack.append(item)
     return roots
+
+
+def outline_top(doc: pymupdf.Document, item: OutlineItem) -> float:
+    """Altura visible dentro de su página a la que lleva el marcador (0 = el principio)."""
+    if item.top >= 0 or item.page < 0:
+        return max(0.0, item.top)
+    from . import outline
+
+    try:
+        toc = doc.get_toc(simple=False)
+        return outline.target_top(doc, item.page, toc[item.index][3])
+    except Exception:
+        return 0.0
 
 
 def search_page(page: pymupdf.Page, query: str, match_case: bool = False, whole_word: bool = False) -> list[pymupdf.Rect]:
@@ -112,20 +141,43 @@ class PageLink:
     """Destino interno (base 0) o -1."""
     uri: str
     """Destino externo o cadena vacía."""
+    top: float = 0.0
+    """Altura visible dentro de la página de destino a la que lleva; 0 = el principio."""
+    left: float = 0.0
+    """Lo mismo en horizontal; 0 = sin indicar."""
+
+
+def _link_target(doc: pymupdf.Document, link: dict) -> tuple[float, float]:
+    """(izquierda, arriba) visibles del destino de un enlace interno de `get_links`; 0 donde no lo dice."""
+    to = link.get("to")
+    if to is None:
+        return 0.0, 0.0
+    point = pymupdf.Point(to)
+    if link.get("kind") == pymupdf.LINK_NAMED:
+        # Los destinos con nombre llegan en coordenadas PDF; los demás, ya en visibles.
+        from . import annotations
+
+        try:
+            point = point * ~annotations.to_pdf_matrix(doc[int(link["page"])])
+        except Exception:
+            return 0.0, 0.0
+    return (point.x if point.x == point.x and point.x > 0 else 0.0,
+            point.y if point.y == point.y and point.y > 0 else 0.0)
 
 
 def page_links(page: pymupdf.Page) -> list[PageLink]:
     matrix = page.rotation_matrix
+    doc = page.parent
     links = []
     for link in page.get_links():
         kind = link.get("kind")
         rect = pymupdf.Rect(link.get("from", pymupdf.Rect())) * matrix
-        if kind == pymupdf.LINK_GOTO and link.get("page", -1) >= 0:
-            links.append(PageLink(rect, int(link["page"]), ""))
+        target = link.get("page", -1)
+        if kind in (pymupdf.LINK_GOTO, pymupdf.LINK_NAMED) and target is not None and 0 <= target < doc.page_count:
+            left, top = _link_target(doc, link)
+            links.append(PageLink(rect, int(target), "", top, left))
         elif kind == pymupdf.LINK_URI and link.get("uri"):
             links.append(PageLink(rect, -1, str(link["uri"])))
-        elif kind == pymupdf.LINK_NAMED and link.get("page", -1) is not None and link.get("page", -1) >= 0:
-            links.append(PageLink(rect, int(link["page"]), ""))
     return links
 
 

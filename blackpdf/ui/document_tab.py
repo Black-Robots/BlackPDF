@@ -644,7 +644,10 @@ class DocumentTab(QWidget):
         self.thumb_model.movePages.connect(self.move_pages)
         self.thumb_model.insertFiles.connect(self.insert_files)
         self.outline = OutlinePanel(self.document, frame)
-        self.outline.pageRequested.connect(lambda p: self.viewer.jump_to_page(p))
+        self.outline.targetRequested.connect(lambda page, top: self.viewer.jump_to_page(page, top or None))
+        self.outline.addRequested.connect(self.add_bookmark)
+        self.outline.retargetRequested.connect(
+            lambda node: self.outline.retarget(node, *self._viewed_place()))
         self.viewer.currentPageChanged.connect(self.outline.set_current_page)
         self.attachments = AttachmentsPanel(self.document, frame)
         self.attachments.openFiles.connect(self.openRequested)
@@ -731,6 +734,40 @@ class DocumentTab(QWidget):
             self.sidebar_button.setChecked(True)
             self._animate_sidebar(self.splitter.sizes()[0], self._sidebar_width)
         self.sidebar_switch.set_value("attachments")
+
+    def show_outline(self) -> None:
+        """Abre el panel lateral en el índice."""
+        if self._organizing:
+            self.set_organize_mode(False)
+        if not self._sidebar_open():
+            settings().sidebar_visible = True
+            self.sidebar_button.setChecked(True)
+            self._animate_sidebar(self.splitter.sizes()[0], self._sidebar_width)
+        self.sidebar_switch.set_value("outline")
+
+    def _viewed_place(self) -> tuple[int, float]:
+        """Página y altura dentro de ella (en puntos visibles) de lo primero que se ve en el visor."""
+        # `position` ya sabe que, en el hueco entre dos páginas, la que se ve es la de abajo.
+        page, top = self.viewer.position()
+        if self.viewer.view_rotation != 0:
+            top = 0.0
+        # Con el principio de la página a la vista, el marcador es de la página entera.
+        return page, (top if top > 12 else 0.0)
+
+    def add_bookmark(self) -> None:
+        """Guarda en el índice el sitio que se está viendo (con el texto seleccionado como nombre, si lo hay)."""
+        if not self.document.page_count:
+            return
+        self.finish_editing()
+        page, top = self._viewed_place()
+        selected = " ".join(self.viewer.selected_text().split()) if self.viewer.has_selection() else ""
+        if selected and len(self.viewer.selection_pages()) == 1:
+            page = self.viewer.selection_pages()[0]
+            words = self.viewer.selected_words(page)
+            top = max(0.0, min(word.rect.y0 for word in words) - 4) if words else top
+        title = selected[:120] or self.tr("Página {0}").format(self.document.page_label(page))
+        self.show_outline()
+        self.outline.add(title, page, top)
 
     def _layers_count_changed(self, count: int) -> None:
         """La pestaña de capas solo aparece en los PDF que las tienen."""
@@ -1042,6 +1079,7 @@ class DocumentTab(QWidget):
             ("Ctrl+C", self.copy),
             ("Ctrl+A", self._select_all),
             ("Ctrl+D", self.show_properties),
+            ("Ctrl+B", self.add_bookmark),
             ("F5", self.present),
             ("F4", self.toggle_sidebar),
             ("Escape", self._escape),

@@ -45,6 +45,8 @@ from .render import TILE, PageRenderer, TileKey
 PX_PER_PT = 96 / 72
 GAP = 16
 MARGIN = 24
+DEST_MARGIN = 16
+"""Aire que queda sobre el sitio al que lleva un enlace o un marcador."""
 SPREAD_GAP = 8
 """Separación entre las dos páginas de un pliego (vista de dos páginas o de libro)."""
 PAGE_LAYOUTS = ("single", "two", "book")
@@ -505,13 +507,15 @@ class PdfViewer(QAbstractScrollArea):
         index = max(0, min(index, len(self._rects) - 1))
         # El principio de esa página (en un pliego, la más baja va centrada en su fila).
         target = self._rects[index].top() - MARGIN / 2 - self._top_inset
-        if y_pt is not None:
+        if y_pt is not None and y_pt > 0.5:
             point = self._content_point(index, QPointF(0, y_pt))
             if self._view_rotation in (90, 270):
                 # Con la vista girada de lado, la altura dentro de la página queda en horizontal.
                 self.horizontalScrollBar().setValue(int(point.x() - self.viewport().width() / 2))
             else:
-                target = point.y() - self.viewport().height() / 4
+                # El destino queda arriba con un poco de aire: el título o la cita a la que lleva un enlace
+                # se lee nada más llegar, sin buscarlo por la página.
+                target = point.y() - self._top_inset - DEST_MARGIN
         self._scroll_to(target, smooth)
         self._current = index
         self.currentPageChanged.emit(index)
@@ -723,7 +727,7 @@ class PdfViewer(QAbstractScrollArea):
 
     def follow_link(self, link: navigation.PageLink) -> None:
         if link.page >= 0:
-            self.jump_to_page(link.page)
+            self.jump_to_page(link.page, link.top or None)
             return
         url = QUrl(link.uri)
         if url.scheme().lower() not in ("http", "https", "mailto"):

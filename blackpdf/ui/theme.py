@@ -244,6 +244,8 @@ def _tint(value: str, alpha: float) -> str:
 def stylesheet(p: Palette) -> str:
     chevron = _write_svg("chevron-down", p.text_muted)
     chevron_up = _write_svg("chevron-up", p.text_muted)
+    branch_closed = _write_svg("chevron-right", p.text_muted)
+    branch_open = chevron
     tab_left = _write_svg("chevron-left", p.text_secondary, 2.6)
     tab_right = _write_svg("chevron-right", p.text_secondary, 2.6)
     tab_left_off = _write_svg("chevron-left", p.text_faint, 2.6)
@@ -517,7 +519,14 @@ QListWidget[role="filelist"] {{
     background: {p.surface_alt}; border: 1px solid {p.border}; border-radius: {r}px; padding: 4px;
 }}
 QListWidget[role="filelist"]::item {{ padding: 8px; margin: 1px 0; }}
+/* Árboles: la fila elegida se pinta solo en el elemento (sin el bloque de color de Qt en la sangría) y los
+   que tienen algo dentro llevan su flecha para desplegar. */
+QTreeView, QTreeWidget {{ show-decoration-selected: 0; }}
 QTreeView::branch {{ background: transparent; }}
+QTreeView::branch:has-children:closed {{ image: url("{branch_closed}"); }}
+QTreeView::branch:has-children:open {{ image: url("{branch_open}"); }}
+/* El nombre que se edita dentro de una fila (un marcador del índice): cabe en la altura de la fila. */
+QAbstractItemView QLineEdit {{ padding: 0 5px; border-radius: {RADIUS_SMALL}px; }}
 QHeaderView::section {{
     background: transparent; color: {p.text_muted}; border: none;
     border-bottom: 1px solid {p.border}; padding: 6px;

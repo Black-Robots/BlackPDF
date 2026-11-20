@@ -17,6 +17,7 @@ Términos de la interfaz tal como ya están traducidos. Si un texto nuevo usa un
 | Panel lateral | Side panel | Painel lateral | Panneau latéral |
 | Páginas | Pages | Páginas | Pages |
 | Índice | Outline | Sumário | Table des matières |
+| Marcador | Bookmark | Marcador | Signet |
 | Etiquetas de página | Page labels | Rótulos de página | Étiquettes de page |
 | Vista dividida | Split view | Vista dividida | Vue partagée |
 | Pantalla completa | Full screen | Tela cheia | Plein écran |

@@ -12,7 +12,8 @@
     --raton x,y             deja el ratón en ese punto (vista previa del sello, cifra de la medida...)
     --dialogo ID            abre el diálogo de esa herramienta (ids de blackpdf/ui/tools.py) y captura solo el diálogo
     --codigo PYTHON         con --dialogo, código que se ejecuta antes de capturar («dialogo» es el diálogo);
-                            con --comparar, «comparacion» es la pestaña de la comparación
+                            con --comparar, «comparacion» es la pestaña de la comparación; sin ninguno de
+                            los dos, «pestana» es la del documento (y «pump(segundos)» deja pasar el tiempo)
     --comparar FILE         compara --pdf (versión anterior) con FILE (la nueva) y captura la ventana
     --desplegable NOMBRE    sellos o escala: abre ese desplegable de la barra de anotación y lo captura
     --claro                 tema claro
@@ -170,6 +171,10 @@ def main() -> int:
                 target = ScalePopup(tab._measure_scale(tab.viewer.current_page), None, bar)
                 target.show_below(bar.scale_button)
             pump(0.5)
+        elif args.codigo:
+            # Para preparar la escena en el visor: añadir un marcador, abrir un menú...
+            exec(args.codigo, {"pestana": tab, "ventana": window, "pump": pump})
+            pump(0.6)
     output = Path(args.salida)
     output.parent.mkdir(parents=True, exist_ok=True)
     target.grab().save(str(output))

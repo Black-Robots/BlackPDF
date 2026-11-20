@@ -776,6 +776,8 @@ class MainWindow(QMainWindow):
                         lambda: tab.attachments.add_files(), keywords="adjuntar incrustar meter archivo"),
                 Command(tr("Comentar esta página"), tr("Comentarios"), "message-square-plus",
                         lambda: (tab.show_comments(), tab.comments.start_page_comment())),
+                Command(tr("Añadir marcador"), tr("Navegación"), "bookmark-plus", tab.add_bookmark,
+                        shortcut_text("Ctrl+B"), keywords="favorito índice guardar página"),
                 Command(tr("Añadir PDF al documento"), tr("Páginas"), "file-plus", tab.add_document_pages),
                 Command(tr("Ver modelos 3D del documento"), tr("Vista"), "box", tab.show_models, keywords="3d u3d prc cad"),
                 Command(tr("Pantalla completa"), tr("Vista"), "expand", self.toggle_fullscreen, "F11"),
