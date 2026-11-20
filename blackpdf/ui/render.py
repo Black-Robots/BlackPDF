@@ -297,6 +297,10 @@ class PageRenderer(QObject):
                 if self._render_tile(key, scale):
                     done_tiles.add(key.page)
             else:
+                if done_tiles:
+                    # Lo que se ve ya está dibujado: que se pinte antes de ponerse con las miniaturas (la de un
+                    # escaneado son 50 ms más de espera para ver nítida la página).
+                    break
                 index, night, _ = self._thumb_queue.pop(0)
                 image = self._thumbs.get((index, night))
                 if (image is not None and self._thumbnail_fresh(image)) or index >= count:

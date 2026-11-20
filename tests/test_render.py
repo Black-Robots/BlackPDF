@@ -246,3 +246,20 @@ def test_renderer_forgets_the_images_of_a_changed_page(qapp):
     assert set(renderer._images) == {1}, "la lista de dibujo de la página 1 ya no vale: sus imágenes tampoco"
     renderer.release()
     assert not renderer._images and not renderer._lists
+
+
+def test_finished_tiles_are_painted_before_any_thumbnail_starts(qapp):
+    """La tanda que termina las teselas no sigue con las miniaturas: primero se ve la página nítida."""
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 100), "solo texto")
+    _model, renderer = _renderer(doc)
+    events = []
+    renderer.tileReady.connect(lambda page: events.append("tesela"))
+    renderer.thumbReady.connect(lambda page: events.append("miniatura"))
+    renderer.request_thumbnail(0)
+    keys = _request_page(renderer, 1.0)
+    renderer._work()
+    assert all(renderer.tile(key) is not None for key in keys), "unas teselas de texto caben en una tanda"
+    assert renderer.thumbnail(0) is None and events == ["tesela"]
+    renderer._work()
+    assert renderer.thumbnail(0) is not None and events == ["tesela", "miniatura"]
