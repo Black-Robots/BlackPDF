@@ -168,7 +168,7 @@ def place_for(doc: pymupdf.Document, page: int, y: float = 0.0) -> Place:
     for index, (_level, _title, number, dest) in enumerate(toc):
         if number < 1:
             continue
-        if number - 1 < page or (number - 1 == page and _top(doc, number - 1, dest) <= y + SAME_PLACE):
+        if number - 1 < page or (number - 1 == page and _top(doc, dest) <= y + SAME_PLACE):
             last = index
     if last < 0:
         return Place(0, 1)
@@ -178,24 +178,11 @@ def place_for(doc: pymupdf.Document, page: int, y: float = 0.0) -> Place:
     return Place(last + 1, level)
 
 
-def _top(doc: pymupdf.Document, page: int, dest: dict) -> float:
+def _top(doc: pymupdf.Document, dest: dict) -> float:
     """Altura visible a la que apunta un destino de `get_toc(simple=False)`; 0 si no dice ninguna."""
-    to = dest.get("to")
-    if to is None:
-        return 0.0
-    point = pymupdf.Point(to)
-    if dest.get("kind") == pymupdf.LINK_NAMED:
-        # Los destinos con nombre llegan en coordenadas PDF; los demás, ya en visibles.
-        point = point * ~annotations.to_pdf_matrix(doc[page])
-    return point.y if point.y == point.y and point.y > 0 else 0.0
+    from .navigation import target_point
 
-
-def target_top(doc: pymupdf.Document, page: int, dest: dict) -> float:
-    """Altura visible dentro de la página a la que lleva un marcador (para saltar justo ahí)."""
-    try:
-        return _top(doc, page, dest)
-    except Exception:
-        return 0.0
+    return target_point(doc, dest)[1]
 
 
 def add(doc: pymupdf.Document, title: str, page: int, y: float | None = None, place: Place | None = None) -> int:

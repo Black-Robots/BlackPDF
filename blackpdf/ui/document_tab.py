@@ -760,11 +760,13 @@ class DocumentTab(QWidget):
             return
         self.finish_editing()
         page, top = self._viewed_place()
-        selected = " ".join(self.viewer.selected_text().split()) if self.viewer.has_selection() else ""
-        if selected and len(self.viewer.selection_pages()) == 1:
-            page = self.viewer.selection_pages()[0]
-            words = self.viewer.selected_words(page)
-            top = max(0.0, min(word.rect.y0 for word in words) - 4) if words else top
+        selected = ""
+        if self.viewer.has_selection():
+            # El marcador es de donde empieza lo seleccionado, y se llama como eso (aunque siga en otras páginas).
+            first, words = self.viewer.selection()
+            selected = " ".join(" ".join(word.text for word in words).split())
+            if selected:
+                page, top = first, max(0.0, min(word.rect.y0 for word in words) - 4)
         title = selected[:120] or self.tr("Página {0}").format(self.document.page_label(page))
         self.show_outline()
         self.outline.add(title, page, top)

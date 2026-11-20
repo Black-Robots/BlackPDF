@@ -5137,3 +5137,61 @@ def test_links_and_bookmarks_land_on_the_exact_spot(qapp, window, tmp_path):
     tab.outline.tree.itemClicked.emit(tab.outline.tree.topLevelItem(0), 0)
     assert wait_until(qapp, lambda: viewer.position()[0] == 3 and abs(viewer.position()[1] - 420) < 40, 5), \
         viewer.position()
+
+
+def test_bookmark_editing_keeps_names_and_folding(qapp, window, tmp_path):
+    """Lo que encontró la revisión: otro Ctrl+B mientras se escribe un nombre no lo pierde, y arrastrar un
+    marcador no despliega las ramas que estaban plegadas."""
+    doc = build_pdf(6)
+    doc.set_toc([[1, "Uno", 1], [2, "Uno.a", 2], [1, "Dos", 3], [2, "Dos.a", 4], [1, "Tres", 5]])
+    path = tmp_path / "indice.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    tab.show_outline()
+    pump(qapp, 0.4)
+    tree = tab.outline.tree
+    tree.expandAll()
+    tree.collapseItem(tree.topLevelItem(1))  # «Dos», plegado a mano
+
+    # Arrastrar «Tres» al principio: «Dos» sigue plegado y «Uno», desplegado.
+    moved = tree.takeTopLevelItem(2)
+    tree.insertTopLevelItem(0, moved)
+    tree.arranged.emit()
+    pump(qapp, 0.2)
+    assert [tree.topLevelItem(i).text(0) for i in range(3)] == ["Tres", "Uno", "Dos"]
+    assert tree.topLevelItem(1).isExpanded() and not tree.topLevelItem(2).isExpanded()
+
+    # Renombrar una rama plegada no la despliega (se recuerda por su objeto, no por su nombre).
+    tab.outline.rename(tree.topLevelItem(2))
+    pump(qapp, 0.1)
+    _commit_tree_editor(tree, "Segundo")
+    pump(qapp, 0.2)
+    assert tree.topLevelItem(2).text(0) == "Segundo" and not tree.topLevelItem(2).isExpanded()
+
+    # Ctrl+B dos veces seguidas: el nombre que se estaba escribiendo se queda.
+    from PySide6.QtWidgets import QLineEdit
+
+    tab.viewer.go_to_page(5, smooth=False)
+    pump(qapp, 0.2)
+    tab.add_bookmark()
+    pump(qapp, 0.3)
+    editor = [e for e in tree.viewport().findChildren(QLineEdit) if e.isVisible()][-1]
+    editor.setText("Mi sitio")
+    tab.add_bookmark()
+    pump(qapp, 0.3)
+    titles = [entry[1] for entry in tab.document.doc.get_toc()]
+    assert "Mi sitio" in titles and titles.count("Página 6") == 1, titles
+    _commit_tree_editor(tree, "Otro sitio")
+    assert [entry[1] for entry in tab.document.doc.get_toc()].count("Otro sitio") == 1
+
+    # Con texto seleccionado en varias páginas, el marcador es de donde empieza la selección.
+    tab.viewer.go_to_page(5, smooth=False)
+    tab.viewer.set_selection_range((1, 0), (2, 1))
+    pump(qapp, 0.2)
+    tab.add_bookmark()
+    pump(qapp, 0.3)
+    _commit_tree_editor(tree, tree.currentItem().text(0))
+    entry = next(e for e in tab.document.doc.get_toc() if e[1].startswith("P2"))
+    assert entry[2] == 2, "apunta a la página donde empieza lo seleccionado, no a la que se ve"

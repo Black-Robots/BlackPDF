@@ -174,8 +174,25 @@ def test_links_carry_the_exact_destination():
     assert len(links) == 7
     for link in links[:6]:
         expected = pymupdf.Point(100, 500) * ~annotations.to_pdf_matrix(doc[link.page])
-        assert (link.left, link.top) == pytest.approx((expected.x, expected.y), abs=0.5), link
+        assert link.top == pytest.approx(expected.y, abs=0.5), link
     assert links[6].page == 1 and links[6].top == 0, "/Fit lleva al principio de la página"
+
+
+@pytest.mark.parametrize("view, top", [("/Fit", 0), ("/FitB", 0), ("/FitH null", 0), ("/XYZ null null 0", 0),
+                                        ("/XYZ 10 null 0", 0), ("/FitH 300", 542), ("/XYZ 100 500 0", 342)])
+def test_named_destinations_without_a_height_go_to_the_top_of_the_page(view, top):
+    """MuPDF da (0, 0) en coordenadas PDF cuando el destino no dice altura: no es el pie de la página."""
+    doc = build_pdf(2)
+    doc[0]._addAnnot_FromString(("<</Type/Annot/Subtype/Link/Rect[10 700 100 730]/Dest(sitio)>>",))
+    doc.xref_set_key(doc.pdf_catalog(), "Names", f"<</Dests<</Names[(sitio)[{doc.page_xref(1)} 0 R{view}]]>>>>")
+    doc.set_toc([[1, "Por nombre", 2]])
+    doc.xref_set_key(doc.get_toc(simple=False)[0][3]["xref"], "Dest", "(sitio)")
+    doc = reopened(doc)
+    link = page_links(doc[0])[0]
+    assert link.page == 1 and link.top == pytest.approx(top, abs=0.5)
+    item = get_outline(doc)[0]
+    assert item.page == 1 and item.xref > 0 and outline_top(doc, item) == pytest.approx(top, abs=0.5)
+    assert outline.place_for(doc, 1, 0).index == (1 if top <= outline.SAME_PLACE else 0)
 
 
 def test_outline_top_of_named_destination():

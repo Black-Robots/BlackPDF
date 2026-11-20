@@ -5,8 +5,10 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
+    QAbstractItemDelegate,
     QAbstractItemView,
     QLabel,
+    QLineEdit,
     QMenu,
     QStackedLayout,
     QStyledItemDelegate,
@@ -20,6 +22,7 @@ from ..core import outline as core_outline
 from ..core.navigation import OutlineItem, get_outline, outline_top
 from . import icons
 from .document import PdfDocument
+from .errors import show_error
 from .widgets import Button
 
 INDEX_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -44,7 +47,7 @@ class OutlineTree(QTreeWidget):
         self.arranged.emit()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.state() != self.State.EditingState:
+        if event.key() == Qt.Key.Key_Delete and self.state() != self.State.EditingState:
             self.removeRequested.emit()
             return
         super().keyPressEvent(event)
@@ -99,7 +102,7 @@ class OutlinePanel(QWidget):
         self._nodes: list[tuple[int, QTreeWidgetItem]] = []
         """Marcadores en orden de lectura con su página, para saber en qué capítulo se está."""
         self._page = 0
-        self._closed: set[tuple] | None = None
+        self._closed: set | None = None
         """Marcadores que el usuario tiene plegados (None hasta que se dibuja el árbol por primera vez)."""
         document.changed.connect(self._mark_dirty)
 
@@ -120,15 +123,17 @@ class OutlinePanel(QWidget):
         return len(self._nodes)
 
     @staticmethod
-    def _key(node: QTreeWidgetItem) -> tuple:
-        """Algo que distinga al marcador aunque cambie de posición al editar el índice."""
+    def _key(node: QTreeWidgetItem):
+        """Algo que distinga al marcador aunque cambie de sitio o de nombre al editar el índice: su objeto."""
         item: OutlineItem = node.data(0, ITEM_ROLE)
-        return item.title, item.page, item.level
+        return item.xref or (item.title, item.page, item.level)
 
     def _remember_folding(self) -> None:
         if not self._nodes:
             return
-        self._closed = {self._key(node) for _page, node in self._nodes if node.childCount() and not node.isExpanded()}
+        # Solo los que ya tenían algo dentro: uno que acaba de recibir un marcador arrastrado se enseña desplegado.
+        self._closed = {self._key(node) for _page, node in self._nodes
+                        if node.childCount() and not node.isExpanded() and node.data(0, ITEM_ROLE).children}
 
     def refresh(self, select: int | None = None) -> None:
         """Vuelve a leer el índice. `select` es la posición del marcador que debe quedar elegido."""
@@ -204,13 +209,24 @@ class OutlinePanel(QWidget):
         """Aplica el cambio al índice (se puede deshacer). Las páginas no cambian: no hay nada que redibujar."""
         try:
             self.document.edit(label, operation, pages=[])
-        except Exception:
+        except Exception as exc:
             self.refresh()
+            show_error(self.window(), exc, "Índice")
             return False
         return True
 
+    def finish_editing(self) -> None:
+        """Da por bueno el nombre que se esté escribiendo, como al pulsar Intro."""
+        if self.tree.state() != self.tree.State.EditingState:
+            return
+        editors = [editor for editor in self.tree.viewport().findChildren(QLineEdit) if editor.isVisible()]
+        if editors:
+            self.tree.commitData(editors[-1])
+            self.tree.closeEditor(editors[-1], QAbstractItemDelegate.EndEditHint.NoHint)
+
     def add(self, title: str, page: int, top: float) -> None:
         """Añade un marcador hacia ese sitio y lo deja listo para escribirle el nombre."""
+        self.finish_editing()  # otro Ctrl+B mientras se escribía un nombre: ese nombre no se pierde
         added: list[int] = []
         if not self._edit(self.tr("Añadir marcador"),
                           lambda doc: added.append(core_outline.add(doc, title, page, top))):
@@ -277,6 +293,7 @@ class OutlinePanel(QWidget):
         before = [(node.data(0, INDEX_ROLE), node.data(0, ITEM_ROLE).level) for _page, node in self._nodes]
         if order == before:
             return
+        self._remember_folding()  # antes de dar el árbol por viejo: lo plegado a mano sigue plegado
         moved = self.tree.currentItem()
         moved_index = moved.data(0, INDEX_ROLE) if moved is not None else None
         position = next((new for new, (old, _level) in enumerate(order) if old == moved_index), None)
