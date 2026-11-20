@@ -18,6 +18,7 @@ import pymupdf
 from PySide6.QtCore import QObject, QRect, QTimer, Signal
 from PySide6.QtGui import QColor, QImage
 
+from ..core import rendering
 from . import theme
 from .document import PdfDocument
 
@@ -32,6 +33,8 @@ MAX_TILE_BYTES = 320 * 1024 * 1024
 MAX_DISPLAY_LISTS = 32
 MAX_THUMBS = 600
 SLICE_SECONDS = 0.012
+DECODE_NOTICEABLE = 0.004
+"""Descomprimir una imagen grande que ha tardado más que esto cuenta como un trabajo: se mira el reloj antes de seguir."""
 
 
 @dataclass(frozen=True)
@@ -93,6 +96,11 @@ class PageRenderer(QObject):
         self._tiles: OrderedDict[TileKey, Tile] = OrderedDict()
         self._tile_bytes = 0
         self._lists: OrderedDict[int, pymupdf.DisplayList] = OrderedDict()
+        self._images: OrderedDict[int, tuple[pymupdf.DisplayList, list[rendering.PlacedImage], dict[int, bool]]] = \
+            OrderedDict()
+        """Las imágenes grandes de cada página (de su lista de dibujo) y si, a cada escala, caben enteras en la caché."""
+        self._decoding: tuple[TileKey | None, set[int]] = (None, set())
+        """La tesela que se está preparando y las imágenes suyas que ya se han descomprimido (una vez cada una)."""
         self._thumbs: OrderedDict[tuple[int, bool], QImage] = OrderedDict()
         self._tile_queue: list[tuple[TileKey, float]] = []
         self._thumb_queue: list[tuple[int, bool, float]] = []
@@ -114,6 +122,7 @@ class PageRenderer(QObject):
     # ---------- caché ----------
     def _drop_lists(self) -> None:
         self._lists.clear()
+        self._images.clear()
         self._preview_lists.clear()
 
     def _retire_tiles(self, pages: set[int] | None) -> None:
@@ -129,15 +138,13 @@ class PageRenderer(QObject):
         self._tiles.clear()
         self._tile_bytes = 0
         self._stale.clear()
-        self._lists.clear()
-        self._preview_lists.clear()
+        self._drop_lists()
         self._tile_queue.clear()
 
     def invalidate(self, pages=None) -> None:
         if pages is None:
             self._retire_tiles(None)
-            self._lists.clear()
-            self._preview_lists.clear()
+            self._drop_lists()
             self._thumbs.clear()
             self._thumb_bytes = 0
         else:
@@ -145,6 +152,7 @@ class PageRenderer(QObject):
             self._retire_tiles(targets)
             for page in targets:
                 self._lists.pop(page, None)
+                self._images.pop(page, None)
                 self._preview_lists.pop(page, None)
             for key in [k for k in self._thumbs if k[0] in targets]:
                 self._thumb_bytes -= self._thumbs.pop(key).sizeInBytes()
@@ -159,6 +167,7 @@ class PageRenderer(QObject):
         """
         self._preview = builder
         self._preview_lists.clear()
+        self._images.clear()
         self._retire_tiles(None)
         self._tile_queue.clear()
 
@@ -206,7 +215,7 @@ class PageRenderer(QObject):
         dl = self._model.doc[index].get_displaylist(annots=True)
         self._lists[index] = dl
         while len(self._lists) > MAX_DISPLAY_LISTS:
-            self._lists.popitem(last=False)
+            self._images.pop(self._lists.popitem(last=False)[0], None)
         return dl
 
     # ---------- consultas ----------
@@ -281,6 +290,10 @@ class PageRenderer(QObject):
                 key, scale = self._tile_queue.pop(0)
                 if key in self._tiles or key.page >= count:
                     continue
+                if self._decode_image(key, scale):
+                    # Descomprimir una foto ya es un rato: la tesela, después de mirar el reloj.
+                    self._tile_queue.insert(0, (key, scale))
+                    continue
                 if self._render_tile(key, scale):
                     done_tiles.add(key.page)
             else:
@@ -323,15 +336,58 @@ class PageRenderer(QObject):
             self._preview_lists.move_to_end(index)
         return entry[1] if entry[1] is not None else self._display_list(index)
 
+    @staticmethod
+    def _tile_clip(key: TileKey, scale: float, bounds: pymupdf.Rect) -> pymupdf.Rect:
+        x0 = key.tx * TILE / scale
+        y0 = key.ty * TILE / scale
+        return pymupdf.Rect(x0, y0, x0 + TILE / scale, y0 + TILE / scale) & bounds
+
+    def _decode_image(self, key: TileKey, scale: float) -> bool:
+        """Antes de pintar la tesela, deja descomprimida entera una de las imágenes grandes que toca.
+
+        MuPDF descomprime de cada imagen solo la franja de la tesela, y un JPEG no se puede descomprimir a
+        trozos: en un libro escaneado descomprimía la foto de la página una vez por tesela (seis teselas,
+        seis veces). Con la imagen entera en su caché, todas las teselas la aprovechan.
+        True si ha tardado: la tesela queda para la siguiente vuelta.
+        """
+        try:
+            dl = self._tile_list(key.page)
+        except Exception:
+            return False
+        entry = self._images.get(key.page)
+        if entry is None or entry[0] is not dl:
+            entry = (dl, rendering.placed_images(dl), {})
+            self._images[key.page] = entry
+            while len(self._images) > MAX_DISPLAY_LISTS:
+                self._images.popitem(last=False)
+        _, images, fits = entry
+        if not images:
+            return False
+        if key.scale not in fits:
+            fits[key.scale] = rendering.fits_cache(images, scale)
+        if not fits[key.scale]:
+            return False  # no cabrían enteras: como siempre, franja a franja
+        clip = self._tile_clip(key, scale, dl.rect)
+        if self._decoding[0] != key:
+            self._decoding = (key, set())
+        tried = self._decoding[1]
+        for number, placed in enumerate(images):
+            if number in tried or not placed.rect.intersects(clip):
+                continue
+            # Una sola vez por tesela: si la caché de MuPDF no la guardara, la tesela se pinta igualmente.
+            tried.add(number)
+            start = time.perf_counter()
+            rendering.decode_whole(placed, scale)
+            if time.perf_counter() - start > DECODE_NOTICEABLE:
+                return True
+        return False
+
     def _render_tile(self, key: TileKey, scale: float) -> bool:
         try:
             dl = self._tile_list(key.page)
         except Exception:
             return False
-        bounds = dl.rect
-        x0 = key.tx * TILE / scale
-        y0 = key.ty * TILE / scale
-        clip = pymupdf.Rect(x0, y0, x0 + TILE / scale, y0 + TILE / scale) & bounds
+        clip = self._tile_clip(key, scale, dl.rect)
         if clip.is_empty:
             return False
         try:
