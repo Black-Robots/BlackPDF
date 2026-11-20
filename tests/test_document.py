@@ -118,6 +118,17 @@ def test_incremental_update_refuses_damaged_original():
         incremental_update(doc, damaged)
 
 
+def test_incremental_update_refuses_a_file_with_data_before_the_header():
+    """Con basura delante de «%PDF-» MuPDF abre el archivo sin repararlo, pero la revisión que añade sale con
+    la tabla de objetos rota: no se escribe encima de un PDF firmado algo que haya que reparar."""
+    data = b"correo reenviado\r\n" * 20 + build_pdf(2).tobytes(garbage=3)
+    assert not pymupdf.open(stream=data, filetype="pdf").is_repaired, "si lo reparase, ya se negaba antes"
+    doc = open_pdf(data)
+    doc[0].add_text_annot((100, 100), "Nota")
+    with pytest.raises(IncrementalSaveError):
+        incremental_update(doc, data)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="permisos POSIX")
 def test_save_is_atomic_and_keeps_permissions(make_pdf):
     path = make_pdf(pages=2)

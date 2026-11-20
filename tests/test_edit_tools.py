@@ -184,6 +184,23 @@ def test_resize_to_a4_keeps_content_and_rotation(tmp_path):
     assert (y1 - y0) > (x1 - x0), "el texto girado sigue viéndose girado"
 
 
+@pytest.mark.parametrize("box", ["[0 0 0 0]", "[0 0 null null]", "[(a)(b)(c)(d)]"])
+def test_resize_keeps_the_content_of_a_page_with_a_broken_mediabox(tmp_path, box):
+    """Una /MediaBox sin superficie: MuPDF enseña la página como Carta; redimensionada salía en blanco."""
+    doc = _blank(612, 792)
+    doc[0].insert_text((72, 100), "CONTENIDO", fontsize=24)
+    doc.xref_set_key(doc[0].xref, "MediaBox", box)
+    source = tmp_path / "caja.pdf"
+    doc.save(source)
+    shown = pymupdf.open(source)[0]
+    assert (shown.rect.width, shown.rect.height) == (612, 792) and "CONTENIDO" in shown.get_text()
+    output = tmp_path / "a4.pdf"
+    resize_pdf(source, output, "A4")
+    page = pymupdf.open(output)[0]
+    assert "CONTENIDO" in page.get_text()
+    assert dark_bbox(page) is not None, "la página se sigue viendo"
+
+
 def test_resize_letter_portrait(make_pdf, tmp_path):
     output = tmp_path / "carta.pdf"
     resize_pdf(make_pdf(pages=1, size=(300, 300)), output, "letter", "portrait")

@@ -280,6 +280,10 @@ def incremental_update(doc: pymupdf.Document, base: bytes, password: str | None 
     """
     from pymupdf import mupdf
 
+    if not base.startswith(b"%PDF-"):
+        # Con algo delante de la cabecera, las posiciones del original cuentan desde «%PDF-» y las de la revisión
+        # desde el principio del archivo: MuPDF lo abre sin reparar, pero lo que escribe sale con la tabla rota.
+        raise IncrementalSaveError("hay datos antes de la cabecera")
     target = pymupdf.open(stream=base, filetype="pdf")
     try:
         if target.needs_pass and not target.authenticate(password or ""):
@@ -324,7 +328,21 @@ def incremental_update(doc: pymupdf.Document, base: bytes, password: str | None 
         target.close()
     if not data.startswith(base):
         raise IncrementalSaveError("la revisión no se añadió al final")
+    _check_revision(data, password)
     return data
+
+
+def _check_revision(data: bytes, password: str | None) -> None:
+    """Lo que se va a escribir encima de un archivo firmado se tiene que poder abrir tal cual, sin reparar."""
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as written:
+            if written.needs_pass:
+                written.authenticate(password or "")
+            damaged = written.is_repaired or written.page_count < 1
+    except Exception as exc:
+        raise IncrementalSaveError(str(exc)) from exc
+    if damaged:
+        raise IncrementalSaveError("la revisión deja el archivo dañado")
 
 
 def save_incremental(doc: pymupdf.Document, base: bytes, target: str | os.PathLike,

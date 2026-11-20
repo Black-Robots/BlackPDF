@@ -169,6 +169,18 @@ def target_size(paper: str, orientation: str, width: float, height: float) -> tu
     return (long, short) if landscape else (short, long)
 
 
+def _write_shown_mediabox(page: pymupdf.Page) -> None:
+    """Una /MediaBox sin superficie o que no son cuatro números («[0 0 0 0]»): MuPDF enseña la página como Carta,
+    pero `show_pdf_page` recorta con la caja escrita y la página saldría en blanco. Se escribe la que se ve."""
+    from pymupdf import mupdf
+
+    written = mupdf.pdf_to_rect(
+        mupdf.pdf_dict_get_inheritable(pymupdf._as_pdf_page(page).obj(), pymupdf.PDF_NAME("MediaBox")))
+    if mupdf.fz_is_empty_rect(written) or mupdf.fz_is_infinite_rect(written):
+        box = page.mediabox
+        page.parent.xref_set_key(page.xref, "MediaBox", f"[{box.x0:g} {box.y0:g} {box.x1:g} {box.y1:g}]")
+
+
 def resize_document(
     doc: pymupdf.Document,
     paper: str,
@@ -187,6 +199,7 @@ def resize_document(
         sizes = [(page.rect.width, page.rect.height) for page in src]
         src.bake()
         for page in src:
+            _write_shown_mediabox(page)
             if page.rotation:
                 page.remove_rotation()
         out = pymupdf.open()
