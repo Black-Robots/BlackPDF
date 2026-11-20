@@ -419,7 +419,7 @@ class CommentsPanel(QWidget):
         self._refresh_timer = QTimer(self)
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.setInterval(120)
-        self._refresh_timer.timeout.connect(self.refresh)
+        self._refresh_timer.timeout.connect(self._refresh_if_shown)
         document.changed.connect(self._on_changed)
         # Método (no lambda): Qt lo desconecta solo cuando se destruye el panel.
         theme.manager().changed.connect(self._on_theme_changed)
@@ -449,12 +449,18 @@ class CommentsPanel(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         if self._dirty and self._shown():
-            self.refresh()
+            # Un momento después, no ya: al abrirse la pestaña el panel aún no tiene su ancho (cerrado es 0), y
+            # hacer aquí la lista retrasaba la primera página (más de 3 s con cientos de comentarios) para nada.
+            self._refresh_timer.start()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if self._dirty and self._shown():
             self._refresh_timer.start()
+
+    def _refresh_if_shown(self) -> None:
+        if self._dirty and self._shown():
+            self.refresh()
 
     def refresh(self) -> None:
         self._refresh_timer.stop()
