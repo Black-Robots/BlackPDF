@@ -154,6 +154,48 @@ def test_saving_through_a_symlink_updates_the_real_file(make_pdf, tmp_path):
     assert page_labels(real) == ["P2"], "y el archivo real tiene los cambios"
 
 
+@pytest.mark.skipif(os.name == "nt", reason="el tamaño de la pila se fija con rlimit")
+def test_saving_a_long_chain_of_bookmarks_does_not_overflow_the_stack(tmp_path):
+    """Al guardar, MuPDF recorre de forma recursiva los marcadores de un mismo nivel (enlazados uno tras otro): con
+    20 000 y la pila de 1 MB del hilo principal en Windows, el programa se cerraba a medio guardar."""
+    import resource
+    import subprocess
+    import sys
+
+    output = tmp_path / "marcadores.pdf"
+    code = (
+        "import sys, pymupdf\n"
+        "from blackpdf.core.document import open_pdf, save_pdf\n"
+        "doc = pymupdf.open()\n"
+        "doc.new_page()\n"
+        "doc.set_toc([[1, f'Entrada {i}', 1] for i in range(20000)])\n"
+        "save_pdf(open_pdf(doc.tobytes()), sys.argv[1], garbage=1)\n"
+    )
+    megabyte = 1024 * 1024
+    done = subprocess.run([sys.executable, "-c", code, str(output)], capture_output=True, timeout=120,
+                          preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_STACK, (megabyte, megabyte)))
+    assert done.returncode == 0, done.stderr.decode(errors="replace")[-400:]
+    saved = pymupdf.open(output)
+    assert len(saved.get_toc()) == 20000 and not saved.is_repaired
+
+
+def test_deep_stack_returns_the_value_and_raises_in_the_caller():
+    from blackpdf.core.document import with_deep_stack
+
+    assert with_deep_stack(lambda: 6 * 7) == 42
+    with pytest.raises(ZeroDivisionError):
+        with_deep_stack(lambda: 1 / 0)
+
+
+def test_saving_from_the_window_skips_the_slow_deduplication_in_huge_documents(monkeypatch):
+    from blackpdf.core import document
+
+    doc = build_pdf(2)
+    assert document.interactive_garbage(doc) == 3
+    monkeypatch.setattr(document, "INTERACTIVE_DEDUP_OBJECTS", doc.xref_length() - 1)
+    assert document.interactive_garbage(doc) == 2, "comparar cada objeto con todos tarda minutos con 40 000"
+
+
 def test_a_pdf_without_extension_is_recognised(make_pdf, tmp_path):
     from blackpdf.core.document import is_pdf_file
 
@@ -346,22 +388,3 @@ def test_the_unlocked_copy_of_the_open_document_is_protected_again(make_pdf, tmp
     assert pymupdf.open(out).needs_pass
     rotate_pdf(build_pdf(2).tobytes(), out, 90)
     assert not pymupdf.open(out).needs_pass
-
-
-def test_saving_a_large_document_skips_the_slow_duplicate_search(tmp_path, monkeypatch):
-    """Fundir objetos repetidos es cuadrático: en documentos grandes no se hace al guardar."""
-    from blackpdf.core import document
-
-    doc = build_pdf(4)
-    assert document.save_cleanup(doc) == 3
-    used = []
-    real_save = pymupdf.Document.save
-    monkeypatch.setattr(pymupdf.Document, "save", lambda self, *a, **k: (used.append(k.get("garbage")), real_save(self, *a, **k))[1])
-    document.save_pdf(doc, tmp_path / "corriente.pdf")
-    monkeypatch.setattr(document, "DEDUP_UP_TO", doc.xref_length() - 1)
-    assert document.save_cleanup(doc) == 2
-    path = document.save_pdf(doc, tmp_path / "grande.pdf")
-    document.save_pdf(doc, tmp_path / "pedido.pdf", garbage=4)
-    assert used == [3, 2, 4], "lo que pide una herramienta se respeta"
-    with pymupdf.open(path) as saved:
-        assert saved.page_count == 4 and "P4" in saved[3].get_text()

@@ -66,3 +66,29 @@ def test_reads_utf16_prefix_written_by_other_programs():
     nums = "0<</S/D/P<FEFF0041007000E90020>>>1<</P(Ap\\351ndice )/S/R/St 4>>"
     doc.xref_set_key(doc.pdf_catalog(), "PageLabels", f"<</Kids[<</Nums[{nums}]>>]>>")
     assert pl.page_labels(doc) == ["Apé 1", "Apéndice IV"]
+
+
+def test_a_label_tree_that_loops_is_read_once():
+    """Dos /Kids que vuelven al mismo nodo: con solo el tope de profundidad eran 2^32 visitas (la ventana se
+    quedaba parada al abrir el PDF)."""
+    doc = _doc(3)
+    x = doc.get_new_xref()
+    doc.update_object(x, f"<</Nums[0<</S/r>>]/Kids[{x} 0 R {x} 0 R]>>")
+    doc.xref_set_key(doc.pdf_catalog(), "PageLabels", f"{x} 0 R")
+    assert pl.read_rules(doc) == [pl.LabelRule(0, "r")]
+    # Al abrirlo con BlackPDF esas etiquetas se quitan: MuPDF se caía con ellas al insertar o borrar páginas.
+    from blackpdf.core.document import open_pdf
+
+    opened = open_pdf(doc.tobytes())
+    assert opened.xref_get_key(opened.pdf_catalog(), "PageLabels")[0] == "null" and pl.page_labels(opened) is None
+
+
+def test_absurd_label_numbers_and_prefixes_stay_short():
+    """«/St 2000000000» en romanos eran dos millones de emes por página; en letras, 76 millones de veces la misma."""
+    assert pl.format_number("R", 3999) == "MMMCMXCIX" and pl.format_number("a", 27) == "aa"
+    assert pl.format_number("R", 2_000_000_000) == "2000000000"
+    assert pl.format_number("a", 2_000_000_000) == "2000000000"
+    doc = _doc(2)
+    doc.xref_set_key(doc.pdf_catalog(), "PageLabels", f"<</Nums[0<</S/A/St 2000000000/P({'x' * 5000})>>]>>")
+    labels = pl.page_labels(doc)
+    assert labels == ["x" * pl.MAX_PREFIX + "2000000000", "x" * pl.MAX_PREFIX + "2000000001"]

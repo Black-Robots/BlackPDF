@@ -196,3 +196,72 @@ def test_moving_pages_keeps_attachments_form_labels_and_the_rest_of_the_catalog(
     assert [p.get_label() for p in saved] == ["A-1", "A-2", "A-3"]
     assert saved.xref_get_key(saved.pdf_catalog(), "Lang") == ("string", "es-ES")
     assert page_labels(saved) == ["P1", "P2", "P3"]
+
+
+_HOSTILE = {
+    # /PageLabels cuyo /Kids vuelve a sí mismo: MuPDF lo recorría sin fin al insertar o borrar una página.
+    "labels": """
+x = doc.get_new_xref()
+doc.update_object(x, f"<</Kids[{x} 0 R {x} 0 R]>>")
+doc.xref_set_key(doc.pdf_catalog(), "PageLabels", f"{x} 0 R")
+""",
+    # La raíz del árbol de páginas con /Parent (ella misma).
+    "pages_parent": """
+x = int(doc.xref_get_key(doc.pdf_catalog(), "Pages")[1].split()[0])
+doc.xref_set_key(x, "Parent", f"{x} 0 R")
+""",
+    # Campos de formulario cuyo /Kids vuelve a un campo anterior.
+    "field_kids": """
+a, b, w = doc.get_new_xref(), doc.get_new_xref(), doc.get_new_xref()
+doc.update_object(a, f"<</T(a)/Kids[{b} 0 R]>>")
+doc.update_object(b, f"<</T(b)/Parent {a} 0 R/Kids[{a} 0 R {w} 0 R]>>")
+doc.update_object(w, f"<</Type/Annot/Subtype/Widget/Rect[72 600 300 630]/FT/Tx/T(c)/Parent {b} 0 R>>")
+doc.xref_set_key(doc[0].xref, "Annots", f"[{w} 0 R]")
+doc.xref_set_key(doc.pdf_catalog(), "AcroForm", f"<</Fields[{a} 0 R]>>")
+""",
+    # Un campo suelto (ni siquiera hay /AcroForm) cuyo /Parent da vueltas.
+    "field_parent": """
+a, b, w = doc.get_new_xref(), doc.get_new_xref(), doc.get_new_xref()
+doc.update_object(a, f"<</T(a)/Parent {b} 0 R>>")
+doc.update_object(b, f"<</T(b)/Parent {a} 0 R>>")
+doc.update_object(w, f"<</Type/Annot/Subtype/Widget/Rect[72 600 300 630]/FT/Tx/Parent {a} 0 R>>")
+doc.xref_set_key(doc[0].xref, "Annots", f"[{w} 0 R]")
+""",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(_HOSTILE))
+def test_organizing_pages_survives_trees_that_loop(kind, tmp_path):
+    """Con estos PDF, MuPDF se caía (pila agotada) o no terminaba nunca al duplicar, insertar, borrar o mover
+    páginas. Va en otro proceso y con límite de tiempo: si vuelve a pasar, la prueba falla en vez de llevarse
+    por delante a las demás."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = f"""
+import sys
+import pymupdf
+from blackpdf.core import pages
+from blackpdf.core.document import open_pdf
+doc = pymupdf.open()
+for number in range(3):
+    doc.new_page().insert_text((72, 100), f"P{{number + 1}}")
+{_HOSTILE[kind]}
+other = pymupdf.open()
+other.new_page()
+doc = open_pdf(doc.tobytes())
+pages.duplicate_pages(doc, [0])
+pages.insert_blank_page(doc, 0)
+pages.insert_pdf_pages(doc, other.tobytes(), 1)
+pages.delete_pages(doc, [0])
+pages.move_pages(doc, [0], doc.page_count)
+pages.reorder_pages(doc, list(reversed(range(doc.page_count))))
+copy = pymupdf.open("pdf", doc.tobytes(garbage=3))
+assert copy.page_count == 5 and not copy.is_repaired
+print([page.get_text().strip() for page in copy])
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=60, text=True,
+                          cwd=Path(__file__).resolve().parent.parent)
+    assert done.returncode == 0, done.stderr[-600:]
+    assert done.stdout.strip().endswith("['', 'P3', 'P2', 'P1', 'P1']"), done.stdout

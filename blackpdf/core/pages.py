@@ -138,6 +138,7 @@ def _select(doc: pymupdf.Document, order: list[int]) -> None:
     """
     catalog = doc.pdf_catalog()
     kept = {key: doc.xref_get_key(catalog, key) for key in doc.xref_get_keys(catalog) if key not in ("Type", "Pages")}
+    break_field_cycles(doc)
     doc.select(order)
     catalog = doc.pdf_catalog()
     present = set(doc.xref_get_keys(catalog))
@@ -145,6 +146,52 @@ def _select(doc: pymupdf.Document, order: list[int]) -> None:
         if key not in present and kind != "null":
             # Las cadenas llegan ya decodificadas, sin paréntesis: se vuelven a escribir como cadena PDF.
             doc.xref_set_key(catalog, key, pymupdf.get_pdf_str(value) if kind == "string" else value)
+
+
+_MAX_FIELD_DEPTH = 64
+
+
+def break_field_cycles(doc: pymupdf.Document) -> None:
+    """Deja el árbol de campos de formulario sin ciclos: hay que llamarla antes de `doc.select`.
+
+    MuPDF, al reordenar las páginas, recorre los campos hacia abajo (/Kids) y hacia arriba (/Parent) sin mirar si
+    ya ha pasado por ahí: con un /Kids que vuelve a un campo anterior agota la pila y el programa se cierra, y con
+    un /Parent en círculo no termina nunca. Se quita la referencia que cierra el círculo; el resto queda igual.
+    """
+    from pymupdf import mupdf
+
+    pdf = pymupdf._as_pdf_document(doc)
+    seen: set[int] = set()
+    pending = [mupdf.pdf_dict_getp(mupdf.pdf_trailer(pdf), "Root/AcroForm/Fields")]
+    while pending:
+        array = pending.pop()
+        for position in reversed(range(mupdf.pdf_array_len(array))):
+            kid = mupdf.pdf_array_get(array, position)
+            number = mupdf.pdf_to_num(kid)
+            if number and number in seen:  # ya está en otro sitio del árbol: la segunda vez cierra un círculo
+                mupdf.pdf_array_delete(array, position)
+                continue
+            if number:
+                seen.add(number)
+            kids = mupdf.pdf_dict_gets(kid, "Kids")
+            if mupdf.pdf_is_array(kids):
+                pending.append(kids)
+    for index in range(doc.page_count):
+        annots = mupdf.pdf_dict_gets(mupdf.pdf_load_object(pdf, doc.page_xref(index)), "Annots")
+        for position in range(mupdf.pdf_array_len(annots)):
+            node = mupdf.pdf_array_get(annots, position)
+            if not mupdf.pdf_is_dict(node) or mupdf.pdf_is_null(mupdf.pdf_dict_gets(node, "Parent")):
+                continue
+            path: set[int] = set()
+            while True:
+                parent = mupdf.pdf_dict_gets(node, "Parent")
+                if not mupdf.pdf_is_dict(parent):
+                    break
+                path.add(mupdf.pdf_to_num(node))
+                if mupdf.pdf_to_num(parent) in path or len(path) > _MAX_FIELD_DEPTH:
+                    mupdf.pdf_dict_dels(node, "Parent")
+                    break
+                node = parent
 
 
 def neighbour_size(doc: pymupdf.Document, index: int) -> tuple[float, float]:
@@ -185,6 +232,7 @@ def insert_pdf_pages(
             selection = list(pages)
             if not selection:
                 raise EmptyInputError("sin páginas que insertar")
+            break_field_cycles(src)
             src.select(selection)
         index = max(0, min(int(index), doc.page_count))
         count = src.page_count

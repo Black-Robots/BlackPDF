@@ -40,8 +40,17 @@ def _letters(number: int) -> str:
     return chr(ord("a") + (number - 1) % 26) * ((number - 1) // 26 + 1)
 
 
+MAX_PREFIX = 256
+"""Letras del prefijo que se leen: se repite en la etiqueta de cada página (uno de 100 000 letras en un PDF de
+20 000 páginas serían 2 GB)."""
+MAX_ROMAN = 399_999
+MAX_LETTERS = 26 * 64
+"""Por encima, el número tal cual: «/St 2000000000» en romanos son dos millones de emes por página, y en letras,
+la misma letra 76 millones de veces."""
+
+
 def format_number(style: str, number: int) -> str:
-    if style == "D":
+    if style == "D" or (style in ("r", "R") and number > MAX_ROMAN) or (style in ("a", "A") and number > MAX_LETTERS):
         return str(number)
     if style == "r":
         return _roman(number)
@@ -62,10 +71,16 @@ def read_rules(doc: pymupdf.Document) -> list[LabelRule]:
     pdf = pymupdf._as_pdf_document(doc)
     tree = mupdf.pdf_dict_gets(mupdf.pdf_dict_gets(mupdf.pdf_trailer(pdf), "Root"), "PageLabels")
     rules: list[LabelRule] = []
+    seen: set[int] = set()
 
     def walk(node, depth: int) -> None:
         if depth > 32 or not mupdf.pdf_is_dict(node):
             return
+        number = mupdf.pdf_to_num(node)
+        if number:
+            if number in seen:
+                return  # un /Kids que repite un nodo: sin esto, dos hijos en ciclo eran 2^32 visitas
+            seen.add(number)
         nums = mupdf.pdf_dict_gets(node, "Nums")
         for i in range(0, mupdf.pdf_array_len(nums) - 1, 2):
             rule = mupdf.pdf_array_get(nums, i + 1)
@@ -74,7 +89,7 @@ def read_rules(doc: pymupdf.Document) -> list[LabelRule]:
             first = mupdf.pdf_dict_gets(rule, "St")
             rules.append(LabelRule(mupdf.pdf_to_int(mupdf.pdf_array_get(nums, i)),
                                    mupdf.pdf_to_name(mupdf.pdf_dict_gets(rule, "S")),
-                                   mupdf.pdf_to_text_string(mupdf.pdf_dict_gets(rule, "P")),
+                                   mupdf.pdf_to_text_string(mupdf.pdf_dict_gets(rule, "P"))[:MAX_PREFIX],
                                    mupdf.pdf_to_int(first) if mupdf.pdf_is_int(first) else 1))
         kids = mupdf.pdf_dict_gets(node, "Kids")
         for i in range(mupdf.pdf_array_len(kids)):

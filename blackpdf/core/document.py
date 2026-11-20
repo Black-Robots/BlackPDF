@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Union
+from typing import TypeVar, Union
 
 import pymupdf
 
@@ -23,6 +25,7 @@ from .markdown import MARKDOWN_EXTENSIONS, markdown_to_pdf
 
 PdfSource = Union[str, os.PathLike, bytes, pymupdf.Document]
 """Ruta a un archivo, contenido en memoria o documento ya abierto."""
+T = TypeVar("T")
 
 PDF_EXTENSIONS = (".pdf",)
 CONVERTIBLE_EXTENSIONS = (
@@ -113,9 +116,45 @@ def open_pdf(source: PdfSource, password: str | None = None) -> pymupdf.Document
     if doc.page_count == 0:
         doc.close()
         raise NotPdfError("sin páginas", path=label)
+    _defuse(doc)
     if password:
         keep_protection(doc, password)
     return doc
+
+
+_TREE_DEPTH = 32
+_TREE_NODES = 20000
+
+
+def _defuse(doc: pymupdf.Document) -> None:
+    """Quita del catálogo lo que hace caerse o colgarse a MuPDF al añadir o quitar páginas.
+
+    - /PageLabels cuyo árbol se muerde la cola (un /Kids que vuelve a un antepasado) o no se acaba nunca: MuPDF lo
+      recorre sin mirar ciclos cada vez que se inserta, duplica o borra una página, hasta agotar la pila.
+    - /Parent en la raíz del árbol de páginas: sube por él sin fin al contar las páginas de cada rama.
+    Ni unas etiquetas así ni ese /Parent valen para nada: el documento se ve igual sin ellos.
+    """
+    from pymupdf import mupdf
+
+    root = mupdf.pdf_dict_gets(mupdf.pdf_trailer(pymupdf._as_pdf_document(doc)), "Root")
+    budget = [_TREE_NODES]
+
+    def sound(node, path: frozenset[int], depth: int) -> bool:
+        if not mupdf.pdf_is_dict(node):
+            return True
+        number = mupdf.pdf_to_num(node)
+        budget[0] -= 1
+        if depth > _TREE_DEPTH or budget[0] < 0 or (number and number in path):
+            return False
+        kids = mupdf.pdf_dict_gets(node, "Kids")
+        below = path | {number} if number else path
+        return all(sound(mupdf.pdf_array_get(kids, i), below, depth + 1) for i in range(mupdf.pdf_array_len(kids)))
+
+    if not sound(mupdf.pdf_dict_gets(root, "PageLabels"), frozenset(), 0):
+        mupdf.pdf_dict_dels(root, "PageLabels")
+    pages = mupdf.pdf_dict_gets(root, "Pages")
+    if mupdf.pdf_is_dict(pages) and not mupdf.pdf_is_null(mupdf.pdf_dict_gets(pages, "Parent")):
+        mupdf.pdf_dict_dels(pages, "Parent")
 
 
 _PASSWORD = "_blackpdf_password"
@@ -159,19 +198,55 @@ def needs_password(path: str | os.PathLike) -> bool:
         raise NotPdfError(str(exc), path=str(path)) from exc
 
 
-DEDUP_UP_TO = 5000
-"""Objetos hasta los que, al guardar, se buscan objetos repetidos para fundirlos."""
+DEEP_STACK_BYTES = 128 * 1024 * 1024
+_stack_lock = threading.Lock()
 
 
-def save_cleanup(doc: pymupdf.Document) -> int:
-    """Nivel de limpieza (`garbage`) al guardar: 3 (quitar lo que sobra y fundir los objetos repetidos) en un
-    documento corriente; 2 (solo quitar lo que sobra) en uno grande.
+def with_deep_stack(function: Callable[[], T]) -> T:
+    """Ejecuta `function()` en un hilo con mucha pila y espera a que termine.
 
-    Para fundir repetidos MuPDF compara cada objeto con todos los demás: con 9.000 objetos (3.000 páginas de
-    texto) guardar tardaba 1,6 s en vez de 0,13, con la ventana parada, y con 50.000 serían minutos. Sin eso el
-    archivo sale en torno a un 10 % mayor; «Comprimir» lo deja igual de pequeño.
+    Al guardar quitando lo que sobra (`garbage`), MuPDF recorre los objetos de forma recursiva: una cadena larga
+    (los marcadores de un mismo nivel van enlazados uno tras otro: 15 000 bastan) agota la pila del hilo principal
+    —1 MB en Windows, 8 MB en Linux— y el programa se cierra a medio guardar. MuPDF sigue usándose desde un solo
+    hilo a la vez: quien llama se queda esperando. Si no se puede crear el hilo, se ejecuta aquí mismo.
     """
-    return 3 if doc.xref_length() <= DEDUP_UP_TO else 2
+    outcome: list = []
+
+    def run() -> None:
+        try:
+            outcome.append((True, function()))
+        except BaseException as exc:  # se vuelve a lanzar en el hilo que llamó
+            outcome.append((False, exc))
+
+    with _stack_lock:
+        try:
+            previous = threading.stack_size(DEEP_STACK_BYTES)
+        except (ValueError, RuntimeError):
+            return function()
+        try:
+            thread = threading.Thread(target=run, name="blackpdf-guardar")
+            thread.start()
+        except (RuntimeError, MemoryError):
+            return function()
+        finally:
+            threading.stack_size(previous)
+    thread.join()
+    done, value = outcome[0]
+    if not done:
+        raise value
+    return value
+
+
+INTERACTIVE_DEDUP_OBJECTS = 5000
+"""Juntar los objetos repetidos (`garbage=3`) compara cada uno con todos: medido, 0,2 s con 3.000 objetos, 0,7 s
+con 6.000, 1,6 s con 9.000 (frente a 0,13 s sin ello) y más de 20 s con 40.000. Las herramientas lo hacen igual
+(van aparte, con su barra de progreso); «Guardar» solo hasta aquí: por encima el archivo sale en torno a un 10 %
+mayor y «Comprimir» lo recupera."""
+
+
+def interactive_garbage(doc: pymupdf.Document) -> int:
+    """Nivel de `garbage` para guardar desde la ventana sin dejarla parada con un documento enorme."""
+    return 3 if doc.xref_length() <= INTERACTIVE_DEDUP_OBJECTS else 2
 
 
 def save_pdf(doc: pymupdf.Document, path: str | os.PathLike, **options) -> Path:
@@ -179,12 +254,12 @@ def save_pdf(doc: pymupdf.Document, path: str | os.PathLike, **options) -> Path:
 
     Si se abrió con contraseña, el resultado la sigue pidiendo, salvo que `options` diga otro cifrado.
     """
-    settings = {"garbage": save_cleanup(doc), "deflate": True}
+    settings = {"garbage": 3, "deflate": True}
     if "encryption" not in options:
         settings.update(kept_protection(doc))
     settings.update(options)
     try:
-        return atomic_write(path, lambda tmp: doc.save(tmp, **settings))
+        return atomic_write(path, lambda tmp: with_deep_stack(lambda: doc.save(tmp, **settings)))
     except BlackPdfError:
         raise
     except Exception as exc:
