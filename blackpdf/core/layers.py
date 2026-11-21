@@ -82,7 +82,10 @@ def is_default(doc: pymupdf.Document) -> bool:
     """Si lo que se ve ahora es lo mismo que se ve al abrir el archivo."""
     if not has_layers(doc):
         return True
-    config = doc.get_layer(-1)
+    try:
+        config = doc.get_layer(-1)
+    except ValueError:
+        config = {}  # /OCProperties sin configuración inicial (/D): al abrir se ven todas
     on, off = set(config.get("on") or []), set(config.get("off") or [])
     base = str(config.get("basestate") or "ON").upper() != "OFF"
     for xref, item in doc.get_ocgs().items():

@@ -16,7 +16,7 @@ from pathlib import Path
 import pymupdf
 
 from .comments import put_notes, take_notes
-from .document import PdfSource, keep_protection, open_pdf, save_pdf
+from .document import PdfSource, keep_protection, open_pdf, retry_with_missing_objects, save_pdf
 from .errors import InvalidOptionError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -58,8 +58,15 @@ def _apply_visual_crop(page: pymupdf.Page, visual: pymupdf.Rect) -> None:
     if visual.is_empty or visual.width < 1 or visual.height < 1:
         raise InvalidOptionError("el recorte deja la página vacía", option="margins")
     unrotated = visual_to_page_rect(page, visual)
-    origin = page.cropbox.tl
-    page.set_cropbox(unrotated + (origin.x, origin.y, origin.x, origin.y))
+    # Lo que se ve es la CropBox recortada a la MediaBox: si la del PDF se sale de ella, la esquina de la que
+    # parte el recorte no es la suya (y PyMuPDF rechaza la nueva: «CropBox not in MediaBox»).
+    media = page.mediabox
+    shown = page.cropbox & pymupdf.Rect(media.x0, 0, media.x1, media.height)
+    origin = (shown if not shown.is_empty else page.cropbox).tl
+    try:
+        page.set_cropbox(unrotated + (origin.x, origin.y, origin.x, origin.y))
+    except ValueError as exc:  # una caja que no toca la MediaBox: no hay zona de la página de la que partir
+        raise InvalidOptionError(str(exc), option="margins") from exc
 
 
 def crop_page(page: pymupdf.Page, margins: Margins) -> None:
@@ -208,7 +215,8 @@ def resize_document(
             report(progress, index, total)
             width, height = target_size(paper, orientation, page.rect.width, page.rect.height)
             new_page = out.new_page(width=width, height=height)
-            new_page.show_pdf_page(new_page.rect, src, index, keep_proportion=True)
+            retry_with_missing_objects(
+                out, src, lambda: new_page.show_pdf_page(new_page.rect, src, index, keep_proportion=True))
         def place(index: int, point: tuple[float, float]) -> tuple[float, float]:
             # Como show_pdf_page: la página, a escala y centrada en el papel nuevo.
             width, height = sizes[index]

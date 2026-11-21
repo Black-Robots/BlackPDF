@@ -258,3 +258,11 @@ def test_incremental_content_change_is_not_a_comment(certificate, document, tmp_
     save_incremental(doc, original, signed)
     status = list_signatures(signed)[0]
     assert status.intact and not status.comments_added and not status.changes_allowed and status.level != "valid"
+
+
+def test_asking_whether_a_locked_pdf_is_signed_does_not_fail(tmp_path):
+    """Sin la contraseña no se puede mirar: no hay firmas que enseñar (antes, «document closed or encrypted»)."""
+    locked = tmp_path / "cifrado.pdf"
+    build_pdf(1).save(locked, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="abrir", owner_pw="dueño")
+    assert has_signatures(locked) is False
+    assert has_signatures(locked.read_bytes()) is False

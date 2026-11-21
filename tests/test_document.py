@@ -388,3 +388,39 @@ def test_the_unlocked_copy_of_the_open_document_is_protected_again(make_pdf, tmp
     assert pymupdf.open(out).needs_pass
     rotate_pdf(build_pdf(2).tobytes(), out, 90)
     assert not pymupdf.open(out).needs_pass
+
+
+def test_opens_a_pdf_whose_page_tree_lies_about_its_count():
+    """/Count dice 9 y hay 2 páginas: MuPDF no abría ninguna («Invalid number of pages»); se cuentan las que hay."""
+    from blackpdf.core.document import was_repaired
+
+    source = build_pdf(2)
+    pages_xref = int(source.xref_get_key(source.pdf_catalog(), "Pages")[1].split()[0])
+    source.xref_set_key(pages_xref, "Count", "9")
+    data = source.tobytes()
+    raw = pymupdf.open(stream=data, filetype="pdf")
+    with pytest.raises(Exception):  # según el caso, al contar («Invalid number of pages») o al cargar la tercera
+        raw.load_page(raw.page_count - 1)
+    doc = open_pdf(data)
+    assert page_labels(doc) == ["P1", "P2"] and was_repaired(doc)
+    assert page_labels(pymupdf.open("pdf", doc.tobytes(garbage=3))) == ["P1", "P2"]
+    assert not was_repaired(open_pdf(build_pdf(1).tobytes()))
+
+
+def test_opens_the_pages_that_are_left_when_the_page_tree_loops():
+    source = build_pdf(2)
+    pages_xref = int(source.xref_get_key(source.pdf_catalog(), "Pages")[1].split()[0])
+    source.xref_set_key(pages_xref, "Kids", f"[{source.page_xref(0)} 0 R {pages_xref} 0 R {source.page_xref(1)} 0 R]")
+    source.xref_set_key(pages_xref, "Count", "3")
+    doc = open_pdf(source.tobytes())
+    assert page_labels(doc) == ["P1", "P2"]
+
+
+def test_a_pdf_whose_only_page_cannot_be_loaded_is_a_clear_error():
+    from blackpdf.core.errors import NotPdfError
+
+    source = build_pdf(1)
+    pages_xref = int(source.xref_get_key(source.pdf_catalog(), "Pages")[1].split()[0])
+    source.xref_set_key(pages_xref, "Kids", f"[{pages_xref} 0 R]")
+    with pytest.raises(NotPdfError):
+        open_pdf(source.tobytes())

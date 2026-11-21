@@ -879,11 +879,21 @@ def annotation_at(page: pymupdf.Page, point: PointLike, tolerance: float = 4.0) 
     return best[1] if best else None
 
 
+def remove_annot(page: pymupdf.Page, annot: pymupdf.Annot) -> None:
+    """`page.delete_annot` que también borra una anotación que dice responderse a sí misma (/IRT a ella):
+    PyMuPDF borra primero las respuestas y, al ser ella su propia respuesta, luego ya no la encuentra."""
+    if annot.irt_xref == annot.xref:
+        from pymupdf import mupdf
+
+        mupdf.pdf_dict_dels(mupdf.pdf_load_object(pymupdf._as_pdf_document(page.parent), annot.xref), "IRT")
+    page.delete_annot(annot)
+
+
 def delete_annotation(page: pymupdf.Page, xref: int) -> bool:
     annot = find_annot(page, xref)
     if annot is None:
         return False
-    page.delete_annot(annot)
+    remove_annot(page, annot)
     return True
 
 

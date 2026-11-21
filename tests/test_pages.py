@@ -265,3 +265,78 @@ print([page.get_text().strip() for page in copy])
                           cwd=Path(__file__).resolve().parent.parent)
     assert done.returncode == 0, done.stderr[-600:]
     assert done.stdout.strip().endswith("['', 'P3', 'P2', 'P1', 'P1']"), done.stdout
+
+
+def _with_missing_object() -> bytes:
+    """Tres páginas; en la segunda, una anotación cuya apariencia apunta a un objeto que no existe (777 0 R)."""
+    doc = build_pdf(3)
+    annot = doc[1].add_rect_annot(pymupdf.Rect(10, 10, 50, 50))
+    doc.xref_set_key(annot.xref, "AP", "<</N 777 0 R>>")
+    return doc.tobytes()
+
+
+def test_pages_are_copied_from_a_pdf_that_names_objects_it_does_not_have():
+    """MuPDF se niega a copiar páginas de un PDF con una referencia a un objeto fuera de su tabla («source object
+    number out of range»): no se podía unir, dividir, extraer ni alternar. Se reserva el número y se repite, sin
+    dejar dentro dos veces las páginas anteriores a la que falló."""
+    from blackpdf.core.merge import merge_documents
+
+    data = _with_missing_object()
+    with pytest.raises(RuntimeError):
+        pymupdf.open().insert_pdf(pymupdf.open("pdf", data))
+    assert page_labels(extract_document(pymupdf.open("pdf", data), [2, 1, 0])) == ["P3", "P2", "P1"]
+    assert page_labels(merge_documents([data, data])) == ["P1", "P2", "P3"] * 2
+    target = build_pdf(2, prefix="PZ")
+    assert insert_pdf_pages(target, data, 1) == [1, 2, 3]
+    assert page_labels(target) == ["PZ1", "P1", "P2", "P3", "PZ2"]
+    saved = pymupdf.open("pdf", target.tobytes(garbage=3))
+    assert page_labels(saved) == ["PZ1", "P1", "P2", "P3", "PZ2"] and not saved.is_repaired
+
+
+def _outline(doc: pymupdf.Document, items: list[str], cycle: bool = False) -> pymupdf.Document:
+    """Marcadores escritos a mano: `items` es lo que lleva cada uno tras el título (destino o acción)."""
+    root = doc.get_new_xref()
+    xrefs = [doc.get_new_xref() for _ in items]
+    for position, (xref, rest) in enumerate(zip(xrefs, items)):
+        following = xrefs[position + 1] if position + 1 < len(xrefs) else (xrefs[0] if cycle else 0)
+        doc.update_object(xref, f"<</Title(M{position + 1})/Parent {root} 0 R{rest}"
+                                f"{f'/Next {following} 0 R' if following else ''}>>")
+    doc.update_object(root, f"<</Type/Outlines/First {xrefs[0]} 0 R/Last {xrefs[-1]} 0 R/Count {len(xrefs)}>>")
+    doc.xref_set_key(doc.pdf_catalog(), "Outlines", f"{root} 0 R")
+    return pymupdf.open("pdf", doc.tobytes())
+
+
+def test_extracting_pages_drops_bookmarks_that_launch_programs_or_open_files():
+    """Con un marcador que abre otro archivo, PyMuPDF no sabía volver a escribir el índice y no se podía dividir ni
+    extraer. Esas acciones no pasan al documento nuevo; los marcadores a páginas y a la web, sí."""
+    doc = build_pdf(2)
+    doc = _outline(doc, [f"/Dest[{doc.page_xref(0)} 0 R/Fit]", "/A<</S/Launch/F(/bin/sh)>>",
+                         "/A<</S/GoToR/F(otro.pdf)/D[0/Fit]>>", "/A<</S/URI/URI(https://example.com)>>"])
+    assert len(doc.get_toc()) == 4
+    toc = extract_document(doc, [0]).get_toc(simple=False)
+    assert [(entry[1], entry[2], entry[3].get("kind")) for entry in toc] == [
+        ("M1", 1, pymupdf.LINK_GOTO), ("M4", -1, pymupdf.LINK_URI)]
+    assert toc[1][3]["uri"] == "https://example.com"
+
+
+def test_pages_can_be_moved_and_deleted_with_bookmarks_that_loop():
+    """Marcadores cuyo /Next vuelve al primero: MuPDF no los lee (el índice sale vacío), pero al mover una página
+    fallaba a medias y no dejaba borrar ninguna."""
+    doc = build_pdf(3)
+    doc = _outline(doc, [f"/Dest[{doc.page_xref(0)} 0 R/Fit]", f"/Dest[{doc.page_xref(1)} 0 R/Fit]"], cycle=True)
+    assert doc.get_toc() == []
+    move_pages(doc, [0], 3)
+    assert page_labels(doc) == ["P2", "P3", "P1"]
+    delete_pages(doc, [0])
+    assert page_labels(pymupdf.open("pdf", doc.tobytes(garbage=3))) == ["P3", "P1"]
+
+
+def test_duplicating_a_page_ignores_annotation_entries_that_are_not_annotations():
+    doc = build_pdf(2)
+    doc[0].add_rect_annot(pymupdf.Rect(10, 10, 50, 50))
+    real = doc.xref_get_key(doc[0].xref, "Annots")[1].strip("[]")
+    doc.xref_set_key(doc[0].xref, "Annots", f"[null (texto) {real} 999 0 R]")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    assert duplicate_pages(doc, [0]) == [1]
+    assert page_labels(doc) == ["P1", "P1", "P2"]
+    assert [len(list(page.annots())) for page in doc] == [1, 1, 0]

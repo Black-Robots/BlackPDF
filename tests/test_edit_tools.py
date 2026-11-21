@@ -315,3 +315,22 @@ def test_watermark_lands_where_asked_on_rotated_cropped_pages(rotation):
     width, height = page.rect.width, page.rect.height
     assert x1 > width * 0.7 and y0 < height * 0.2, f"arriba a la derecha de lo que se ve ({x0:.0f},{y0:.0f})"
     assert x1 <= width and y1 <= height and (x1 - x0) > (y1 - y0), "entera, dentro y derecha"
+
+
+def test_crop_works_when_the_cropbox_of_the_pdf_is_not_inside_its_mediabox(tmp_path):
+    """PyMuPDF no admite una CropBox nueva en una página cuya caja se sale de la MediaBox («CropBox not in
+    MediaBox»): se recorta con la MediaBox y queda a la vista la misma zona."""
+    doc = _blank(595, 842)
+    doc[0].insert_text((72, 100), "DENTRO", fontsize=24)
+    doc.xref_set_key(doc[0].xref, "CropBox", "[-200 -200 300 842]")
+    source = tmp_path / "caja.pdf"
+    doc.save(source)
+    shown = pymupdf.open(source)[0]
+    assert (shown.rect.width, shown.rect.height) == (300, 842)
+    expected = shown.get_pixmap(clip=pymupdf.Rect(10, 10, 290, 832))
+    output = tmp_path / "recortado.pdf"
+    crop_pdf(source, output, Margins.uniform(10))
+    page = pymupdf.open(output)[0]
+    assert (round(page.rect.width), round(page.rect.height)) == (280, 822)
+    assert "DENTRO" in page.get_text()
+    assert page.get_pixmap().samples == expected.samples, "queda a la vista la zona que se pidió"

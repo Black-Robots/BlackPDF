@@ -649,9 +649,11 @@ class _Textless:
 
     def render(self, rect: pymupdf.Rect, dpi: int) -> bytes:
         if self.doc is None:
+            from .document import insert_pages
+
             self.doc = pymupdf.open()
-            self.doc.insert_pdf(self.page.parent, from_page=self.page.number, to_page=self.page.number,
-                                annots=False, links=False)
+            insert_pages(self.doc, self.page.parent, from_page=self.page.number, to_page=self.page.number,
+                         annots=False, links=False)
             copy = self.doc[0]
             copy.add_redact_annot(copy.rect, fill=False)
             copy.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE,
@@ -1203,7 +1205,10 @@ def analyze_page(page: pymupdf.Page, ocr_page: pymupdf.Page | None = None) -> Pa
         drawings = []
     if turn is not None:
         drawings = _turn_drawings(drawings, turn)
-    images = page.get_image_info(xrefs=True)
+    try:
+        images = page.get_image_info(xrefs=True)
+    except Exception:
+        images = []  # una imagen dañada o desmesurada (MuPDF se niega a leerla): la página sale sin sus imágenes
     if turn is not None:
         images = [{**info, "bbox": pymupdf.Rect(info["bbox"]) * turn,
                    "transform": tuple(pymupdf.Matrix(info["transform"]) * turn)} for info in images]

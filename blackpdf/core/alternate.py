@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .document import PdfSource, open_pdf, save_pdf
+from .document import PdfSource, insert_pages, open_pdf, save_pdf
 from .pages import _select
 from .progress import ProgressCallback, report
 
@@ -47,8 +47,8 @@ def alternate_documents(
     doc_b = open_pdf(source_b, password_b)
     try:
         result = pymupdf.open()
-        result.insert_pdf(doc_a)
-        result.insert_pdf(doc_b)
+        insert_pages(result, doc_a)
+        insert_pages(result, doc_b)
         # Con el catálogo intacto: doc.select a secas perdería el formulario (AcroForm), los adjuntos...
         _select(result, interleave_order(doc_a.page_count, doc_b.page_count, reverse_b))
         return result

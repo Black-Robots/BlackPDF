@@ -421,8 +421,10 @@ class CertificateSignDialog(_PreviewDialog):
         if source is None:
             return None
         index = min(self._page_index(), source.page_count - 1)
+        from ...core.document import insert_pages
+
         doc = pymupdf.open()
-        doc.insert_pdf(source, from_page=index, to_page=index, annots=True)
+        insert_pages(doc, source, from_page=index, to_page=index, annots=True)
         page = doc[0]
         if self.visible.value() == "visible":
             rect = stamp_rect(page, self.position.value())

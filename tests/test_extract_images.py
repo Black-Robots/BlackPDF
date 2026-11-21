@@ -41,3 +41,24 @@ def test_extracts_each_image_once_with_original_format(tmp_path):
     assert len(big) == 2, "se omite el icono de 16 px"
     only_first = extract_images(str(source), str(tmp_path / "primera"), pages="1")
     assert len(only_first) == 1
+
+
+def _with_a_broken_image() -> pymupdf.Document:
+    """Una imagen con transparencia que dice medir 100 000 × 100 000 (MuPDF se niega a leerla) y una foto JPEG."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 60), "Texto de la pagina", fontsize=14)
+    page.insert_image(pymupdf.Rect(50, 100, 250, 250), stream=_png(200, 150, alpha=True))
+    page.insert_image(pymupdf.Rect(50, 300, 350, 500), stream=_jpeg(300, 200))
+    broken = page.get_images(full=True)[0][0]
+    doc.xref_set_key(broken, "Width", "100000")
+    doc.xref_set_key(broken, "Height", "100000")
+    return pymupdf.open("pdf", doc.tobytes())
+
+
+def test_a_damaged_image_is_skipped_and_the_rest_are_extracted(tmp_path):
+    """Una sola imagen que MuPDF no puede leer hacía fallar toda la herramienta."""
+    outputs = extract_images(_with_a_broken_image(), tmp_path / "fotos")
+    assert len(outputs) == 1
+    pix = pymupdf.Pixmap(str(outputs[0]))
+    assert (pix.width, pix.height) == (300, 200)

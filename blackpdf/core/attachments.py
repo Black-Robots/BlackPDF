@@ -77,7 +77,10 @@ def _page_attachments(doc: pymupdf.Document) -> list[Attachment]:
     items = []
     for page in doc:
         for annot in page.annots(types=[pymupdf.PDF_ANNOT_FILE_ATTACHMENT]):
-            info = annot.file_info
+            try:
+                info = annot.file_info
+            except Exception:
+                continue  # un icono de adjunto sin archivo dentro (PyMuPDF: «file entry not found»): no hay nada que listar
             description = info.get("description") or annot.info.get("content") or ""
             filename = _readable(info.get("filename") or "") or f"adjunto-{annot.xref}"
             rect = annot.rect * page.rotation_matrix
@@ -91,7 +94,10 @@ def list_attachments(doc: pymupdf.Document) -> list[Attachment]:
     items = []
     for name in doc.embfile_names():
         # `name` se guarda tal cual lo da PyMuPDF: es con el que lo encuentra embfile_get.
-        info = doc.embfile_info(name)
+        try:
+            info = doc.embfile_info(name)
+        except Exception:
+            continue  # la entrada apunta a un objeto que no existe o no lleva archivo: no hay nada que abrir ni guardar
         filename = _readable(info.get("ufilename") or info.get("filename") or name)
         items.append(Attachment(KIND_DOCUMENT, name, filename, int(info.get("size", -1) or -1),
                                 info.get("description") or ""))
@@ -99,8 +105,8 @@ def list_attachments(doc: pymupdf.Document) -> list[Attachment]:
 
 
 def count_attachments(doc: pymupdf.Document) -> int:
-    return doc.embfile_count() + sum(
-        1 for page in doc for _ in page.annots(types=[pymupdf.PDF_ANNOT_FILE_ATTACHMENT]))
+    """Cuántos adjuntos hay (los mismos que da `list_attachments`: los ilegibles no cuentan)."""
+    return len(list_attachments(doc))
 
 
 def _annotation(doc: pymupdf.Document, attachment: Attachment):
@@ -175,5 +181,7 @@ def remove_attachment(doc: pymupdf.Document, attachment: Attachment) -> None:
     if attachment.kind == KIND_DOCUMENT:
         doc.embfile_del(attachment.name)
         return
+    from .annotations import remove_annot
+
     page, annot = _annotation(doc, attachment)
-    page.delete_annot(annot)
+    remove_annot(page, annot)

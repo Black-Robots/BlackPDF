@@ -93,7 +93,7 @@ class PdfDocument(QObject):
             exc.params["path"] = path  # el aviso nombra el archivo, no «documento» (al soltar varios, cuál falló)
             raise
         model = cls(doc, path if is_pdf else None, password, encrypted)
-        model.repaired = bool(is_pdf and doc.is_repaired)
+        model.repaired = bool(is_pdf and core_document.was_repaired(doc))
         if is_pdf:
             from ..core.signatures import has_signatures
 

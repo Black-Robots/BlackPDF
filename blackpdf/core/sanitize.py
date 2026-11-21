@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pymupdf
 
+from . import annotations
 from .document import PdfSource, open_pdf, save_pdf
 from .progress import ProgressCallback, report
 
@@ -158,9 +159,12 @@ def clean_pdf(
             {pymupdf.PDF_ANNOT_FILE_ATTACHMENT} if chosen["attachments"] else set())
         if remove:
             for page in doc:
-                for annot in list(page.annots()):
-                    if annot.type[0] in remove:
-                        page.delete_annot(annot)
+                doomed = [xref for xref, kind, _name in page.annot_xrefs() if kind in remove]
+                for xref in doomed:
+                    # Se busca cada vez: al borrar una se van también sus respuestas y las demás referencias caducan.
+                    annot = annotations.find_annot(page, xref)
+                    if annot is not None:
+                        annotations.remove_annot(page, annot)
         report(progress, 1, 3)
         doc.scrub(
             attached_files=chosen["attachments"], embedded_files=chosen["attachments"], clean_pages=True,

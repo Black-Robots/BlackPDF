@@ -76,3 +76,14 @@ def test_show_and_hide_all():
     assert visible["Opción A"], "los grupos de opción única no se tocan"
     layers.set_all_visible(doc, True)
     assert {item.name: item.visible for item in layers.list_layers(doc)}["Agua"]
+
+
+def test_layers_without_an_initial_configuration_count_as_shown_like_the_file():
+    """/OCProperties sin /D: PyMuPDF no encuentra la configuración («bad config number»); al abrir se ven todas."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    layer = doc.add_ocg("Muros")
+    page.draw_rect(pymupdf.Rect(50, 50, 200, 200), oc=layer)
+    doc.xref_set_key(doc.pdf_catalog(), "OCProperties", f"<</OCGs[{layer} 0 R]>>")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    assert layers.has_layers(doc) and layers.is_default(doc)

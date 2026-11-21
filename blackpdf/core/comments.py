@@ -149,7 +149,7 @@ def take_notes(doc: pymupdf.Document) -> list[SavedNote]:
         for xref in sorted(index_of, reverse=True):
             annot = annotations.find_annot(page, xref)
             if annot is not None:
-                page.delete_annot(annot)
+                annotations.remove_annot(page, annot)
     return saved
 
 
@@ -313,7 +313,7 @@ def delete_comment(page: pymupdf.Page, xref: int) -> int:
         # Se vuelve a buscar cada vez: borrar una anotación invalida las demás referencias.
         annot = annotations.find_annot(page, target)
         if annot is not None:
-            page.delete_annot(annot)
+            annotations.remove_annot(page, annot)
             removed += 1
     if removed == 0:
         raise InvalidOptionError(f"anotación {xref} no encontrada", option="xref")

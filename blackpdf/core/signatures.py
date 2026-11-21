@@ -428,6 +428,8 @@ def has_signatures(source: PdfSource) -> bool:
         stream=bytes(source) if isinstance(source, (bytes, bytearray)) else read_file(source), filetype="pdf"
     )
     try:
+        if doc.needs_pass and doc.is_encrypted:
+            return False  # sin la contraseña no se puede mirar; quien la tiene pasa el documento ya abierto
         if doc.get_sigflags() in (1, 3):
             return True
         for page in doc:

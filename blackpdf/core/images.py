@@ -10,7 +10,7 @@ import pymupdf
 
 from .document import PdfSource, open_pdf, read_file, save_pdf, source_stem
 from .comments import hidden_comments
-from .errors import EmptyInputError, ImageReadError, ImageTooLargeError, InvalidOptionError, WriteError
+from .errors import BlackPdfError, EmptyInputError, ImageReadError, ImageTooLargeError, InvalidOptionError, WriteError
 from .files import safe_filename, unique_path
 from .geometry import PAPER_SIZES
 from .progress import ProgressCallback, report
@@ -189,6 +189,28 @@ def _new_page_for(
 _KEEP_AS_IS = {"jpeg": "jpg", "jpg": "jpg", "png": "png", "jpx": "jp2", "tiff": "tif", "bmp": "bmp", "gif": "gif"}
 
 
+def _extract_image(doc: pymupdf.Document, xref: int, smask: int, folder: Path, stem: str) -> Path | None:
+    extracted = doc.extract_image(xref)
+    if not extracted:
+        return None
+    ext = _KEEP_AS_IS.get(extracted.get("ext", "").lower())
+    if ext and not smask:
+        target = unique_path(folder / f"{stem}.{ext}")
+        _save_image(target, lambda: target.write_bytes(extracted["image"]))
+        return target
+    pix = pymupdf.Pixmap(doc, xref)
+    if smask:
+        try:
+            pix = pymupdf.Pixmap(pix, pymupdf.Pixmap(doc, smask))
+        except Exception:
+            pass  # la máscara no casa con la imagen (otro tamaño, más de un canal): la imagen, sin transparencia
+    if pix.colorspace is not None and pix.colorspace.n > 3:
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+    target = unique_path(folder / f"{stem}.png")
+    _save_image(target, lambda: pix.save(str(target), output="png"))
+    return target
+
+
 def extract_images(
     source: PdfSource,
     out_dir: str | os.PathLike,
@@ -221,26 +243,17 @@ def extract_images(
                 if xref in seen or min(width, height) < min_size:
                     continue
                 seen.add(xref)
-                extracted = doc.extract_image(xref)
-                if not extracted:
-                    continue
-                ext = _KEEP_AS_IS.get(extracted.get("ext", "").lower())
                 stem = f"{base}_p{index + 1:0{digits}d}_{len(outputs) + 1:03d}"
-                if ext and not smask:
-                    target = unique_path(folder / f"{stem}.{ext}")
-                    _save_image(target, lambda: target.write_bytes(extracted["image"]))
-                else:
-                    pix = pymupdf.Pixmap(doc, xref)
-                    if smask:
-                        try:
-                            pix = pymupdf.Pixmap(pix, pymupdf.Pixmap(doc, smask))
-                        except (RuntimeError, ValueError):
-                            pass
-                    if pix.colorspace is not None and pix.colorspace.n > 3:
-                        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
-                    target = unique_path(folder / f"{stem}.png")
-                    _save_image(target, lambda: pix.save(str(target), output="png"))
-                outputs.append(target)
+                try:
+                    target = _extract_image(doc, xref, smask, folder, stem)
+                except BlackPdfError:
+                    raise  # no se pudo escribir: eso sí detiene la herramienta
+                except Exception:
+                    # Una imagen dañada o desmesurada (MuPDF no la puede leer; tampoco se ve en la página): se salta
+                    # y se sacan las demás.
+                    continue
+                if target is not None:
+                    outputs.append(target)
         report(progress, len(indices), len(indices))
         return outputs
     finally:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -113,7 +114,12 @@ def open_pdf(source: PdfSource, password: str | None = None) -> pymupdf.Document
             doc.close()
         doc = pymupdf.open(stream=converted, filetype="pdf")
 
-    if doc.page_count == 0:
+    try:
+        count = _checked_page_count(doc)
+    except Exception as exc:
+        doc.close()
+        raise NotPdfError(str(exc), path=label) from exc
+    if count == 0:
         doc.close()
         raise NotPdfError("sin páginas", path=label)
     _defuse(doc)
@@ -124,6 +130,81 @@ def open_pdf(source: PdfSource, password: str | None = None) -> pymupdf.Document
 
 _TREE_DEPTH = 32
 _TREE_NODES = 20000
+_PAGE_TREE_NODES = 5_000_000
+_REBUILT = "_blackpdf_rebuilt"
+
+
+def was_repaired(doc: pymupdf.Document) -> bool:
+    """Si hubo que recomponer el archivo al abrirlo (lo hiciera MuPDF o `open_pdf`): puede que falten partes."""
+    return bool(doc.is_repaired or getattr(doc, _REBUILT, False))
+
+
+def _checked_page_count(doc: pymupdf.Document) -> int:
+    """Páginas del documento, tras comprobar que su árbol de páginas dice la verdad (y arreglarlo si no).
+
+    MuPDF se fía de los /Count: si dicen 9 y hay 2, o si una rama vuelve a un nodo anterior, da un número de
+    páginas que luego no puede cargar («Invalid number of pages», «cycle in page tree»). Otros lectores recorren
+    el árbol y abren las que hay; aquí se rehacen los /Count y se quitan las ramas que no llevan a ninguna página.
+    """
+    try:
+        claimed = doc.page_count
+    except Exception:
+        claimed = -1
+    count = _walk_page_tree(doc, repair=False)
+    if count < 0 or count != claimed:
+        count = _walk_page_tree(doc, repair=True)
+        setattr(doc, _REBUILT, True)
+        if count != doc.page_count:
+            raise ValueError("el árbol de páginas no se puede recomponer")
+    if count:
+        doc.load_page(0)
+    return count
+
+
+def _walk_page_tree(doc: pymupdf.Document, repair: bool) -> int:
+    """Cuenta las páginas recorriendo el árbol. Sin `repair` devuelve -1 en cuanto algo no cuadra (un /Count que
+    no es la suma de lo que cuelga, un hijo que no es un diccionario o que ya salió antes); con `repair` lo corrige."""
+    from pymupdf import mupdf
+
+    pdf = pymupdf._as_pdf_document(doc)
+    root = mupdf.pdf_dict_gets(mupdf.pdf_dict_gets(mupdf.pdf_trailer(pdf), "Root"), "Pages")
+    if not mupdf.pdf_is_dict(root):
+        return 0
+    seen = {mupdf.pdf_to_num(root)}
+    budget = _PAGE_TREE_NODES
+    frames = [[root, mupdf.pdf_dict_gets(root, "Kids"), 0, 0]]  # nodo, sus /Kids, hijo siguiente, páginas contadas
+    result = 0
+    while frames:
+        frame = frames[-1]
+        node, kids, position, total = frame
+        if position < mupdf.pdf_array_len(kids):
+            kid = mupdf.pdf_array_get(kids, position)
+            number = mupdf.pdf_to_num(kid)
+            budget -= 1
+            if not mupdf.pdf_is_dict(kid) or (number and number in seen) or budget < 0:
+                if not repair:
+                    return -1
+                mupdf.pdf_array_delete(kids, position)
+                continue
+            if number:
+                seen.add(number)
+            frame[2] += 1
+            below = mupdf.pdf_dict_gets(kid, "Kids")
+            if mupdf.pdf_is_array(below):
+                frames.append([kid, below, 0, 0])
+            else:
+                frame[3] += 1
+            continue
+        frames.pop()
+        if mupdf.pdf_to_int(mupdf.pdf_dict_gets(node, "Count")) != total:
+            if not repair:
+                return -1
+            mupdf.pdf_dict_puts(node, "Count", mupdf.pdf_new_int(total))
+        if frames:
+            frames[-1][3] += total
+        else:
+            result = total
+    return result
 
 
 def _defuse(doc: pymupdf.Document) -> None:
@@ -431,10 +512,71 @@ def save_incremental(doc: pymupdf.Document, base: bytes, target: str | os.PathLi
     return data
 
 
+MAX_RESERVED_OBJECTS = 1_000_000
+_REFERENCE = re.compile(r"(\d+) \d+ R")
+_OUT_OF_RANGE = "source object number out of range"
+
+
+def reserve_missing_objects(doc: pymupdf.Document) -> bool:
+    """Hace sitio en la tabla de objetos a los números que el PDF nombra y no existen. Devuelve si había alguno.
+
+    Un PDF dañado (o hecho con prisas) puede apuntar a un objeto que no está: «99 0 R» con 20 objetos. MuPDF lo
+    lee como nulo en todas partes menos al copiar páginas a otro documento, donde se niega. Con el número
+    reservado (vacío), la copia sale igual que se ve.
+    """
+    from pymupdf import mupdf
+
+    length = doc.xref_length()
+    highest = 0
+    for xref in range(1, length):
+        try:
+            text = doc.xref_object(xref, compressed=True)
+        except Exception:
+            continue  # libre
+        for match in _REFERENCE.finditer(text):
+            highest = max(highest, int(match.group(1)))
+    if highest < length or highest - length >= MAX_RESERVED_OBJECTS:
+        return False
+    pdf = pymupdf._as_pdf_document(doc)
+    while mupdf.pdf_xref_len(pdf) <= highest:
+        mupdf.pdf_create_object(pdf)
+    return True
+
+
+def retry_with_missing_objects(target: pymupdf.Document, source: pymupdf.Document, action: Callable[[], T],
+                               undo: Callable[[], None] | None = None) -> T:
+    """`action()` copia algo de `source` a `target`; si MuPDF se niega porque `source` nombra objetos que no
+    existen, se reservan, se deshace lo que quedó a medias (`undo`) y se repite. Cualquier otro fallo sigue su curso."""
+    try:
+        return action()
+    except Exception as exc:
+        if _OUT_OF_RANGE not in str(exc) or not reserve_missing_objects(source):
+            raise
+    # PyMuPDF guarda por cada origen la tabla de lo ya copiado, con el tamaño que tenía: hay que empezarla de nuevo.
+    target.Graftmaps.pop(getattr(source, "_graft_id", None), None)
+    if undo is not None:
+        undo()
+    return action()
+
+
+def insert_pages(target: pymupdf.Document, source: pymupdf.Document, **options) -> None:
+    """`target.insert_pdf(source, ...)` que también copia de un PDF con referencias a objetos que no existen."""
+    before = target.page_count
+    start = options.get("start_at", -1)
+    first = before if start < 0 or start > before else start
+
+    def undo() -> None:
+        added = target.page_count - before  # las páginas anteriores a la que falló ya estaban dentro
+        if added > 0:
+            target.delete_pages(list(range(first, first + added)))
+
+    retry_with_missing_objects(target, source, lambda: target.insert_pdf(source, **options), undo)
+
+
 def page_copy(doc: pymupdf.Document, index: int) -> pymupdf.Document:
     """Un documento nuevo con solo esa página (y sus anotaciones), para probar un cambio sin tocar el original."""
     copy = pymupdf.open()
-    copy.insert_pdf(doc, from_page=index, to_page=index)
+    insert_pages(copy, doc, from_page=index, to_page=index)
     _copy_layer_states(doc, copy)
     return copy
 

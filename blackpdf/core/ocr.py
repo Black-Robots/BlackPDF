@@ -13,7 +13,7 @@ from pathlib import Path
 import pymupdf
 
 from .comments import hidden_comments
-from .document import PdfSource, keep_protection, open_pdf, save_pdf
+from .document import PdfSource, insert_pages, keep_protection, open_pdf, save_pdf
 from .errors import InvalidOptionError, OcrUnavailableError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -101,7 +101,7 @@ def ocr_pdf(
             report(progress, index, total)
             page = doc[index]
             if index not in selected or (skip_text_pages and page_has_text(page)):
-                out.insert_pdf(doc, from_page=index, to_page=index)
+                insert_pages(out, doc, from_page=index, to_page=index)
                 continue
             with hidden_comments(page):  # los iconos de las notas no son parte de lo escaneado
                 pix = page.get_pixmap(dpi=dpi, alpha=False, annots=True)

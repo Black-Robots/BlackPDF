@@ -302,3 +302,14 @@ def test_list_markers():
     assert layout._list_marker("(b)", None).kind == "lowerLetter"
     assert layout._list_marker("iv.", None).kind == "lowerRoman"
     assert layout._list_marker("1.2.", None) is None, "la numeración de varios niveles se queda como texto"
+
+
+def test_a_page_with_a_damaged_image_is_still_converted(tmp_path):
+    """Con una imagen que MuPDF no puede leer, la página sale con su texto y sin esa imagen (antes fallaba todo)."""
+    from .test_extract_images import _with_a_broken_image
+
+    source = tmp_path / "foto_rota.pdf"
+    source.write_bytes(_with_a_broken_image().tobytes())
+    output = tmp_path / "foto_rota.docx"
+    word.pdf_to_word(source, output)
+    assert "Texto de la pagina" in "\n".join(p.text for p in docx.Document(str(output)).paragraphs)

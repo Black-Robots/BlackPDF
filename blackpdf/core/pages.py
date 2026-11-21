@@ -14,7 +14,7 @@ from pathlib import Path
 import pymupdf
 
 from .comments import place_page_comments
-from .document import PdfSource, keep_protection, open_pdf, save_pdf
+from .document import PdfSource, insert_pages, keep_protection, open_pdf, save_pdf
 from .errors import EmptyInputError, InvalidOptionError, LastPageError, NotPdfError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -46,7 +46,39 @@ def delete_pages(doc: pymupdf.Document, indices: Iterable[int]) -> None:
     targets = _normalize(doc, indices)
     if len(targets) >= doc.page_count:
         raise LastPageError("un PDF necesita al menos una página")
+    _drop_unreadable_outline(doc)
     doc.delete_pages(targets)
+
+
+def _drop_unreadable_outline(doc: pymupdf.Document) -> None:
+    """Quita los marcadores que MuPDF no puede leer (se muerden la cola: un /Next que vuelve atrás).
+
+    El índice ya sale vacío con ellos, pero al reordenar las páginas MuPDF falla a medias y PyMuPDF no deja borrar
+    ninguna. No se pierde nada que se viera."""
+    from pymupdf import mupdf
+
+    catalog = doc.pdf_catalog()
+    if doc.xref_get_key(catalog, "Outlines")[0] in ("xref", "dict") and doc.outline is None:
+        mupdf.pdf_dict_dels(mupdf.pdf_load_object(pymupdf._as_pdf_document(doc), catalog), "Outlines")
+
+
+def _drop_broken_page_entries(doc: pymupdf.Document, index: int) -> None:
+    """Deja la página sin lo que impide copiarla: entradas de /Annots que no son anotaciones (nulos, textos,
+    referencias a objetos que no existen) y un /Contents que no es contenido. Nada de eso se veía."""
+    from pymupdf import mupdf
+
+    pdf = pymupdf._as_pdf_document(doc)
+    page = mupdf.pdf_load_object(pdf, doc.page_xref(index))
+    annots = mupdf.pdf_dict_gets(page, "Annots")
+    if mupdf.pdf_is_array(annots):
+        for position in reversed(range(mupdf.pdf_array_len(annots))):
+            if not mupdf.pdf_is_dict(mupdf.pdf_array_get(annots, position)):
+                mupdf.pdf_array_delete(annots, position)
+    elif not mupdf.pdf_is_null(annots):
+        mupdf.pdf_dict_dels(page, "Annots")
+    contents = mupdf.pdf_dict_gets(page, "Contents")
+    if not (mupdf.pdf_is_null(contents) or mupdf.pdf_is_array(contents) or mupdf.pdf_is_stream(contents)):
+        mupdf.pdf_dict_dels(page, "Contents")
 
 
 def _detach_replies(doc: pymupdf.Document, page: pymupdf.Page) -> dict[int, int]:
@@ -89,6 +121,7 @@ def duplicate_pages(doc: pymupdf.Document, indices: Iterable[int]) -> list[int]:
     """
     targets = _normalize(doc, indices)
     for index in reversed(targets):
+        _drop_broken_page_entries(doc, index)
         links = _detach_replies(doc, doc[index])
         source = _copied_annots(doc[index])
         doc.fullcopy_page(index, index + 1 if index + 1 < doc.page_count else -1)
@@ -139,6 +172,7 @@ def _select(doc: pymupdf.Document, order: list[int]) -> None:
     catalog = doc.pdf_catalog()
     kept = {key: doc.xref_get_key(catalog, key) for key in doc.xref_get_keys(catalog) if key not in ("Type", "Pages")}
     break_field_cycles(doc)
+    _drop_unreadable_outline(doc)
     doc.select(order)
     catalog = doc.pdf_catalog()
     present = set(doc.xref_get_keys(catalog))
@@ -239,7 +273,12 @@ def insert_pdf_pages(
         # `src` es una copia: se le pueden quitar los /IRT para que MuPDF copie también las respuestas.
         threads = [(_detach_replies(src, page), _copied_annots(page)) for page in src]
         try:
-            doc.insert_pdf(src, start_at=index if index < doc.page_count else -1)
+            if src.is_repaired:
+                # Un archivo cortado que MuPDF ha recompuesto: si además le faltan objetos, no se rellenan sus
+                # huecos con páginas en blanco dentro del documento del usuario.
+                doc.insert_pdf(src, start_at=index if index < doc.page_count else -1)
+            else:
+                insert_pages(doc, src, start_at=index if index < doc.page_count else -1)
         except RuntimeError as exc:  # «source object number out of range»: un PDF cortado o dañado
             raise NotPdfError(str(exc), path=str(source) if isinstance(source, (str, os.PathLike)) else "") from exc
         for offset, (links, copied) in enumerate(threads):
@@ -268,7 +307,7 @@ def extract_document(doc: pymupdf.Document, indices: Sequence[int], toc: list | 
             runs.append([index])
     out = pymupdf.open()
     for run in runs:
-        out.insert_pdf(doc, from_page=run[0], to_page=run[-1], links=False)
+        insert_pages(out, doc, from_page=run[0], to_page=run[-1], links=False)
     positions: dict[int, int] = {}
     for position, index in enumerate(indices):
         positions.setdefault(index, position)
@@ -350,6 +389,11 @@ def _kept_toc(doc: pymupdf.Document, toc: list, positions: dict[int, int]) -> li
         stack.append((level, new_level))
         dest = dict(rest[0]) if rest and isinstance(rest[0], dict) else {}
         dest.pop("xref", None)
+        if page < 1 and dest.get("kind") != pymupdf.LINK_URI:
+            # Un marcador que abre otro archivo o lanza un programa: esa acción no pasa al documento nuevo (PyMuPDF,
+            # además, no sabe volver a escribirla: set_toc fallaba y no se podía dividir ni extraer). Si no tiene
+            # nada dentro, se va con las carpetas vacías de más abajo.
+            dest = {"kind": pymupdf.LINK_NONE}
         if page >= 1:
             if dest.get("kind") == pymupdf.LINK_NAMED and "to" in dest:
                 # El de un destino con nombre viene en coordenadas PDF: se deja como espera set_toc.

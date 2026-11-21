@@ -242,3 +242,23 @@ def test_page_comment_stays_top_right_when_the_page_turns(turns):
     corner = by_xref[xref]
     assert corner.x1 > page.rect.width - 40 and corner.y0 < 40, "arriba a la derecha de como se ve ahora"
     assert by_xref[note] != corner, "la nota suelta gira con la página, como un dibujo"
+
+
+def test_a_note_that_replies_to_itself_can_be_taken_out_and_deleted():
+    """Con /IRT a sí misma, PyMuPDF la borraba como «respuesta» y luego ya no la encontraba («Annot is not bound
+    to a page»): aplanar, redimensionar o limpiar el documento fallaban."""
+    from blackpdf.core.annotations import delete_annotation
+    from blackpdf.core.comments import take_notes
+
+    def build() -> pymupdf.Document:
+        doc = build_pdf(1)
+        note = doc[0].add_text_annot((100, 100), "sola")
+        doc.xref_set_key(note.xref, "IRT", f"{note.xref} 0 R")
+        return pymupdf.open("pdf", doc.tobytes())
+
+    doc = build()
+    notes = take_notes(doc)
+    assert [note.content for note in notes] == ["sola"] and not list(doc[0].annots())
+    doc = build()
+    page = doc[0]
+    assert delete_annotation(page, page.first_annot.xref) and not list(page.annots())

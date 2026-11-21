@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .document import PdfSource, open_pdf, save_pdf, source_stem
+from .document import PdfSource, insert_pages, open_pdf, save_pdf, source_stem
 from .errors import EmptyInputError
 from .progress import ProgressCallback, report
 
@@ -36,7 +36,7 @@ def merge_documents(
         doc = open_pdf(source, passwords.get(position))
         try:
             start = result.page_count
-            result.insert_pdf(doc)
+            insert_pages(result, doc)
             # Con `add_bookmarks`, los marcadores del archivo bajan un nivel bajo el suyo. Los que no
             # llevan a ninguna página (carpetas, enlaces externos) se conservan: sus hijos cuelgan de ellos.
             depth = 1 if add_bookmarks else 0

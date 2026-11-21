@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.document import needs_password, open_pdf
+from ...core.document import insert_pages, needs_password, open_pdf
 from ...core.errors import BlackPdfError, WrongPasswordError
 from ...core.files import unique_path
 from .. import icons, tasks, theme
@@ -674,6 +674,6 @@ def preview_page(doc: pymupdf.Document | None, index: int = 0) -> pymupdf.Docume
         return None
     index = max(0, min(index, doc.page_count - 1))
     single = pymupdf.open()
-    single.insert_pdf(doc, from_page=index, to_page=index, annots=True)
+    insert_pages(single, doc, from_page=index, to_page=index, annots=True)
     return single
 

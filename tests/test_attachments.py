@@ -107,3 +107,24 @@ def test_page_attachment_position_is_visible_on_rotated_page():
     page.add_file_annot(pymupdf.Point(650, 80) * page.derotation_matrix, b"hola", "datos.txt")
     item = att.list_attachments(doc)[0]
     assert pymupdf.Rect(item.rect).contains(pymupdf.Point(641, 88)), "el icono se ve arriba a la derecha"
+
+
+def test_an_attachment_without_a_file_inside_is_not_listed():
+    """Un icono de adjunto sin archivo dentro, o una entrada que no lleva archivo, dejaban sin lista a todos los
+    demás («file entry not found», «bad xref»)."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    empty = page.add_file_annot((50, 50), b"x", "vacio.txt")
+    doc.xref_set_key(empty.xref, "FS", "<</Type/Filespec/F(vacio.txt)>>")
+    page.add_file_annot((100, 120), b"medidas", "medidas.txt")
+    doc.embfile_add("bueno.txt", b"hola", filename="bueno.txt")
+    doc.embfile_add("roto.txt", b"adios", filename="roto.txt")
+    import re
+
+    head, tail = doc.xref_object(doc.pdf_catalog(), compressed=True).split("(roto.txt)<<", 1)
+    tail = re.sub(r"/EF<</F \d+ 0 R>>", "/EF<</F 99999 0 R>>", tail, count=1)  # su archivo: un objeto que no existe
+    doc.update_object(doc.pdf_catalog(), head + "(roto.txt)<<" + tail)
+    doc = pymupdf.open("pdf", doc.tobytes())
+    items = att.list_attachments(doc)
+    assert sorted(item.filename for item in items) == ["bueno.txt", "medidas.txt"]
+    assert att.count_attachments(doc) == 2
