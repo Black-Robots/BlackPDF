@@ -28,6 +28,11 @@ Available for **Windows 10/11** and **Linux**, in English, Spanish, Portuguese a
 - Layers panel for drawings: show or hide each layer and choose which ones are visible when the PDF opens.
 - Page labels (i, ii, iii or A-101...) in the page box and the thumbnails, with an editor and live preview.
 
+**AI assistant (optional, bring your own)**
+- A chat panel (Ctrl+I) next to the document: ask for something and it does it on the open PDF: summarize, highlight the key ideas, bookmark every chapter, fill a form, or mark an exam in red like a teacher (ticks, crosses, corrections and the grade).
+- You connect your own service and key: Claude, or any OpenAI-compatible API, including local models such as Ollama, with which nothing leaves your computer. BlackPDF stays fully offline unless you turn this on.
+- The assistant only reaches the open document through a fixed set of tools, never runs code, and every change it makes is one undo step.
+
 **Organize**
 - Drag thumbnails to reorder pages, in the side panel or in full-screen Organize mode (Ctrl+G).
 - Rotate, delete, duplicate, insert blank pages or pages from other PDFs (also by dropping files onto the thumbnails).

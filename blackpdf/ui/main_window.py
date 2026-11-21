@@ -776,6 +776,8 @@ class MainWindow(QMainWindow):
                         lambda: tab.attachments.add_files(), keywords="adjuntar incrustar meter archivo"),
                 Command(tr("Comentar esta página"), tr("Comentarios"), "message-square-plus",
                         lambda: (tab.show_comments(), tab.comments.start_page_comment())),
+                Command(tr("Asistente de IA"), tr("Herramientas"), "sparkles", tab.show_assistant,
+                        shortcut_text("Ctrl+I"), keywords="ia inteligencia artificial chat claude gpt corregir resumir"),
                 Command(tr("Añadir marcador"), tr("Navegación"), "bookmark-plus", tab.add_bookmark,
                         shortcut_text("Ctrl+B"), keywords="favorito índice guardar página"),
                 Command(tr("Añadir PDF al documento"), tr("Páginas"), "file-plus", tab.add_document_pages),

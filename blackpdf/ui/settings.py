@@ -225,6 +225,74 @@ class Settings:
     def comments_width(self, value: int) -> None:
         self._qs.setValue("viewer/commentsWidth", int(value))
 
+    # ---------- asistente de IA ----------
+    @property
+    def assistant_provider(self) -> str:
+        """Servicio elegido: «claude», «compatible» o «» si aún no se ha configurado ninguno."""
+        value = str(self._qs.value("assistant/provider", "") or "")
+        return value if value in ("claude", "compatible") else ""
+
+    @assistant_provider.setter
+    def assistant_provider(self, value: str) -> None:
+        self._qs.setValue("assistant/provider", value)
+
+    def assistant_model(self, provider: str) -> str:
+        return str(self._qs.value(f"assistant/{provider}Model", "") or "")
+
+    def set_assistant_model(self, provider: str, model: str) -> None:
+        self._qs.setValue(f"assistant/{provider}Model", model.strip())
+
+    @property
+    def assistant_url(self) -> str:
+        return str(self._qs.value("assistant/url", "") or "")
+
+    @assistant_url.setter
+    def assistant_url(self, value: str) -> None:
+        self._qs.setValue("assistant/url", value.strip())
+
+    @property
+    def assistant_effort(self) -> str:
+        value = str(self._qs.value("assistant/effort", "medium") or "medium")
+        return value if value in ("low", "medium", "high") else "medium"
+
+    @assistant_effort.setter
+    def assistant_effort(self, value: str) -> None:
+        self._qs.setValue("assistant/effort", value)
+
+    def _keys_path(self) -> Path:
+        """Las claves van en un archivo aparte que solo puede leer el usuario, no en el de preferencias."""
+        return Path(self._qs.fileName()).with_name("assistant-keys.json")
+
+    def _keys(self) -> dict:
+        try:
+            data = json.loads(self._keys_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def assistant_key(self, provider: str) -> str:
+        return str(self._keys().get(provider, "") or "")
+
+    def set_assistant_key(self, provider: str, key: str) -> None:
+        keys = self._keys()
+        if key.strip():
+            keys[provider] = key.strip()
+        else:
+            keys.pop(provider, None)
+        path = self._keys_path()
+        if not keys:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        # Se crea ya con permisos solo para el usuario (en Windows manda la carpeta del perfil).
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(keys, handle)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
     # ---------- ventana ----------
     def window_geometry(self) -> QByteArray | None:
         value = self._qs.value("window/geometry")

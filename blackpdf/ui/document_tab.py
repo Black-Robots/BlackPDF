@@ -68,6 +68,7 @@ from .attachments import AttachmentsPanel
 from .layers import LayersPanel
 from .live_tools import LIVE_TOOLS, PANEL_WIDTH, LiveToolPanel
 from .comments import CommentsPanel
+from .assistant import AssistantPanel
 from .outline import OutlinePanel
 from .printing import print_document
 from .render import PageRenderer
@@ -497,14 +498,15 @@ class DocumentTab(QWidget):
 
         self.annotate_button = self._button("pen-line", self.tr("Barra de anotación"), self.toggle_annotation_bar, "Ctrl+E", True)
         self.comments_button = self._button("message-square", self.tr("Comentarios"), self.toggle_comments, "", True)
+        self.assistant_button = self._button("sparkles", self.tr("Asistente de IA"), self.toggle_assistant, "Ctrl+I", True)
         # Solo con adjuntos: así no se olvidan aunque el panel lateral esté cerrado.
         self.attachments_button = self._button("paperclip", self.tr("Archivos adjuntos"), self.toggle_attachments)
         self.attachments_button.setVisible(False)
         self.search_button = self._button("search", self.tr("Buscar"), self.toggle_find, "Ctrl+F", True)
         self.night_button = self._button("moon", self.tr("Modo noche"), lambda: self.set_night_mode(not self.viewer.night_mode), "Ctrl+M", True)
         self.fullscreen_button = self._button("expand", self.tr("Pantalla completa"), self.fullscreenRequested.emit, "F11")
-        for button in (self.annotate_button, self.comments_button, self.attachments_button, self.search_button,
-                       self.night_button, self.fullscreen_button):
+        for button in (self.annotate_button, self.comments_button, self.assistant_button, self.attachments_button,
+                       self.search_button, self.night_button, self.fullscreen_button):
             layout.addWidget(button)
         layout.addSpacing(4)
         layout.addWidget(separator(True))
@@ -707,12 +709,13 @@ class DocumentTab(QWidget):
         header = QHBoxLayout()
         header.setContentsMargins(2, 0, 0, 0)
         header.setSpacing(6)
-        header.addWidget(SectionLabel(self.tr("Comentarios").upper(), frame))
+        self.right_title = SectionLabel(self.tr("Comentarios").upper(), frame)
+        header.addWidget(self.right_title)
         header.addStretch(1)
         self.comments_count = QLabel("", frame)
         self.comments_count.setProperty("role", "caption")
         header.addWidget(self.comments_count)
-        hide = IconButton("x", self.tr("Ocultar comentarios"), frame, size=26, icon_size=14)
+        hide = IconButton("x", self.tr("Ocultar el panel"), frame, size=26, icon_size=14)
         hide.clicked.connect(lambda: self.set_comments_visible(False))
         header.addWidget(hide)
         layout.addLayout(header)
@@ -722,8 +725,58 @@ class DocumentTab(QWidget):
         self.comments.notePlacementRequested.connect(self._choose_note_place)
         self.comments.noteFinished.connect(self._note_finished)
         self.comments.noteColorChanged.connect(self._note_color_changed)
-        layout.addWidget(self.comments, 1)
+        # El mismo panel de la derecha enseña los comentarios o el asistente de IA.
+        self.assistant = AssistantPanel(self.document, self._assistant_context, frame)
+        self.assistant.pageTouched.connect(self._assistant_touched)
+        self.right_stack = QStackedWidget(frame)
+        self.right_stack.addWidget(self.comments)
+        self.right_stack.addWidget(self.assistant)
+        self._right_mode = "comments"
+        layout.addWidget(self.right_stack, 1)
         return frame
+
+    def _set_right_mode(self, mode: str) -> None:
+        """Qué enseña el panel de la derecha: «comments» o «assistant»."""
+        self._right_mode = mode
+        assistant = mode == "assistant"
+        self.right_stack.setCurrentWidget(self.assistant if assistant else self.comments)
+        self.right_title.setText((self.tr("Asistente") if assistant else self.tr("Comentarios")).upper())
+        self.comments_count.setVisible(not assistant)
+        self._check_right_buttons()
+
+    def _check_right_buttons(self) -> None:
+        self.comments_button.setChecked(self._comments_shown and self._right_mode == "comments")
+        self.assistant_button.setChecked(self._comments_shown and self._right_mode == "assistant")
+
+    def _assistant_context(self) -> tuple[int, str]:
+        """Página que se está viendo y texto seleccionado, para que el asistente sepa de qué se le habla."""
+        selected = " ".join(self.viewer.selected_text().split()) if self.viewer.has_selection() else ""
+        return self.viewer.current_page, selected
+
+    def _assistant_touched(self, page: int) -> None:
+        """El asistente acaba de escribir o dibujar en esa página: se enseña, para verlo trabajar."""
+        if page not in self.viewer.visible_pages():
+            self.viewer.go_to_page(page)
+
+    def show_assistant(self) -> None:
+        """Abre el asistente de IA en el panel de la derecha."""
+        if self._organizing:
+            self.set_organize_mode(False)
+        self._set_right_mode("assistant")
+        if not self._comments_shown:
+            self.set_comments_visible(True)
+        else:
+            settings().comments_visible = False  # lo que queda abierto es el asistente, no los comentarios
+        self.assistant.focus_input()
+
+    def toggle_assistant(self) -> None:
+        if self._comments_shown and self._right_mode == "assistant":
+            if self.leave_organize():
+                self._check_right_buttons()
+                return
+            self.set_comments_visible(False)
+        else:
+            self.show_assistant()
 
     def show_attachments(self) -> None:
         """Abre el panel lateral en la pestaña de adjuntos."""
@@ -842,8 +895,11 @@ class DocumentTab(QWidget):
 
     def show_comments(self, edit_xref: int | None = None, reveal_xref: int | None = None) -> None:
         """Abre el panel de comentarios; con `edit_xref`, para escribir ese; con `reveal_xref`, para verlo."""
+        self._set_right_mode("comments")
         if not self._comments_shown:
             self.set_comments_visible(True)
+        else:
+            settings().comments_visible = True
         if edit_xref is not None:
             self.comments.edit_comment_later(edit_xref)
         elif reveal_xref is not None:
@@ -851,15 +907,21 @@ class DocumentTab(QWidget):
 
     def toggle_comments(self) -> None:
         if self.leave_organize() and self._comments_shown:
-            self.comments_button.setChecked(True)
+            self._check_right_buttons()
             return
+        if self._comments_shown and self._right_mode != "comments":
+            self.show_comments()  # estaba el asistente: el botón cambia a los comentarios, no cierra el panel
+            return
+        self._set_right_mode("comments")
         self.set_comments_visible(not self._comments_shown)
 
     def set_comments_visible(self, visible: bool, remember: bool = True) -> None:
+        """Abre o cierra el panel de la derecha (con los comentarios o con el asistente, según `_right_mode`)."""
         self._comments_shown = visible
         if remember:
-            settings().comments_visible = visible
-        self.comments_button.setChecked(visible)
+            # Lo que se recuerda entre sesiones es si estaban abiertos los comentarios.
+            settings().comments_visible = visible and self._right_mode == "comments"
+        self._check_right_buttons()
         self._animate_panel(self._comments_anim, self.comments_frame, self.splitter.sizes()[2],
                             self._comments_width if visible else 0)
 
@@ -1082,6 +1144,7 @@ class DocumentTab(QWidget):
             ("Ctrl+A", self._select_all),
             ("Ctrl+D", self.show_properties),
             ("Ctrl+B", self.add_bookmark),
+            ("Ctrl+I", self.toggle_assistant),
             ("F5", self.present),
             ("F4", self.toggle_sidebar),
             ("Escape", self._escape),
@@ -1110,7 +1173,7 @@ class DocumentTab(QWidget):
     def _initial_layout(self) -> None:
         visible = settings().sidebar_visible
         self.sidebar_button.setChecked(visible)
-        self.comments_button.setChecked(self._comments_shown)
+        self._check_right_buttons()
         self._set_panel_widths(left=self._sidebar_width if visible else 0,
                                right=self._comments_width if self._comments_shown else 0)
         self._update_top_inset()
@@ -1458,7 +1521,8 @@ class DocumentTab(QWidget):
                 self._slide_sidebar(True)
         if self._comments_hidden_for_live:
             self._comments_hidden_for_live = False
-            if not self._comments_shown and not self._organizing and settings().comments_visible:
+            reopen = settings().comments_visible or self._right_mode == "assistant"
+            if not self._comments_shown and not self._organizing and reopen:
                 self.set_comments_visible(True)
         if animate:
             self._animate_panel(self._live_anim, self.live_frame, self.splitter.sizes()[3], 0)
@@ -1566,8 +1630,8 @@ class DocumentTab(QWidget):
                 settings().comments_width = right
             if (right > 20) != self._comments_shown:
                 self._comments_shown = right > 20
-                settings().comments_visible = self._comments_shown
-            self.comments_button.setChecked(self._comments_shown)
+                settings().comments_visible = self._comments_shown and self._right_mode == "comments"
+            self._check_right_buttons()
 
     def set_sidebar_visible(self, visible: bool) -> None:
         self.toolbar.setVisible(visible)
@@ -2464,5 +2528,6 @@ class DocumentTab(QWidget):
         if self.split_pane is not None:
             self.split_pane.shutdown()
         self.search_controller.stop()
+        self.assistant.shutdown()
         if self.viewer.tool is not None:
             self.viewer.tool.cancel()

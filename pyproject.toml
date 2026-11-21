@@ -19,6 +19,8 @@ dependencies = [
     "gmsh>=4.13",
     # Markdown (.md) a PDF (MIT).
     "markdown-it-py>=3.0",
+    # Asistente de IA con Claude: la librería oficial de Anthropic (MIT). Solo se carga si se usa.
+    "anthropic>=2.12",
 ]
 classifiers = [
     "Programming Language :: Python :: 3",

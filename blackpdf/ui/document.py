@@ -20,6 +20,11 @@ MERGE_SECONDS = 2.5
 """Pasos con la misma clave que se juntan en uno para deshacer, si van seguidos (como mucho a esta distancia)."""
 
 
+class NoChange(Exception):
+    """La operación de `PdfDocument.edit` la lanza cuando ve que no puede hacerse antes de tocar el documento:
+    `edit` la deja pasar sin apuntar un paso de deshacer ni restaurar nada."""
+
+
 class PdfDocument(QObject):
     """Envoltorio Qt de un `pymupdf.Document` editable.
 
@@ -249,6 +254,8 @@ class PdfDocument(QObject):
         before = self._history_bytes()
         try:
             result = operation(self._doc)
+        except NoChange:
+            raise  # no ha tocado nada: ni paso de deshacer ni documento que restaurar
         except BaseException:
             self._replace(self._from_history(before))
             self.changed.emit(None)

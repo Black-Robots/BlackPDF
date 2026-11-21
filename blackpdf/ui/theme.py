@@ -386,6 +386,7 @@ QPushButton[variant="link"] {{
 }}
 QPushButton[variant="link"]:hover {{ color: {p.accent_hover}; }}
 QPushButton[variant="large"] {{ padding: 10px 22px; font-size: 14px; }}
+QPushButton[align="left"] {{ text-align: left; padding: 7px 12px; font-weight: 400; }}
 QPushButton::menu-indicator {{ image: none; width: 0; }}
 
 QToolButton {{

@@ -1359,7 +1359,7 @@ def test_comments_panel_on_the_right(qapp, opened):
     """Los comentarios tienen su propio panel a la derecha y se muestran desde la barra de herramientas."""
     window, tab, _ = opened
     assert tab.splitter.widget(2) is tab.comments_frame
-    assert tab.comments.parent() is tab.comments_frame
+    assert tab.comments_frame.isAncestorOf(tab.comments), "dentro del panel de la derecha (que comparte con el asistente)"
     assert tab.sidebar_switch.value() in ("pages", "outline")
     tab.set_comments_visible(False)
     pump(qapp, 0.4)
@@ -5195,3 +5195,210 @@ def test_bookmark_editing_keeps_names_and_folding(qapp, window, tmp_path):
     _commit_tree_editor(tree, tree.currentItem().text(0))
     entry = next(e for e in tab.document.doc.get_toc() if e[1].startswith("P2"))
     assert entry[2] == 2, "apunta a la página donde empieza lo seleccionado, no a la que se ve"
+
+
+class ScriptedAssistant:
+    """Un asistente de mentira: responde lo que se le prepara, sin red."""
+
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.users: list[str] = []
+        self.results: list[list] = []
+
+    def add_user(self, text):
+        self.users.append(text)
+
+    def step(self, on_text, cancelled):
+        reply = self.replies.pop(0)
+        if callable(reply):
+            reply = reply(cancelled)
+        if reply.text:
+            for piece in reply.text.split(" "):
+                on_text(piece + " ")
+        return reply
+
+    def add_results(self, outcomes):
+        self.results.append(outcomes)
+
+    def reset(self):
+        self.users.clear()
+        self.results.clear()
+
+
+def _assistant_texts(panel) -> list[str]:
+    texts = []
+    for index in range(panel.messages.count()):
+        widget = panel.messages.itemAt(index).widget()
+        if widget is None or widget is panel.empty or widget.isHidden():
+            continue
+        texts += [l.text() for l in ([widget] if isinstance(widget, QLabel) else widget.findChildren(QLabel))]
+    return texts
+
+
+def test_assistant_is_set_up_by_the_user_and_keys_stay_private(qapp, opened):
+    """Cada uno conecta su asistente: el servicio, el modelo y la clave (que va a un archivo solo suyo)."""
+    from blackpdf.ui.settings import settings
+
+    _, tab, _ = opened
+    prefs = settings()
+    try:
+        assert not tab.assistant.configured()
+        tab.show_assistant()
+        pump(qapp, 0.5)
+        assert tab.assistant_button.isChecked() and not tab.comments_button.isChecked()
+        assert tab.right_stack.currentWidget() is tab.assistant and tab.splitter.sizes()[2] > 200
+        setup = tab.assistant.setup
+        assert setup.isVisible() and setup.claude_box.isVisible() and not setup.other_box.isVisible()
+        assert not setup.cancel_button.isVisible(), "sin configurar no hay a dónde volver"
+
+        # Otro servicio: sin modelo no se guarda, y se dice por qué.
+        setup.provider.set_value("compatible")
+        setup._provider_changed("compatible")
+        setup.url.setText("localhost:11434/v1")
+        setup.save_button.click()
+        assert setup.error.isVisible() and "http" in setup.error.text() and not tab.assistant.configured()
+        setup.url.setText("http://localhost:11434/v1")
+        setup.other_model.setText("llama3.2-vision")
+        setup.other_key.setText("  clave-secreta ")
+        setup.save_button.click()
+        pump(qapp, 0.1)
+        assert prefs.assistant_provider == "compatible" and prefs.assistant_url == "http://localhost:11434/v1"
+        assert prefs.assistant_model("compatible") == "llama3.2-vision" and prefs.assistant_key("compatible") == "clave-secreta"
+        keys = prefs._keys_path()
+        assert keys.exists() and "clave-secreta" not in Path(prefs._qs.fileName()).read_text(encoding="utf-8")
+        if os.name == "posix":
+            assert keys.stat().st_mode & 0o077 == 0, "solo el usuario puede leer las claves"
+        assert tab.assistant.chat.isVisible() and tab.assistant.model_label.text() == "llama3.2-vision"
+
+        # El botón de comentarios cambia el panel a los comentarios sin cerrarlo, y vuelta.
+        tab.toggle_comments()
+        pump(qapp, 0.4)
+        assert tab.right_stack.currentWidget() is tab.comments and tab.comments_button.isChecked()
+        assert not tab.assistant_button.isChecked() and tab.splitter.sizes()[2] > 200 and prefs.comments_visible
+        tab.toggle_assistant()
+        pump(qapp, 0.4)
+        assert tab.right_stack.currentWidget() is tab.assistant and not prefs.comments_visible
+        tab.toggle_assistant()
+        pump(qapp, 0.5)
+        assert tab.splitter.sizes()[2] == 0 and not tab.assistant_button.isChecked()
+
+        # Claude: la clave puede quedar vacía (se usa la del sistema); quitarla borra el archivo si no hay otra.
+        tab.show_assistant()
+        tab.assistant.show_setup()
+        pump(qapp, 0.2)
+        assert setup.cancel_button.isVisible() and setup.other_key.text() == "clave-secreta"
+        setup.provider.set_value("claude")
+        setup._provider_changed("claude")
+        setup.claude_model.setCurrentText("claude-sonnet-5-5")
+        setup.effort.setCurrentIndex(setup.effort.findData("high"))
+        setup.save_button.click()
+        assert (prefs.assistant_provider, prefs.assistant_model("claude"), prefs.assistant_effort) == \
+            ("claude", "claude-sonnet-5-5", "high")
+        prefs.set_assistant_key("compatible", "")
+        assert not keys.exists()
+    finally:
+        prefs.assistant_provider = ""
+        prefs.assistant_effort = "medium"
+        prefs.set_assistant_key("compatible", "")
+        prefs.set_assistant_key("claude", "")
+        prefs.comments_visible = False
+
+
+def test_assistant_writes_and_draws_on_the_document_and_it_can_be_undone(qapp, opened):
+    """Se le pide algo, usa sus herramientas sobre el PDF (como un profe con boli rojo) y todo se deshace."""
+    from blackpdf.core import annotations
+    from blackpdf.core.assistant import AssistantError, Reply, ToolCall
+    from blackpdf.ui.settings import settings
+
+    _, tab, _ = opened
+    prefs = settings()
+    prefs.assistant_provider = "claude"
+    try:
+        panel = tab.assistant
+        tab.show_assistant()
+        pump(qapp, 0.5)
+        assert panel.chat.isVisible() and panel.empty.isVisible() and len(panel.suggestions) == 4
+        calls = [ToolCall("a", "read_page", {"page": 1}),
+                 ToolCall("b", "write_text", {"page": 1, "x": 300, "y": 200, "text": "Falta el signo", "size": 12}),
+                 ToolCall("c", "draw_check", {"page": 3, "x": 80, "y": 100}),
+                 ToolCall("d", "mark_text", {"page": 1, "text": "esto no está"}),
+                 ToolCall("e", "inventada", {}),
+                 ToolCall("f", "draw_cross", {"page": 3}),
+                 ToolCall("g", "view_page", {"page": 3})]
+        scripted = ScriptedAssistant([Reply(text="Voy a **corregirlo**.", calls=calls, stop="tools"),
+                                      Reply(text="Hecho: un tic y una nota.", stop="end")])
+        made = []
+        panel._factory = lambda provider, **options: (made.append((provider, options)), scripted)[1]
+        tab.viewer.set_selection_range((0, 0), (0, 0))
+        start = tab.document.history.position
+        panel.input.setPlainText("Corrige el examen")
+        panel.send_button.click()
+        assert panel._busy and not panel.new_button.isEnabled()
+        assert wait_until(qapp, lambda: not panel._busy, 20)
+        pump(qapp, 0.3)
+
+        assert made[0][0] == "claude" and made[0][1]["effort"] == "medium"
+        assert scripted.users[0].startswith("Corrige el examen\n\n[The user is viewing page 1 of 4.")
+        assert "Text they have selected: 'P1'" in scripted.users[0]
+        outcomes = scripted.results[0]
+        assert [o.call.id for o in outcomes] == list("abcdefg")
+        assert [o.is_error for o in outcomes] == [False, False, False, True, True, True, False]
+        assert "not found" in outcomes[3].text and "unknown tool" in outcomes[4].text and "required" in outcomes[5].text
+        assert outcomes[6].image[:2] == b"\xff\xd8", "la página vista va como imagen"
+        doc = tab.document.doc
+        assert [a.kind for a in annotations.list_annotations(doc[0])] == ["FreeText"]
+        assert [a.kind for a in annotations.list_annotations(doc[2])] == ["Ink"]
+        assert tab.document.history.position == start + 2, "solo lo que cambió algo deja paso de deshacer"
+        assert tab.document.is_modified and tab.viewer.current_page == 2, "el visor enseña dónde ha dibujado"
+
+        texts = _assistant_texts(panel)
+        assert texts[0] == "Corrige el examen" and "Voy a **corregirlo**." in texts[1]
+        assert "Ha leído la página 1" in texts[2] and "Ha puesto un tic en la página 3" in texts[2]
+        assert "Hecho: un tic y una nota." in texts[3] and not panel.empty.isVisible()
+        assert panel._undo_row is not None and panel._undo_row.isVisible()
+
+        # Deshacerlo todo de una vez.
+        panel.undo_turn()
+        pump(qapp, 0.3)
+        doc = tab.document.doc
+        assert doc[0].first_annot is None and doc[2].first_annot is None
+        assert tab.document.history.position == start and panel._undo_row is None
+
+        # Detenerlo a media respuesta: no se queda colgado y lo dice.
+        def slow(cancelled):
+            end = time.monotonic() + 10
+            while not cancelled() and time.monotonic() < end:
+                time.sleep(0.01)
+            raise AssistantError("cancelled")
+
+        scripted.replies += [slow]
+        panel.send("Otra cosa")
+        pump(qapp, 0.2)
+        assert panel._busy
+        panel.send_button.click()
+        assert wait_until(qapp, lambda: not panel._busy, 10)
+        pump(qapp, 0.1)  # lo recién añadido al chat se enseña en la siguiente vuelta de eventos
+        assert _assistant_texts(panel)[-1] == "Detenido.", _assistant_texts(panel)
+
+        # Un fallo del servicio se explica en claro, sin trazas.
+        def broken(_cancelled):
+            raise AssistantError("auth", "invalid x-api-key")
+
+        scripted.replies += [broken]
+        panel.send("¿Hola?")
+        assert wait_until(qapp, lambda: not panel._busy, 10)
+        pump(qapp, 0.1)  # lo recién añadido al chat se enseña en la siguiente vuelta de eventos
+        assert "no acepta la clave" in _assistant_texts(panel)[-1]
+
+        # Una negativa del servicio y una conversación nueva.
+        scripted.replies += [Reply(stop="refused", detail="motivo")]
+        panel.send("Algo")
+        assert wait_until(qapp, lambda: not panel._busy, 10)
+        pump(qapp, 0.1)  # lo recién añadido al chat se enseña en la siguiente vuelta de eventos
+        assert "no ha querido responder" in _assistant_texts(panel)[-1]
+        panel.new_conversation()
+        pump(qapp, 0.2)
+        assert panel.empty.isVisible() and scripted.users == [] and _assistant_texts(panel) == []
+    finally:
+        prefs.assistant_provider = ""
+        prefs.comments_visible = False

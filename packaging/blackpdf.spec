@@ -24,6 +24,8 @@ hiddenimports = (
     + collect_submodules("pyhanko")
     + collect_submodules("pyhanko_certvalidator")
     + collect_submodules("markdown_it")
+    # El asistente de IA carga la librería de Anthropic solo al usarlo.
+    + collect_submodules("anthropic")
 )
 
 # Biblioteca nativa para PRC (nanoPRC), compilada con native/prc/build.py.

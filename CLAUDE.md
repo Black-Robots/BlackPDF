@@ -49,6 +49,14 @@ tests/           → tests de core con PDFs generados en el propio test.
 - Rellenar formularios y aplanar.
 - OCR con el Tesseract integrado en MuPDF; datos de español e inglés incluidos en `resources/tessdata`.
 
+**Asistente de IA (opcional, lo conecta cada usuario)**
+- Panel de chat (Ctrl+I): se le pide algo y lo hace sobre el documento abierto con herramientas cerradas
+  (`core/assistant/tools.py`: leer, ver la página, escribir, dibujar, marcar, páginas, marcadores, formularios).
+  Nunca ejecuta código del modelo ni toca disco o red; cada cambio es un paso de deshacer.
+- Servicios: Claude con la librería oficial `anthropic` (`core/assistant/claude.py`) o cualquier API compatible
+  con OpenAI, también modelos locales (`compatible.py`). La clave es del usuario y se guarda en un archivo aparte.
+- La red va en un hilo, un paso cada vez; las herramientas se ejecutan en el hilo de la interfaz.
+
 **Anotar y pintar**
 - Lápiz libre (color, grosor), resaltador, subrayado, tachado.
 - Rectángulo, círculo, flecha, línea, cuadro de texto, nota.
