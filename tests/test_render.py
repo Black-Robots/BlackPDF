@@ -263,3 +263,147 @@ def test_finished_tiles_are_painted_before_any_thumbnail_starts(qapp):
     assert renderer.thumbnail(0) is None and events == ["tesela"]
     renderer._work()
     assert renderer.thumbnail(0) is not None and events == ["tesela", "miniatura"]
+
+
+# ---------- teselas por franjas (páginas lentas de dibujar) ----------
+def _drawing(lines: int = 400) -> pymupdf.Document:
+    """Una página con trazos y texto por toda ella (sin imágenes)."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    shape = page.new_shape()
+    for i in range(lines):
+        x = 20 + (i * 37) % 550
+        y = 20 + (i * 53) % 800
+        shape.draw_line((x, y), (x + 40, y + 25))
+        shape.finish(color=((i % 7) / 7, (i % 5) / 5, (i % 3) / 3), width=0.3 + (i % 4) * 0.4)
+    shape.commit()
+    for i in range(30):
+        page.insert_text((30 + (i * 17) % 300, 40 + i * 26), f"cota {i} - plano de prueba", fontsize=7 + i % 5)
+    return pymupdf.open("pdf", doc.tobytes())
+
+
+def _text_page() -> pymupdf.Document:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for i in range(60):
+        page.insert_text((40, 30 + i * 13), f"línea {i}: texto de ejemplo para llenar la página de lado a lado, sin trazos",
+                         fontsize=9)
+    return pymupdf.open("pdf", doc.tobytes())
+
+
+def _image_bytes(image) -> bytes:
+    return b"".join(bytes(image.constScanLine(y))[: image.width() * 3] for y in range(image.height()))
+
+
+def _difference(a: bytes, b: bytes) -> tuple[int, float]:
+    """Mayor diferencia entre dos imágenes iguales de tamaño (0-255) y qué parte de sus valores difiere."""
+    assert len(a) == len(b)
+    deltas = [abs(x - y) for x, y in zip(a, b) if x != y]
+    return max(deltas, default=0), len(deltas) / max(1, len(a))
+
+
+def _slow(renderer) -> None:
+    """Como si la página fuera lenta de dibujar: cada tesela, en cuatro franjas."""
+    renderer._last_cost = 1e-6
+    renderer._cost.clear()
+
+
+@pytest.mark.parametrize("night", [False, True])
+def test_a_tile_painted_in_bands_is_the_same_tile(qapp, night):
+    from blackpdf.ui.render import TILE, PageRenderer, TileKey, night_pixmap
+
+    model, renderer = _renderer(_text_page())
+    scale = 1.37
+    key = TileKey(0, PageRenderer.scale_key(scale), 0, 1, night)
+    _slow(renderer)
+    steps = []
+    while True:
+        done = renderer._render_tile(key, scale)
+        steps.append(done)
+        if done is not None:
+            break
+        _slow(renderer)  # que la medida real (rápida) no la devuelva a pintarse entera
+        assert renderer.tile(key) is None, "a medias no se enseña"
+    assert steps == [None, None, None, True], "cuatro franjas"
+    expected = _tile(model.doc[0].get_displaylist(annots=True), 0, 1, scale, TILE)
+    if night:
+        night_pixmap(expected)
+    tile = renderer.tile(key)
+    assert (tile.rect.x(), tile.rect.y(), tile.rect.width(), tile.rect.height()) == (
+        expected.x, expected.y, expected.width, expected.height)
+    assert _image_bytes(tile.image) == bytes(expected.samples)
+
+
+def test_bands_of_a_drawing_differ_no_more_than_tiles_already_do(qapp):
+    """Los trazos finos no salen idénticos al píxel según por dónde se recorte (MuPDF redondea el suavizado de los
+    bordes desde el recorte): pasa ya entre una tesela y la página entera, y por franjas no debe ir a más."""
+    from blackpdf.ui.render import TILE, PageRenderer, TileKey
+
+    model, renderer = _renderer(_drawing())
+    scale = 1.37
+    key = TileKey(0, PageRenderer.scale_key(scale), 0, 1, False)
+    _slow(renderer)
+    while renderer._render_tile(key, scale) is None:
+        _slow(renderer)
+    banded = _image_bytes(renderer.tile(key).image)
+    dl = model.doc[0].get_displaylist(annots=True)
+    whole_tile = _tile(dl, 0, 1, scale, TILE)
+    page = dl.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+    from_page = pymupdf.Pixmap(pymupdf.csRGB, whole_tile.irect, False)
+    from_page.copy(page, whole_tile.irect)
+    usual, _ = _difference(bytes(whole_tile.samples), bytes(from_page.samples))
+    worst, share = _difference(banded, bytes(whole_tile.samples))
+    assert worst <= max(usual * 2, 24) and share < 0.05, (worst, share, usual)
+
+
+def test_a_cheap_page_is_painted_whole(qapp):
+    from blackpdf.ui.render import PageRenderer, TileKey
+
+    _model, renderer = _renderer(_drawing(lines=5))
+    key = TileKey(0, PageRenderer.scale_key(1.0), 0, 0, False)
+    assert renderer._render_tile(key, 1.0) is True and renderer._partial is None
+
+
+def test_bands_started_before_an_edit_are_not_mixed_with_the_new_page(qapp):
+    from blackpdf.ui.render import TILE, PageRenderer, TileKey
+
+    model, renderer = _renderer(_drawing())
+    scale = 1.0
+    key = TileKey(0, PageRenderer.scale_key(scale), 0, 0, False)
+    _slow(renderer)
+    assert renderer._render_tile(key, scale) is None, "primera franja, de la página de antes"
+    model.edit("Dibujar", lambda doc: doc[0].draw_rect(pymupdf.Rect(10, 10, 300, 300), fill=(1, 0, 0)), pages=[0])
+    _slow(renderer)
+    while renderer._render_tile(key, scale) is None:
+        _slow(renderer)
+    expected = _tile(model.doc[0].get_displaylist(annots=True), 0, 0, scale, TILE)
+    # Con una franja de antes (sin el cuadrado rojo) la diferencia sería de cientos; el suavizado, unas unidades.
+    worst, _ = _difference(_image_bytes(renderer.tile(key).image), bytes(expected.samples))
+    assert worst <= 24, "entera con lo de ahora"
+
+
+def test_the_tile_in_progress_is_finished_first_or_dropped(qapp):
+    from blackpdf.ui.render import PageRenderer, TileKey
+
+    _model, renderer = _renderer(_drawing())
+    scale = 1.0
+    keys = [TileKey(0, PageRenderer.scale_key(scale), tx, ty, False) for ty in range(2) for tx in range(2)]
+    _slow(renderer)
+    assert renderer._render_tile(keys[3], scale) is None
+    renderer.request_tiles([(key, scale) for key in keys])
+    assert renderer._tile_queue[0][0] == keys[3], "la que va a medias, la primera: lo pintado no se tira"
+    renderer.request_tiles([(key, scale) for key in keys[:2]])
+    assert renderer._partial is None, "ya no se ve: se suelta"
+    _finish(renderer)
+    assert all(renderer.tile(key) is not None for key in keys[:2])
+
+
+def test_work_emits_a_banded_tile_once_when_it_is_complete(qapp):
+    _model, renderer = _renderer(_drawing())
+    ready = []
+    renderer.tileReady.connect(ready.append)
+    _slow(renderer)
+    keys = _request_page(renderer, 0.5)
+    assert len(keys) == 1
+    _finish(renderer)
+    assert renderer.tile(keys[0]) is not None and ready == [0]

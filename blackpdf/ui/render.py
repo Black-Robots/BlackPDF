@@ -12,7 +12,7 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pymupdf
 from PySide6.QtCore import QObject, QRect, QTimer, Signal
@@ -35,6 +35,12 @@ MAX_THUMBS = 600
 SLICE_SECONDS = 0.012
 DECODE_NOTICEABLE = 0.004
 """Descomprimir una imagen grande que ha tardado más que esto cuenta como un trabajo: se mira el reloj antes de seguir."""
+BAND_SECONDS = 0.012
+"""Una tesela que tardaría más del doble (un plano con miles de trazos: 40-60 ms) se pinta por franjas de este
+rato, para que el bucle de eventos atienda al ratón entre una y otra."""
+MIN_BAND = 128
+"""Alto mínimo de una franja, en píxeles: cada franja recorre la página entera otra vez, y con más de cuatro
+por tesela eso ya se nota (un 15 % más de trabajo con ocho; un 5 % con cuatro)."""
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,20 @@ class Tile:
     image: QImage
     rect: QRect
     """Posición en píxeles de dispositivo dentro de la página."""
+
+
+@dataclass
+class _Partial:
+    """Una tesela a medio pintar, franja a franja de arriba abajo."""
+
+    key: TileKey
+    source: pymupdf.DisplayList
+    rect: QRect
+    band: int
+    """Filas de cada franja."""
+    rows: int = 0
+    """Filas ya pintadas."""
+    parts: list[bytes] = field(default_factory=list)
 
 
 def invert_luminance(pix: pymupdf.Pixmap) -> None:
@@ -101,6 +121,10 @@ class PageRenderer(QObject):
         """Las imágenes grandes de cada página (de su lista de dibujo) y si, a cada escala, caben enteras en la caché."""
         self._decoding: tuple[TileKey | None, set[int]] = (None, set())
         """La tesela que se está preparando y las imágenes suyas que ya se han descomprimido (una vez cada una)."""
+        self._partial: _Partial | None = None
+        self._cost: dict[int, float] = {}
+        """Segundos por píxel que ha costado pintar cada página (lo último medido; baja poco a poco)."""
+        self._last_cost = 0.0
         self._thumbs: OrderedDict[tuple[int, bool], QImage] = OrderedDict()
         self._tile_queue: list[tuple[TileKey, float]] = []
         self._thumb_queue: list[tuple[int, bool, float]] = []
@@ -138,6 +162,7 @@ class PageRenderer(QObject):
         self._tiles.clear()
         self._tile_bytes = 0
         self._stale.clear()
+        self._partial = None
         self._drop_lists()
         self._tile_queue.clear()
 
@@ -255,6 +280,13 @@ class PageRenderer(QObject):
     def request_tiles(self, keys: list[tuple[TileKey, float]]) -> None:
         """Sustituye la cola de teselas (ordenadas por prioridad)."""
         self._tile_queue = [(k, s) for k, s in keys if k not in self._tiles]
+        if self._partial is not None:
+            # La tesela que va por franjas se termina la primera si sigue haciendo falta: lo pintado no se tira.
+            position = next((i for i, (k, _) in enumerate(self._tile_queue) if k == self._partial.key), None)
+            if position is None:
+                self._partial = None
+            elif position:
+                self._tile_queue.insert(0, self._tile_queue.pop(position))
         if not self._tile_queue:
             self._stale.clear()
         self._schedule()
@@ -294,7 +326,10 @@ class PageRenderer(QObject):
                     # Descomprimir una foto ya es un rato: la tesela, después de mirar el reloj.
                     self._tile_queue.insert(0, (key, scale))
                     continue
-                if self._render_tile(key, scale):
+                done = self._render_tile(key, scale)
+                if done is None:
+                    self._tile_queue.insert(0, (key, scale))  # va por franjas: queda el resto
+                elif done:
                     done_tiles.add(key.page)
             else:
                 if done_tiles:
@@ -386,7 +421,24 @@ class PageRenderer(QObject):
                 return True
         return False
 
-    def _render_tile(self, key: TileKey, scale: float) -> bool:
+    def _note_cost(self, page: int, seconds: float, pixels: int) -> None:
+        cost = seconds / max(pixels, 1)
+        old = self._cost.get(page)
+        # Sube de golpe y baja despacio: en un plano, una zona vacía no dice que la siguiente sea barata.
+        self._last_cost = self._cost[page] = cost if old is None else max(cost, old * 0.7)
+        if len(self._cost) > 512:
+            self._cost = {page: self._last_cost}
+
+    def _band_rows(self, page: int, width: int, height: int) -> int:
+        """Filas por franja para pintar esa tesela sin bloquear demasiado; `height` si cabe de una vez."""
+        estimate = self._cost.get(page, self._last_cost) * width * height
+        if estimate <= 2 * BAND_SECONDS:
+            return height
+        bands = min(math.ceil(estimate / BAND_SECONDS), max(1, height // MIN_BAND))
+        return max(MIN_BAND, math.ceil(height / bands))
+
+    def _render_tile(self, key: TileKey, scale: float) -> bool | None:
+        """True si la tesela queda hecha, False si no se puede y None si va por franjas y aún faltan."""
         try:
             dl = self._tile_list(key.page)
         except Exception:
@@ -394,18 +446,62 @@ class PageRenderer(QObject):
         clip = self._tile_clip(key, scale, dl.rect)
         if clip.is_empty:
             return False
+        matrix = pymupdf.Matrix(scale, scale)
+        partial = self._partial
+        self._partial = None
+        if partial is None or partial.key != key or partial.source is not dl:
+            box = (clip * matrix).round()
+            band = self._band_rows(key.page, box.width, box.height)
+            partial = _Partial(key, dl, QRect(box.x0, box.y0, box.width, box.height), band) if band < box.height else None
+        if partial is not None:
+            done = self._render_band(partial, dl, clip, matrix, scale)
+            if done is not False:
+                return done
+            # Las franjas no han casado al píxel con la tesela (redondeo): entera, de una vez.
         try:
-            pix = dl.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False, clip=clip)
+            start = time.perf_counter()
+            pix = dl.get_pixmap(matrix=matrix, alpha=False, clip=clip)
         except Exception:
             return False
+        self._note_cost(key.page, time.perf_counter() - start, pix.width * pix.height)
         image = self._pixmap_to_image(pix, key.night)
-        tile = Tile(image, QRect(pix.x, pix.y, pix.width, pix.height))
+        self._store_tile(key, Tile(image, QRect(pix.x, pix.y, pix.width, pix.height)))
+        return True
+
+    def _render_band(self, partial: _Partial, dl: pymupdf.DisplayList, clip: pymupdf.Rect, matrix: pymupdf.Matrix,
+                     scale: float) -> bool | None:
+        """Pinta la franja siguiente. True: tesela terminada; None: faltan franjas; False: no casa (se hará entera)."""
+        rect = partial.rect
+        top = rect.y() + partial.rows
+        rows = min(partial.band, rect.height() - partial.rows)
+        band_clip = pymupdf.Rect(clip.x0, top / scale, clip.x1, (top + rows) / scale)
+        try:
+            start = time.perf_counter()
+            pix = dl.get_pixmap(matrix=matrix, alpha=False, clip=band_clip)
+        except Exception:
+            return False
+        if (pix.x, pix.y, pix.width, pix.height) != (rect.x(), top, rect.width(), rows):
+            return False
+        self._note_cost(partial.key.page, time.perf_counter() - start, pix.width * pix.height)
+        if partial.key.night:
+            night_pixmap(pix)
+        partial.parts.append(bytes(pix.samples_mv))
+        partial.rows += rows
+        if partial.rows < rect.height():
+            self._partial = partial
+            return None
+        data = b"".join(partial.parts)
+        image = QImage(data, rect.width(), rect.height(), rect.width() * 3, QImage.Format.Format_RGB888).copy()
+        self._store_tile(partial.key, Tile(image, rect))
+        return True
+
+    def _store_tile(self, key: TileKey, tile: Tile) -> None:
+        image = tile.image
         self._tiles[key] = tile
         self._tile_bytes += image.sizeInBytes()
         while self._tile_bytes > MAX_TILE_BYTES and len(self._tiles) > 1:
             _, old = self._tiles.popitem(last=False)
             self._tile_bytes -= old.image.sizeInBytes()
-        return True
 
     def _render_thumbnail(self, index: int, night: bool) -> bool:
         """True si se ha hecho. Si falla no se avisa de que está lista: avisar haría que se volviera a pedir y a
