@@ -68,6 +68,8 @@ class PdfDocument(QObject):
         """Contenido del archivo firmado tal como se abrió: se guarda añadiéndole los cambios."""
         self._rewrite_needed = False
         self._layers_touched = False
+        self._copy_size = 0
+        """Lo que ocupó la última copia para deshacer (para reservar ese sitio en la siguiente)."""
         self.measure_scale = None
         """Escala elegida o calibrada para medir en esta sesión (None: la del PDF, o tamaño real)."""
         self._recompute_sizes()
@@ -192,15 +194,18 @@ class PdfDocument(QObject):
 
     def snapshot(self) -> bytes:
         """Contenido actual (incluye cambios sin guardar), para herramientas."""
-        return self._doc.tobytes()
+        return self._copy()
+
+    def _copy(self, keep_encryption: bool = False) -> bytes:
+        data = core_document.snapshot(self._doc, keep_encryption, self._copy_size)
+        self._copy_size = len(data)
+        return data
 
     def _history_bytes(self) -> bytes:
         """Copia para deshacer. La de un archivo cifrado, con su cifrado: al deshacer sigue siendo el mismo
         archivo cifrado, y al guardar se conservan sus dos contraseñas y sus permisos (sin él, se guardaría
         con la contraseña tecleada para todo, o sin cifrar si solo tenía contraseña de propietario)."""
-        if self._encrypted and (self._doc.metadata or {}).get("encryption"):
-            return self._doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_KEEP)
-        return self._doc.tobytes()
+        return self._copy(bool(self._encrypted and (self._doc.metadata or {}).get("encryption")))
 
     def _from_history(self, data: bytes) -> pymupdf.Document:
         doc = core_document.restore(data)

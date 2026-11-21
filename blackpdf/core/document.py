@@ -176,9 +176,71 @@ def save_pdf(doc: pymupdf.Document, path: str | os.PathLike, **options) -> Path:
         raise WriteError(str(exc), path=str(path)) from exc
 
 
-def snapshot(doc: pymupdf.Document) -> bytes:
-    """Copia completa del documento para deshacer/rehacer."""
-    return doc.tobytes()
+_BUFFER_UP_TO = 48 * 1024 * 1024
+_LARGE_OBJECT = 64 * 1024
+
+
+def snapshot(doc: pymupdf.Document, keep_encryption: bool = False, size_hint: int = 0) -> bytes:
+    """Copia completa del documento para deshacer/rehacer: lo mismo que `doc.tobytes()`, pero deprisa.
+
+    `tobytes()` escribe en un `io.BytesIO`, con una llamada a Python por cada trozo: en un PDF de miles de
+    objetos (3.000 páginas, o 5.000 anotaciones) eso eran 130-250 ms en cada edición. Aquí MuPDF escribe en un
+    búfer suyo, con las mismas opciones (sin limpiar ni comprimir: los objetos conservan su número).
+    `keep_encryption` conserva el cifrado del documento (sus dos contraseñas y permisos). `size_hint` es lo que
+    ocupó la copia anterior, si se sabe.
+
+    Un documento grande hecho de pocos objetos enormes (un libro escaneado de cientos de MB) se copia con
+    `tobytes()`: ahí los trozos son pocos y el búfer supondría copiarlo todo una vez más.
+    """
+    options = {"encryption": pymupdf.PDF_ENCRYPT_KEEP} if keep_encryption else {}
+    if doc.is_closed or doc.is_encrypted or not doc.is_pdf or doc.page_count < 1:
+        return doc.tobytes(**options)  # los casos raros (y sus errores), como siempre
+    try:
+        data = _write_to_buffer(doc, keep_encryption, size_hint)
+    except Exception:
+        data = None  # otra versión de PyMuPDF sin estas funciones internas: el camino de siempre
+    return data if data is not None else doc.tobytes(**options)
+
+
+def _write_to_buffer(doc: pymupdf.Document, keep_encryption: bool, size_hint: int) -> bytes | None:
+    """El documento escrito por MuPDF en un búfer suyo, o None si conviene más `tobytes()`."""
+    from pymupdf import mupdf
+
+    pdf = pymupdf._as_pdf_document(doc)
+    size = max(int(size_hint), int(getattr(pdf.m_internal, "file_size", 0) or 0))
+    if size > _BUFFER_UP_TO and size / max(1, doc.xref_length()) > _LARGE_OBJECT:
+        return None
+    # Las mismas opciones que pone `Document.save` para `tobytes()` sin argumentos.
+    options = mupdf.PdfWriteOptions()
+    options.do_incremental = 0
+    options.do_ascii = 0
+    options.do_compress = 0
+    options.do_compress_images = 0
+    options.do_compress_fonts = 0
+    options.do_decompress = 0
+    options.do_garbage = 0
+    options.do_pretty = 0
+    options.do_linear = 0
+    options.do_clean = 0
+    options.do_sanitize = 0
+    options.dont_regenerate_id = 0
+    options.do_appearance = 0
+    options.do_encrypt = pymupdf.PDF_ENCRYPT_KEEP if keep_encryption else pymupdf.PDF_ENCRYPT_NONE
+    options.permissions = 4095
+    options.reproducible = False
+    options.do_preserve_metadata = 1
+    options.do_use_objstms = 0
+    options.compression_effort = 0
+    pdf.m_internal.resynth_required = 0
+    pymupdf.JM_embedded_clean(pdf)
+    pymupdf.JM_ensure_identity(pdf)
+    buffer = mupdf.fz_new_buffer(size + 65536)
+    output = mupdf.FzOutput(buffer)
+    try:
+        mupdf.pdf_write_document(pdf, output, options)
+    finally:
+        output.fz_close_output()
+    return bytes(mupdf.fz_buffer_extract_copy(buffer))
 
 
 def _same_object(doc: pymupdf.Document, xref: int, text: str, stream: bytes | None) -> bool:

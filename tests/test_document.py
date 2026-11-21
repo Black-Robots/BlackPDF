@@ -189,6 +189,87 @@ def test_snapshot_roundtrip():
     assert page_labels(copy) == ["P1", "P2", "P3"]
 
 
+def _same_objects(first: bytes, second: bytes) -> bool:
+    """Los dos PDF llevan los mismos objetos con los mismos números (todo menos el /ID, que MuPDF renueva al escribir)."""
+    one, two = pymupdf.open("pdf", first), pymupdf.open("pdf", second)
+    if one.xref_length() != two.xref_length():
+        return False
+
+    def content(doc, xref):
+        try:
+            text = doc.xref_object(xref, compressed=True)
+        except Exception:
+            return None  # libre
+        return text, doc.xref_stream_raw(xref) if doc.xref_is_stream(xref) else None
+
+    if any(content(one, xref) != content(two, xref) for xref in range(1, one.xref_length())):
+        return False
+    return all(one.xref_get_key(-1, key) == two.xref_get_key(-1, key) for key in ("Root", "Info", "Size"))
+
+
+def _edited() -> pymupdf.Document:
+    """Un documento abierto de un archivo comprimido y con cambios encima, como el del editor."""
+    doc = pymupdf.open("pdf", build_pdf(6).tobytes(garbage=3, deflate=True))
+    page = doc[1]
+    page.add_highlight_annot(pymupdf.Rect(72, 80, 200, 110))
+    page.add_text_annot((300, 300), "nota")
+    doc[2].set_rotation(90)
+    doc.delete_page(4)
+    doc.set_metadata({"title": "Título"})
+    return doc
+
+
+def test_snapshot_is_exactly_what_tobytes_writes():
+    """La copia para deshacer se escribe por otro camino (más rápido) que `tobytes()`: debe ser lo mismo, con los
+    mismos números de objeto (de eso depende guardar un documento firmado añadiendo solo los cambios)."""
+    doc = _edited()
+    data = snapshot(doc)
+    reference = doc.tobytes()
+    assert len(data) == len(reference) and _same_objects(data, reference)
+    assert page_labels(restore(data)) == ["P1", "P2", "P3", "P4", "P6"]
+    assert restore(data)[2].rotation == 90 and len(list(restore(data)[1].annots())) == 2
+    assert _same_objects(snapshot(doc, size_hint=len(data)), reference), "con el tamaño de la anterior, igual"
+    assert not _same_objects(data, build_pdf(6).tobytes()), "la comparación distingue documentos distintos"
+
+
+def test_snapshot_keeps_the_encryption_when_asked():
+    protected = build_pdf(2).tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="abrir", owner_pw="dueño",
+                                     permissions=pymupdf.PDF_PERM_PRINT)
+    doc = pymupdf.open("pdf", protected)
+    assert doc.authenticate("abrir")
+    data = snapshot(doc, keep_encryption=True)
+    reference = doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_KEEP)
+    kept, usual = restore(data), restore(reference)
+    assert kept.needs_pass and usual.needs_pass
+    # Las dos contraseñas y los permisos, como en la copia que hacía `tobytes()`.
+    assert kept.authenticate("abrir") == usual.authenticate("abrir") != 0
+    assert kept.permissions == usual.permissions and page_labels(kept) == ["P1", "P2"]
+    assert restore(data).authenticate("dueño") == restore(reference).authenticate("dueño") != 0
+    assert restore(data).authenticate("otra") == 0
+    plain = restore(snapshot(doc))
+    assert not plain.needs_pass and page_labels(plain) == ["P1", "P2"]
+
+
+def test_snapshot_falls_back_to_tobytes(monkeypatch):
+    """Si el camino rápido no vale (otra versión de PyMuPDF, o un documento enorme de pocos objetos), el de siempre."""
+    from blackpdf.core import document as core_document
+
+    doc = _edited()
+    reference = doc.tobytes()
+
+    def broken(*_args):
+        raise AttributeError("sin esa función interna")
+
+    monkeypatch.setattr(core_document, "_write_to_buffer", broken)
+    assert _same_objects(snapshot(doc), reference)
+    monkeypatch.undo()
+    # Grande y de objetos enormes: no se escribe en el búfer (sería copiarlo todo una vez más).
+    monkeypatch.setattr(core_document, "_BUFFER_UP_TO", 0)
+    monkeypatch.setattr(core_document, "_LARGE_OBJECT", 0)
+    assert core_document._write_to_buffer(doc, False, len(reference)) is None
+    assert _same_objects(snapshot(doc, size_hint=len(reference)), reference)
+
+
 def test_source_helpers(make_pdf):
     path = make_pdf(pages=1, name="informe anual.pdf")
     assert source_stem(path) == "informe anual"
