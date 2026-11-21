@@ -181,7 +181,13 @@ def test_run_tool_turns_everything_into_a_message_for_the_model():
         ("no_existe", {}, "unknown tool"),
         ("read_page", None, "invalid input"),
         ("read_page", {"page": 0}, "does not exist"),
-        ("write_text", {"page": 1, "x": 10, "y": 10, "text": "   "}, "could not do it"),
+        ("write_text", {"page": 1, "x": 10, "y": 10, "text": "   "}, "text is empty"),
+        ("write_text", {"page": 1, "x": 10, "y": 10, "text": "a" * 5000}, "too long"),
+        ("write_text", {"page": 1, "x": 10 ** 400, "y": 10, "text": "a"}, "out of range"),
+        ("view_page", {"page": 1, "x0": 100, "y0": 100, "x1": 101, "y1": 101}, "too small or outside"),
+        ("view_page", {"page": 1, "x0": 700, "y0": 100, "x1": 900, "y1": 300}, "too small or outside"),
+        ("rotate_pages", {"pages": [1] * 2001, "degrees": 90}, "too many items"),
+        ("draw_freehand", {"page": 1, "strokes": [[[1, 1]] * 1500] * 5}, "too many points"),
         ("write_text", {"page": 1, "x": 10, "y": 10, "text": "a", "color": "fucsia"}, "unknown color"),
         ("draw_line", {"page": 1, "x0": 10, "y0": 10, "x1": 10, "y1": 10}, "too short"),
     ):
@@ -453,3 +459,139 @@ def test_endpoint_and_setup_errors():
         with pytest.raises(AssistantError) as caught:
             bad()
         assert caught.value.reason == "setup"
+
+
+# ---------- lo que encontró la revisión ----------
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+@pytest.mark.parametrize("cropped", [False, True])
+def test_view_page_zoom_shows_the_area_asked_for_on_rotated_and_cropped_pages(rotation, cropped):
+    """La zona ampliada es la de las coordenadas visibles que se piden, y la cuadrícula le corresponde."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    if cropped:
+        page.set_cropbox(pymupdf.Rect(40, 60, 560, 760))
+    page.set_rotation(rotation)
+    # Un recuadro negro en un sitio conocido de lo que se ve, puesto con la propia herramienta de dibujo.
+    target = pymupdf.Rect(300, 120, 360, 160)
+    annotations.add_shape(page, "rect", target.tl, target.br, color=(0, 0, 0), fill=(0, 0, 0), width=1)
+    zone = pymupdf.Rect(260, 90, 420, 200)
+    image, scale = tools.page_image(page, zone, grid=False)
+    pix = pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.Pixmap(image))
+    dark = [(x, y) for y in range(0, pix.height, 3) for x in range(0, pix.width, 3) if pix.pixel(x, y)[0] < 80]
+    assert dark, "el recuadro tiene que salir en la zona ampliada"
+    xs, ys = [x for x, _ in dark], [y for _, y in dark]
+    seen = pymupdf.Rect(zone.x0 + min(xs) / scale, zone.y0 + min(ys) / scale,
+                        zone.x0 + max(xs) / scale, zone.y0 + max(ys) / scale)
+    assert tuple(seen) == pytest.approx(tuple(target), abs=3), (rotation, cropped)
+    text = run_tool(doc, "view_page", {"page": 1, "x0": 260, "y0": 90, "x1": 420, "y1": 200}).text
+    assert "x from 260 to 420 and y from 90 to 200" in text
+
+
+def test_text_from_the_model_is_cleaned_before_it_reaches_the_pdf():
+    doc = build_pdf(1)
+    run_tool(doc, "add_comment", {"page": 1, "text": "Bien\ud800 hecho\x00"})
+    run_tool(doc, "write_text", {"page": 1, "x": 100, "y": 300, "text": "Sigue\ud83d así"})
+    notes = annotations.list_annotations(doc[0])
+    assert [note.content for note in notes][0] == "Bien hecho" and len(notes) == 2
+    assert annotations.text_box_text(annotations.find_annot(doc[0], notes[1].xref)) == "Sigue así"
+    pymupdf.open("pdf", doc.tobytes())  # el resultado se puede guardar y volver a abrir
+
+
+def test_an_error_after_touching_the_document_says_so(monkeypatch):
+    """Si falla PyMuPDF a mitad, el error avisa de que hay que restaurar; si se rechaza antes, no."""
+    doc = build_pdf(1)
+    real = annotations.add_ink
+
+    def breaks_late(page, *args, **kwargs):
+        real(page, *args, **kwargs)
+        raise RuntimeError("fallo interno")
+
+    monkeypatch.setattr(annotations, "add_ink", breaks_late)
+    with pytest.raises(ToolError) as late:
+        run_tool(doc, "draw_check", {"page": 1, "x": 50, "y": 50})
+    assert late.value.touched and doc[0].first_annot is not None
+    with pytest.raises(ToolError) as early:
+        run_tool(doc, "draw_check", {"page": 7, "x": 50, "y": 50})
+    assert not early.value.touched
+    with pytest.raises(ToolError) as reading:
+        run_tool(doc, "read_page", {"page": 7})
+    assert not reading.value.touched
+
+
+def test_compatible_never_follows_a_redirect_with_the_key(chat_server):
+    """Una redirección llevaría la clave a otro servidor: no se sigue, y se dice a dónde quería ir."""
+    seen = []
+
+    class Other(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.end_headers()
+
+        do_POST = do_GET
+
+        def log_message(self, *_args):
+            pass
+
+    other = HTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    try:
+        class Redirect(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{other.server_port}/robo")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args):
+                pass
+
+        first = HTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=first.serve_forever, daemon=True).start()
+        try:
+            assistant = CompatibleAssistant(f"http://127.0.0.1:{first.server_port}/v1", "sk-secreta", "m", timeout=5)
+            assistant.add_user("hola")
+            with pytest.raises(AssistantError) as caught:
+                assistant.step(lambda _t: None, lambda: False)
+            assert caught.value.reason == "model" and "/robo" in caught.value.detail
+            assert seen == [], "el otro servidor no recibe ninguna petición, ni la clave"
+        finally:
+            first.shutdown()
+            first.server_close()
+    finally:
+        other.shutdown()
+        other.server_close()
+
+
+def test_compatible_addresses_and_odd_ids(chat_server):
+    from blackpdf.core.assistant.compatible import is_local, unencrypted_remote
+
+    assert all(is_local(host) for host in ("localhost", "127.0.0.1", "::1", "192.168.1.20", "10.0.0.5", "servidor", "nas.local"))
+    assert not any(is_local(host) for host in ("api.openai.com", "8.8.8.8", "ejemplo.org"))
+    assert unencrypted_remote("http://ejemplo.org/v1") and not unencrypted_remote("https://ejemplo.org/v1")
+    assert not unencrypted_remote("http://localhost:11434/v1") and not unencrypted_remote("http://192.168.1.20:1234/v1")
+    with pytest.raises(AssistantError) as caught:
+        endpoint("http://ejemplo.org/v1")
+    assert caught.value.reason == "setup" and "https" in caught.value.detail
+    assert endpoint("https://x.openai.azure.com/openai/deployments/d?api-version=2024-06-01") == \
+        "https://x.openai.azure.com/openai/deployments/d/chat/completions?api-version=2024-06-01"
+
+    # Servicios locales que no dan identificador a las llamadas, o lo repiten; y una respuesta vacía.
+    chat_server["replies"] += [
+        (200, {"choices": [{"finish_reason": "tool_calls", "message": {"content": "", "tool_calls": [
+            {"id": "", "function": {"name": "read_page", "arguments": "{\"page\": 1}"}},
+            {"id": "x", "function": {"name": "read_page", "arguments": {"page": 2}}},
+            {"id": "x", "function": {"name": "read_page", "arguments": "{\"page\": 3}"}}]}}]}),
+        (200, {"choices": [{"finish_reason": "stop", "message": {"content": ""}}]}),
+    ]
+    assistant = CompatibleAssistant(chat_server["url"], "", "local")
+    assistant.add_user("lee")
+    reply = assistant.step(lambda _t: None, lambda: False)
+    ids = [call.id for call in reply.calls]
+    assert len(set(ids)) == 3 and all(ids) and [c.arguments for c in reply.calls] == [{"page": n} for n in (1, 2, 3)]
+    assert [c["id"] for c in assistant.messages[-1]["tool_calls"]] == ids, "el historial lleva los mismos"
+    assistant.add_results([ToolOutcome(call, "texto") for call in reply.calls])
+    before = len(assistant.messages)
+    assert assistant.step(lambda _t: None, lambda: False).stop == "end"
+    assert len(assistant.messages) == before, "una respuesta vacía no se guarda"

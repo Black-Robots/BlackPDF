@@ -315,7 +315,8 @@ def field_row(*widgets: QWidget) -> QWidget:
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(16)
     for widget in widgets:
-        layout.addWidget(widget, 1)
+        # Arriba: con campos de distinta altura, los títulos y los controles quedan a la misma altura.
+        layout.addWidget(widget, 1, Qt.AlignmentFlag.AlignTop)
     return holder
 
 

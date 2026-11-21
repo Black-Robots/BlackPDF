@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QPoint, QRectF, Qt, Signal
+from PySide6.QtGui import QKeyEvent, QPainter
 from PySide6.QtWidgets import (
     QAbstractItemDelegate,
     QAbstractItemView,
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from ..core import outline as core_outline
 from ..core.navigation import OutlineItem, get_outline, outline_top
-from . import icons
+from . import icons, theme
 from .document import PdfDocument
 from .errors import show_error
 from .widgets import Button
@@ -41,6 +41,45 @@ class OutlineTree(QTreeWidget):
 
     arranged = Signal()
     removeRequested = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("OutlineTree")
+        self.setMouseTracking(True)
+        self._hover = QPersistentModelIndex()
+
+    def mouseMoveEvent(self, event) -> None:
+        super().mouseMoveEvent(event)
+        self._set_hover(self.indexAt(event.position().toPoint()))
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self._set_hover(QModelIndex())
+
+    def _set_hover(self, index) -> None:
+        if QPersistentModelIndex(index) != self._hover:
+            self._hover = QPersistentModelIndex(index)
+            self.viewport().update()
+
+    def drawRow(self, painter, option, index) -> None:
+        """La fila elegida (y la del ratón) se pinta de lado a lado y de una pieza: con el estilo quedaba partida
+        entre la sangría y el texto."""
+        name = None
+        if self.selectionModel().isSelected(index):
+            name = "accent_soft"
+        elif self._hover.isValid() and index == QModelIndex(self._hover):
+            name = "hover"
+        if name is not None:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(theme.color(name))
+            row = QRectF(option.rect).adjusted(0, 1, 0, -1)
+            row.setLeft(0)
+            row.setRight(self.viewport().width())
+            painter.drawRoundedRect(row, theme.RADIUS_SMALL, theme.RADIUS_SMALL)
+            painter.restore()
+        super().drawRow(painter, option, index)
 
     def dropEvent(self, event) -> None:
         super().dropEvent(event)

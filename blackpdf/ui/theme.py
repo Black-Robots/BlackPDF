@@ -10,8 +10,9 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPalette
-from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QMenu
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QAbstractSpinBox, QApplication, QLineEdit, QMenu, QMessageBox
+from shiboken6 import isValid
 
 RESOURCES = Path(__file__).resolve().parent.parent / "resources"
 FONTS_DIR = RESOURCES / "fonts"
@@ -387,6 +388,10 @@ QPushButton[variant="link"] {{
 QPushButton[variant="link"]:hover {{ color: {p.accent_hover}; }}
 QPushButton[variant="large"] {{ padding: 10px 22px; font-size: 14px; }}
 QPushButton[align="left"] {{ text-align: left; padding: 7px 12px; font-weight: 400; }}
+/* Avisos y preguntas: el botón principal a la derecha, como en los diálogos propios, y texto con aire. */
+QDialogButtonBox, QMessageBox {{ button-layout: 3; }}
+QMessageBox QLabel#qt_msgbox_label {{ min-width: 340px; font-size: 14px; }}
+QMessageBox QLabel#qt_msgbox_informativelabel {{ min-width: 340px; color: {p.text_secondary}; }}
 QPushButton::menu-indicator {{ image: none; width: 0; }}
 
 QToolButton {{
@@ -398,6 +403,7 @@ QToolButton {{
 }}
 QToolButton:hover {{ background: {p.hover}; color: {p.text}; }}
 QToolButton:pressed {{ background: {p.pressed}; }}
+QToolButton:focus {{ border: 1px solid {p.accent}; }}
 QToolButton[variant="accent"] {{ background: {p.accent}; border-color: {p.accent}; }}
 QToolButton[variant="accent"]:hover {{ background: {p.accent_hover}; border-color: {p.accent_hover}; }}
 QToolButton[variant="accent"]:pressed {{ background: {p.accent_pressed}; }}
@@ -496,8 +502,8 @@ QCheckBox:disabled, QRadioButton:disabled {{ color: {p.text_faint}; }}
 QSlider::groove:horizontal {{ height: 4px; background: {p.hover}; border-radius: 2px; }}
 QSlider::sub-page:horizontal {{ background: {p.accent}; border-radius: 2px; }}
 QSlider::handle:horizontal {{
-    width: 16px; height: 16px; margin: -6px 0;
-    border-radius: 8px; background: {p.text}; border: 3px solid {p.accent};
+    width: 12px; height: 12px; margin: -6px 0;
+    border-radius: 8px; background: {p.accent_text}; border: 2px solid {p.accent};
 }}
 QSlider::handle:horizontal:hover {{ background: {p.accent_text}; }}
 
@@ -524,6 +530,8 @@ QListWidget[role="filelist"]::item {{ padding: 8px; margin: 1px 0; }}
    que tienen algo dentro llevan su flecha para desplegar. */
 QTreeView, QTreeWidget {{ show-decoration-selected: 0; }}
 QTreeView::branch {{ background: transparent; }}
+/* El índice pinta él mismo la fila elegida, de lado a lado y en una pieza. */
+QTreeView#OutlineTree::item:selected, QTreeView#OutlineTree::item:hover {{ background: transparent; }}
 QTreeView::branch:has-children:closed {{ image: url("{branch_closed}"); }}
 QTreeView::branch:has-children:open {{ image: url("{branch_open}"); }}
 /* El nombre que se edita dentro de una fila (un marcador del índice): cabe en la altura de la fila. */
@@ -579,7 +587,7 @@ QMenu::item:selected {{ background: {p.hover}; }}
 QMenu::item:disabled {{ color: {p.text_faint}; }}
 QMenu::icon {{ padding-left: 8px; }}
 QMenu::separator {{ height: 1px; background: {p.border}; margin: 4px 6px; }}
-QMenu::right-arrow {{ width: 10px; height: 10px; }}
+QMenu::right-arrow {{ image: url("{branch_closed}"); width: 14px; height: 14px; margin-right: 6px; }}
 
 QSplitter::handle {{ background: {p.border}; }}
 QSplitter::handle:horizontal {{ width: 1px; }}
@@ -630,8 +638,71 @@ class _SpinBoxPadding(QObject):
                 and isinstance(obj, QAbstractSpinBox):
             editor = obj.findChild(QLineEdit)
             if editor is not None:
-                QTimer.singleShot(0, editor, lambda: editor.setTextMargins(FIELD_PADDING, 0, 0, 0))
+                # El campo puede haberse destruido ya (el diálogo de color de Qt al cerrarse).
+                QTimer.singleShot(0, editor, lambda: isValid(editor) and editor.setTextMargins(FIELD_PADDING, 0, 0, 0))
         return False
+
+
+def _short_shortcut(action) -> None:
+    """En los menús, el atajo escrito como en el resto de la aplicación («Ctrl+Mayús+S», «Supr»).
+
+    Qt lo escribe con los nombres largos de su traducción («Control+Mayúsculas+S», «Suprimir»). Si el texto de la
+    acción ya lleva su atajo tras un tabulador, Qt no añade el suyo."""
+    if action is None or action.shortcut().isEmpty() or "\t" in action.text():
+        return
+    from .keys import shortcut_text
+
+    action.setText(f"{action.text()}\t{shortcut_text(action.shortcut())}")
+
+
+def _icon_tile(name: str, tint: QColor, dpr: float, size: int = 44) -> QPixmap:
+    """Un icono en su recuadro redondeado teñido, como los de los paneles."""
+    from . import icons
+
+    tile = QPixmap(int(size * dpr), int(size * dpr))
+    tile.setDevicePixelRatio(dpr)
+    tile.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(tile)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    fill = QColor(tint)
+    fill.setAlphaF(0.16)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(fill)
+    painter.drawRoundedRect(0, 0, size, size, 10, 10)
+    glyph = size // 2
+    painter.drawPixmap((size - glyph) // 2, (size - glyph) // 2, icons.pixmap(name, glyph, color=tint, dpr=dpr))
+    painter.end()
+    return tile
+
+
+def _style_message_box(box: QMessageBox) -> None:
+    """Los avisos y preguntas de Qt, con el aspecto de la aplicación: su icono en un recuadro (no la bola azul ni
+    el triángulo de serie), el botón que hace lo que se pregunta en rojo y el que descarta algo, marcado."""
+    if box.property("blackpdfStyled"):
+        return
+    box.setProperty("blackpdfStyled", True)
+    kinds = {
+        QMessageBox.Icon.Warning: ("triangle-alert", "warning"),
+        QMessageBox.Icon.Critical: ("circle-x", "danger"),
+        QMessageBox.Icon.Information: ("info", "accent"),
+        QMessageBox.Icon.Question: ("circle-help", "accent"),
+    }
+    if box.icon() in kinds:
+        name, tint = kinds[box.icon()]
+        box.setIconPixmap(_icon_tile(name, color(tint), box.devicePixelRatioF()))
+    main_roles = (QMessageBox.ButtonRole.AcceptRole, QMessageBox.ButtonRole.YesRole, QMessageBox.ButtonRole.ApplyRole)
+    buttons = box.buttons()
+    for button in buttons:
+        role = box.buttonRole(button)
+        variant = None
+        if role in main_roles or (len(buttons) == 1):
+            variant = "primary"
+        elif role == QMessageBox.ButtonRole.DestructiveRole:
+            variant = "danger"
+        if variant:
+            button.setProperty("variant", variant)
+            button.style().unpolish(button)
+            button.style().polish(button)
 
 
 class _RoundedPopups(QObject):
@@ -643,6 +714,10 @@ class _RoundedPopups(QObject):
     """
 
     def eventFilter(self, obj, event) -> bool:
+        if event.type() in (QEvent.Type.ActionAdded, QEvent.Type.ActionChanged) and isinstance(obj, QMenu):
+            _short_shortcut(event.action())
+        if event.type() == QEvent.Type.Show and isinstance(obj, QMessageBox):
+            _style_message_box(obj)
         if event.type() == QEvent.Type.Polish and obj.property("blackpdfRounded") is None and (
                 isinstance(obj, QMenu) or obj.metaObject().className() == "QComboBoxPrivateContainer"):
             obj.setProperty("blackpdfRounded", True)

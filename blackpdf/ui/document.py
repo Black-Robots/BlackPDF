@@ -241,7 +241,8 @@ class PdfDocument(QObject):
             self.modifiedChanged.emit(value)
 
     def edit(self, label: str, operation: Callable[[pymupdf.Document], object],
-             pages: Iterable[int] | None = None, *, rewrite: bool = False, merge: object = None):
+             pages: Iterable[int] | None = None, *, rewrite: bool = False, merge: object = None,
+             lasting: bool = False):
         """Aplica `operation(doc)` con posibilidad de deshacer.
 
         Si la operación falla a medias se restaura el estado anterior. `rewrite`
@@ -249,7 +250,8 @@ class PdfDocument(QObject):
         adjunto): entonces un documento firmado se guarda entero, no añadiendo cambios.
         Con `merge`, si el paso anterior llevaba la misma clave y no ha pasado nada en medio
         (ni deshacer ni guardar), los dos se deshacen de una vez: los saltos de un deslizador
-        o las flechas al mover una anotación.
+        o las flechas al mover una anotación. Con `lasting`, además, por mucho tiempo que pase entre uno y otro:
+        todo lo que hace el asistente en una petición es un solo paso, aunque tarde minutos.
         """
         before = self._history_bytes()
         try:
@@ -264,7 +266,9 @@ class PdfDocument(QObject):
         now = time.monotonic()
         # Solo lo seguido (un deslizador, unas flechas): dos cambios de color con minutos de diferencia son dos pasos.
         merged = (merge is not None and merge == self._merge_key and position == self._merge_position
-                  and self._clean_position != position and now - self._merge_time <= MERGE_SECONDS)
+                  and self._clean_position != position
+                  and (lasting or now - self._merge_time <= MERGE_SECONDS))
+        self.last_merged = merged
         if not merged:
             self._history.push(label, before)
         self._merge_key, self._merge_position, self._merge_time = merge, self._history.position, now

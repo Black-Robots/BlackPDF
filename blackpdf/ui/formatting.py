@@ -27,7 +27,7 @@ def percent(value: float) -> str:
     """Porcentaje con la tipografía del idioma: «100 %» (es, fr) o «100%» (en, pt)."""
     from .i18n import current
 
-    text = QLocale().toString(round(value))
+    text = str(round(value))  # sin separador de millares: «1600 %», no «1,600 %»
     return f"{text} %" if current() in ("es", "fr") else f"{text}%"
 
 

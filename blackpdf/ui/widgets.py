@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from ..core.document import is_pdf_file
@@ -221,6 +222,51 @@ class AutoStack(QStackedWidget):
     def minimumSizeHint(self) -> QSize:
         current = self.currentWidget()
         return current.minimumSizeHint() if current is not None else super().minimumSizeHint()
+
+
+class ElidedLabel(QLabel):
+    """Texto de una línea que se corta con «…» si no cabe (por el medio, para que se vea la extensión de un
+    archivo), con el texto entero de aviso."""
+
+    def __init__(self, text: str, parent: QWidget | None = None, role: str = "",
+                 mode: Qt.TextElideMode = Qt.TextElideMode.ElideMiddle):
+        super().__init__(parent)
+        self._full = text
+        self._mode = mode
+        if role:
+            self.setProperty("role", role)
+        self.setToolTip(text)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setMinimumWidth(40)
+
+    def full_text(self) -> str:
+        return self._full
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.setText(self.fontMetrics().elidedText(self._full, self._mode, self.width()))
+
+
+def menu_section(menu: QMenu, title: str) -> None:
+    """Título de un grupo dentro de un menú. El `addSection` de Qt no lo dibuja con este estilo: quedaba una
+    raya suelta sin nombre."""
+    if not menu.isEmpty():
+        menu.addSeparator()
+    action = QWidgetAction(menu)
+    caption = SectionLabel(title, menu)
+    caption.setContentsMargins(12, 6, 12, 2)
+    action.setDefaultWidget(caption)
+    action.setEnabled(False)  # no se elige ni con el teclado: es un rótulo
+    menu.addAction(action)
+
+
+def clearable(edit: QLineEdit) -> QLineEdit:
+    """Botón de borrar el campo con el icono de la aplicación (el de Qt es una aspa blanca de otro estilo)."""
+    action = edit.addAction(icons.icon("x", icons.ROLE_MUTED), QLineEdit.ActionPosition.TrailingPosition)
+    action.setVisible(bool(edit.text()))
+    action.triggered.connect(edit.clear)
+    edit.textChanged.connect(lambda text: action.setVisible(bool(text)))
+    return edit
 
 
 class SectionLabel(QLabel):

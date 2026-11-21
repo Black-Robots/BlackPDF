@@ -7,9 +7,11 @@ llama.cpp...), con los que nada sale del ordenador. Sin dependencias: una petici
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import socket
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable
 
@@ -20,14 +22,51 @@ DEFAULT_URL = "https://api.openai.com/v1"
 LOCAL_URL = "http://localhost:11434/v1"
 TIMEOUT = 600.0
 """Segundos: un modelo local puede tardar minutos en una respuesta larga."""
+MAX_RESPONSE = 32 * 1024 * 1024
+"""Bytes de una respuesta: ninguna de verdad se acerca, y una sin fin no debe llenar la memoria."""
+
+
+def is_local(host: str) -> bool:
+    """Si esa máquina es este equipo o está en la red local (por donde no pasa nadie más)."""
+    host = host.strip("[]").lower()
+    if host in ("localhost", "") or host.endswith((".local", ".localhost", ".lan", ".home", ".internal")):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return "." not in host  # un nombre suelto («servidor») es de la red local
+    return address.is_loopback or address.is_private or address.is_link_local
+
+
+def unencrypted_remote(base_url: str) -> bool:
+    """Si la dirección mandaría la clave y el documento sin cifrar a una máquina de fuera (http:// por internet)."""
+    parts = urllib.parse.urlsplit(base_url.strip())
+    return parts.scheme.lower() == "http" and not is_local(parts.hostname or "")
 
 
 def endpoint(base_url: str) -> str:
     """Dirección completa de «chat completions» a partir de la que escribe el usuario."""
-    url = base_url.strip().rstrip("/")
-    if not url.lower().startswith(("http://", "https://")):
+    text = base_url.strip()
+    if not text.lower().startswith(("http://", "https://")):
         raise AssistantError("setup", "la dirección debe empezar por http:// o https://")
-    return url if url.endswith("/chat/completions") else url + "/chat/completions"
+    if unencrypted_remote(text):
+        raise AssistantError("setup", "con http:// la clave y el documento viajarían sin cifrar: usa https://")
+    parts = urllib.parse.urlsplit(text)
+    path = parts.path.rstrip("/")
+    if not path.endswith("/chat/completions"):
+        path += "/chat/completions"
+    # Lo que venga detrás de «?» (la versión de la API en algunos servicios) se queda al final.
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, parts.query, ""))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Una redirección llevaría la clave a otro servidor: no se sigue (el error dice a dónde quería ir)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
 
 
 def _error_text(exc: urllib.error.HTTPError) -> str:
@@ -84,9 +123,15 @@ class CompatibleAssistant:
             headers["Authorization"] = f"Bearer {self._api_key}"
         request = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+            with _opener.open(request, timeout=self._timeout) as response:
+                data = response.read(MAX_RESPONSE + 1)
+            if len(data) > MAX_RESPONSE:
+                raise AssistantError("request", "respuesta demasiado grande")
+            payload = json.loads(data.decode("utf-8"))
         except urllib.error.HTTPError as exc:
+            if 300 <= exc.code < 400:
+                target = exc.headers.get("Location", "") if exc.headers else ""
+                raise AssistantError("model", f"el servicio redirige a otra dirección: {target[:200]}") from exc
             detail = _error_text(exc)
             if exc.code in (401, 403):
                 raise AssistantError("auth", detail) from exc
@@ -119,7 +164,8 @@ class CompatibleAssistant:
                     arguments = json.loads(arguments or "{}")
                 except ValueError:
                     arguments = None  # se devuelve al modelo como entrada no válida
-            call.setdefault("id", f"call_{len(self.messages)}_{index}")
+            if not call.get("id") or any(call["id"] == other.id for other in calls):
+                call["id"] = f"call_{len(self.messages)}_{index}"  # algunos servicios locales no los dan o los repiten
             call.setdefault("type", "function")
             calls.append(ToolCall(str(call["id"]), str(function.get("name", "")), arguments))
         usage = payload.get("usage") or {}
@@ -137,7 +183,8 @@ class CompatibleAssistant:
         if calls and reply.stop != "truncated":
             stored["tool_calls"] = raw_calls
             reply.calls, reply.stop = calls, "tools"
-        self.messages.append(stored)
+        if content or "tool_calls" in stored:  # un mensaje vacío del asistente hay servicios que luego lo rechazan
+            self.messages.append(stored)
         if content:
             on_text(content)
         return reply

@@ -55,6 +55,7 @@ from ..widgets import (
     PageRangeEdit,
     PathPicker,
     SegmentedControl,
+    clearable,
     image_filter,
     label,
     pdf_filter,
@@ -820,7 +821,7 @@ class HeaderFooterForm(QWidget):
             for line, (column, name) in enumerate(columns):
                 key = f"{row}-{column}"
                 edit = QLineEdit(self._to_display(texts.get(key, "")))
-                edit.setClearButtonEnabled(True)
+                clearable(edit)
                 add = edit.addAction(icons.icon("plus"), QLineEdit.ActionPosition.TrailingPosition)
                 add.setToolTip(self.tr("Añadir el número de página, la fecha o el nombre del archivo"))
                 add.triggered.connect(lambda _=False, e=edit: self._show_variables(e))

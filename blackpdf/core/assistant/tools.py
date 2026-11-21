@@ -7,7 +7,8 @@ en puntos y con el origen arriba a la izquierda; las páginas se numeran desde 1
 Ninguna herramienta toca el disco ni la red, ni ejecuta código que venga del modelo: el asistente solo
 alcanza el documento abierto, y todo lo que cambia se puede deshacer desde el visor.
 
-Todas comprueban lo que piden antes de tocar nada: un `ToolError` significa que el documento sigue igual.
+Comprueban lo que piden antes de tocar nada: un `ToolError` corriente significa que el documento sigue
+igual. Si el fallo llega después, desde PyMuPDF, el error lleva `touched` y hay que restaurar el documento.
 """
 
 from __future__ import annotations
@@ -37,10 +38,25 @@ IMAGE_LONG_SIDE = 1568
 MAX_TEXT = 20000
 """Caracteres de texto de una página que se devuelven de una vez."""
 MAX_MATCHES = 60
+MAX_ITEMS = 2000
+"""Elementos de una lista que manda el modelo (páginas, trazos, puntos de un trazo)."""
+MAX_WRITTEN = 4000
+"""Caracteres de un texto que el modelo escribe en la página o en un comentario."""
+MAX_POINTS = 6000
+"""Puntos de un dibujo a mano alzada, entre todos sus trazos."""
+MAX_NUMBER = 1e7
+"""Ninguna coordenada ni número de página pasa de aquí (una página mide como mucho 14 400 puntos)."""
 
 
 class ToolError(Exception):
-    """Lo que ha pedido el modelo no se puede hacer; el mensaje (en inglés) vuelve al modelo para que rectifique."""
+    """Lo que ha pedido el modelo no se puede hacer; el mensaje (en inglés) vuelve al modelo para que rectifique.
+
+    `touched` dice si el fallo llegó cuando la herramienta ya podía haber cambiado algo (un error de PyMuPDF a
+    mitad): entonces quien la ejecuta debe restaurar el documento. Sin él, el documento sigue como estaba."""
+
+    def __init__(self, message: str, touched: bool = False):
+        super().__init__(message)
+        self.touched = touched
 
 
 @dataclass
@@ -77,13 +93,14 @@ def validate(schema: dict, value, path: str = "input") -> list[str]:
     medias: se comprueba aquí antes de ejecutar nada.
     """
     kind = schema.get("type")
-    if kind == "integer":
-        if isinstance(value, bool) or not isinstance(value, int):
-            if not (isinstance(value, float) and value.is_integer()):
-                return [f"{path} must be an integer"]
-    elif kind == "number":
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            return [f"{path} must be a number"]
+    if kind in ("integer", "number"):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return [f"{path} must be a number" if kind == "number" else f"{path} must be an integer"]
+        # Sin `math.isfinite`, que no admite enteros de cientos de cifras: un NaN no es menor que nada.
+        if not abs(value) < MAX_NUMBER:
+            return [f"{path} is out of range"]
+        if kind == "integer" and not (isinstance(value, int) or value.is_integer()):
+            return [f"{path} must be an integer"]
     elif kind in _TYPES and not isinstance(value, _TYPES[kind]):
         return [f"{path} must be of type {kind}"]
     errors: list[str] = []
@@ -102,8 +119,12 @@ def validate(schema: dict, value, path: str = "input") -> list[str]:
     elif kind == "array":
         if len(value) < schema.get("minItems", 0):
             errors.append(f"{path} needs at least {schema['minItems']} items")
-        for index, item in enumerate(value[:2000]):
+        if len(value) > MAX_ITEMS:
+            return errors + [f"{path} has too many items (the limit is {MAX_ITEMS})"]
+        for index, item in enumerate(value):
             errors.extend(validate(schema.get("items", {}), item, f"{path}[{index}]"))
+            if len(errors) > 20:
+                break
     return errors
 
 
@@ -125,6 +146,16 @@ def _color(value, default: str = "red") -> tuple[float, float, float]:
         except ValueError:
             pass
     raise ToolError(f"unknown color {value!r}: use one of {sorted(COLORS)} or #RRGGBB")
+
+
+def _text(value, what: str = "text") -> str:
+    """Texto que manda el modelo, listo para escribirse: sin caracteres que un PDF no admite y con un tope."""
+    text = "".join(ch for ch in str(value) if ch == "\n" or ch == "\t" or (ch >= " " and not "\ud800" <= ch <= "\udfff"))
+    if not text.strip():
+        raise ToolError(f"{what} is empty")
+    if len(text) > MAX_WRITTEN:
+        raise ToolError(f"{what} is too long ({len(text)} characters; the limit is {MAX_WRITTEN}). Split it up.")
+    return text
 
 
 def _inside(page: pymupdf.Page, x: float, y: float) -> pymupdf.Point:
@@ -215,19 +246,27 @@ def _grid_step(span: float) -> int:
     return 2000
 
 
+def view_area(page: pymupdf.Page, clip: pymupdf.Rect | None) -> pymupdf.Rect:
+    """La zona visible que se va a enseñar: la pedida recortada a la página, o la página entera."""
+    if clip is None:
+        return pymupdf.Rect(page.rect)
+    area = pymupdf.Rect(clip).normalize() & page.rect
+    if area.is_empty or area.width < 4 or area.height < 4:
+        raise ToolError(f"that area is too small or outside the page, which is {page.rect.width:g} x "
+                        f"{page.rect.height:g} points; give two opposite corners at least 4 points apart")
+    return area
+
+
 def page_image(page: pymupdf.Page, clip: pymupdf.Rect | None = None, grid: bool = True) -> tuple[bytes, float]:
     """Imagen JPEG de la página (o de una zona visible) y su escala en píxeles por punto.
 
     Con `grid`, lleva encima una cuadrícula fina rotulada con las coordenadas en puntos: es lo que permite a un
     modelo decir dónde poner una marca. La cuadrícula solo va en la imagen, nunca en el documento.
     """
-    visible = page.rect
-    area = pymupdf.Rect(clip) & visible if clip is not None else visible
-    if area.is_empty or area.width < 2 or area.height < 2:
-        area = visible
+    area = view_area(page, clip)
     scale = min(IMAGE_LONG_SIDE / max(area.width, area.height), 6.0)
-    # `clip` de get_pixmap va en las coordenadas sin girar de la página.
-    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=area * page.derotation_matrix, alpha=False)
+    # El `clip` de get_pixmap va en coordenadas visibles (las de `page.rect`), también en páginas giradas.
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=area, alpha=False)
     if not grid:
         return pix.tobytes("jpeg", jpg_quality=82), scale
     canvas = pymupdf.open()
@@ -277,9 +316,9 @@ def _view_page(doc: pymupdf.Document, args: dict) -> ToolResult:
     page = _page(doc, args["page"])
     clip = None
     if all(key in args for key in ("x0", "y0", "x1", "y1")):
-        clip = pymupdf.Rect(args["x0"], args["y0"], args["x1"], args["y1"]).normalize()
-    image, _scale = page_image(page, clip)
-    shown = (clip & page.rect) if clip is not None else page.rect
+        clip = pymupdf.Rect(args["x0"], args["y0"], args["x1"], args["y1"])
+    shown = view_area(page, clip)
+    image, _scale = page_image(page, shown)
     text = (f"Page {page.number + 1}: {page.rect.width:g} x {page.rect.height:g} points. "
             f"The image shows x from {shown.x0:g} to {shown.x1:g} and y from {shown.y0:g} to {shown.y1:g}. "
             "The blue grid and its numbers are page coordinates in points (they are not part of the document): "
@@ -329,7 +368,7 @@ def _write_text(doc: pymupdf.Document, args: dict) -> ToolResult:
     page = _page(doc, args["page"])
     anchor = _inside(page, args["x"], args["y"])
     size = min(max(float(args.get("size", 11)), 4), 96)
-    text = str(args["text"])
+    text = _text(args["text"])
     width = args.get("width")
     rect = annotations.text_box_rect(page, anchor, text, size, width=float(width) if width else None)
     annotations.add_text_box(page, rect, text, font_size=size, color=_color(args.get("color")),
@@ -386,6 +425,8 @@ def _draw_shape(kind: str):
 
 def _draw_freehand(doc: pymupdf.Document, args: dict) -> ToolResult:
     page = _page(doc, args["page"])
+    if sum(len(stroke) for stroke in args["strokes"]) > MAX_POINTS:
+        raise ToolError(f"too many points (the limit is {MAX_POINTS} in total): simplify the drawing")
     strokes = []
     for stroke in args["strokes"]:
         points = [tuple(_inside(page, float(p[0]), float(p[1]))) for p in stroke if len(p) >= 2]
@@ -425,9 +466,7 @@ def _mark_area(doc: pymupdf.Document, args: dict) -> ToolResult:
 
 def _add_comment(doc: pymupdf.Document, args: dict) -> ToolResult:
     page = _page(doc, args["page"])
-    text = str(args["text"]).strip()
-    if not text:
-        raise ToolError("text is empty")
+    text = _text(args["text"]).strip()
     point = None
     if "x" in args and "y" in args:
         point = tuple(_inside(page, args["x"], args["y"]))
@@ -485,7 +524,7 @@ def _insert_blank_page(doc: pymupdf.Document, args: dict) -> ToolResult:
 
 def _add_bookmark(doc: pymupdf.Document, args: dict) -> ToolResult:
     page = _page(doc, args["page"])
-    outline.add(doc, str(args["title"]), page.number, float(args["y"]) if "y" in args else None)
+    outline.add(doc, _text(args["title"], "title"), page.number, float(args["y"]) if "y" in args else None)
     return ToolResult(f"Bookmark added for page {page.number + 1}.", page=page.number)
 
 
@@ -497,7 +536,7 @@ def _fill_form_field(doc: pymupdf.Document, args: dict) -> ToolResult:
     target = matches[0]
     if target.read_only:
         raise ToolError(f"the field {name!r} is read-only")
-    value: str | bool = str(args["value"])
+    value: str | bool = "".join(ch for ch in str(args["value"])[:MAX_WRITTEN] if ch >= " " or ch in "\n\t")
     if target.kind == "checkbox":
         value = value.strip().lower() in ("true", "yes", "on", "1", "x", "sí", "si")
     changed = forms.set_field_value(doc, target.key, value)
@@ -638,6 +677,6 @@ def run_tool(doc: pymupdf.Document, name: str, arguments) -> ToolResult:
     except ToolError:
         raise
     except BlackPdfError as exc:
-        raise ToolError(f"could not do it: {exc.detail or type(exc).__name__}") from exc
-    except (ValueError, TypeError, IndexError, KeyError, RuntimeError) as exc:
-        raise ToolError(f"could not do it: {exc}") from exc
+        raise ToolError(f"could not do it: {exc.detail or type(exc).__name__}", touched=tool.changes) from exc
+    except Exception as exc:  # PyMuPDF lanza de todo; nada de esto debe llegar al usuario como una traza
+        raise ToolError(f"could not do it: {str(exc)[:300]}", touched=tool.changes) from exc

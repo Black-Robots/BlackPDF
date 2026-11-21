@@ -23,7 +23,7 @@ from ..core.model3d import MODEL_EXTENSIONS
 from . import formatting, icons, theme
 from .settings import settings
 from .tools import ToolSpec, categories, tool_specs
-from .widgets import Button, DropZone, SectionLabel, label
+from .widgets import Button, DropZone, ElidedLabel, SectionLabel, label
 
 CONTENT_MAX_WIDTH = 1180
 
@@ -145,8 +145,7 @@ class RecentCard(HoverCard):
         layout.addWidget(glyph)
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        name = label(Path(path).name, "cardtitle")
-        name.setMinimumWidth(10)
+        name = ElidedLabel(Path(path).name, self, "cardtitle")
         texts.addWidget(name)
         detail = Path(path).parent.name
         try:
@@ -154,8 +153,8 @@ class RecentCard(HoverCard):
             detail = f"{detail}  ·  {formatting.date(modified)}"
         except OSError:
             pass
-        caption = label(detail, "caption")
-        caption.setMinimumWidth(10)
+        caption = ElidedLabel(detail, self, "caption", Qt.TextElideMode.ElideRight)
+        caption.setToolTip("")  # el aviso de la tarjeta ya es la ruta entera
         texts.addWidget(caption)
         layout.addLayout(texts, 1)
         self.setToolTip(path)

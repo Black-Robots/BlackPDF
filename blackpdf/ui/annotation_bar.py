@@ -354,6 +354,8 @@ class AnnotationBar(FloatingPanel):
         self.measure_button.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
         self.measure_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.measure_menu = QMenu(self.measure_button)
+        # El botón va al revés (texto y flecha a su derecha); su menú, no: iconos a la izquierda, como todos.
+        self.measure_menu.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
         for key, icon_name in (("distance", "ruler"), ("perimeter", "spline"), ("area", "pentagon")):
             action = self.measure_menu.addAction(icons.icon(icon_name), mode_names()[key])
             action.triggered.connect(lambda _=False, k=key: self.measureModeChanged.emit(k))

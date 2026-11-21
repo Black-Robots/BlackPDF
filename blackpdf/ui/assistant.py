@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from ..core import assistant as core_assistant
 from ..core.assistant import AssistantError, Reply, ToolCall, ToolError, ToolOutcome, tools
 from ..core.assistant.claude import DEFAULT_MODEL, MODELS
-from ..core.assistant.compatible import DEFAULT_URL, LOCAL_URL
+from ..core.assistant.compatible import DEFAULT_URL, LOCAL_URL, unencrypted_remote
 from .document import NoChange, PdfDocument
 from .settings import settings
 from .widgets import Button, IconButton, SegmentedControl, label
@@ -35,6 +35,8 @@ from .widgets import Button, IconButton, SegmentedControl, label
 MAX_STEPS = 60
 """Pasos seguidos del modelo en una petición: corta un asistente que se quede dando vueltas."""
 MAX_SELECTION = 1500
+MAX_CALLS = 80
+"""Herramientas que se ejecutan de una misma respuesta; al resto se les dice que son demasiadas."""
 
 ACTIONS = {
     "get_document_info": QT_TRANSLATE_NOOP("AssistantPanel", "Ha consultado el documento"),
@@ -256,6 +258,9 @@ class SetupView(QWidget):
             problem = ""
             if not url.lower().startswith(("http://", "https://")):
                 problem = self.tr("La dirección debe empezar por http:// o https://")
+            elif unencrypted_remote(url):
+                problem = self.tr("Con http:// la clave y el documento viajarían sin cifrar por internet. "
+                                  "Usa https:// (http:// solo vale para tu equipo o tu red local).")
             elif not model:
                 problem = self.tr("Escribe el nombre del modelo.")
             if problem:
@@ -292,10 +297,11 @@ class AssistantPanel(QWidget):
         self._segment: QLabel | None = None
         self._actions: QLabel | None = None
         self._action_lines: list[list] = []
-        self._turn_start = 0
-        self._turn_changes = 0
+        self._turn = 0
+        self._turn_steps: list[int] = []
+        """Posiciones del historial que son de esta petición: lo único que «Deshacer lo que ha hecho» quita."""
         self._undo_row: QWidget | None = None
-        self._undo_mark: tuple[int, int] | None = None
+        self._undo_steps: list[int] = []
         self._editing_setup = False
         self._made_with: tuple | None = None
         """Los ajustes con los que se creó el asistente: si cambian, la conversación empieza de nuevo."""
@@ -419,7 +425,7 @@ class AssistantPanel(QWidget):
                 item.widget().deleteLater()
         self.empty.show()
         self._segment = self._actions = self._undo_row = None
-        self._undo_mark = None
+        self._undo_steps = []
 
     def new_conversation(self) -> None:
         if self._busy:
@@ -503,8 +509,8 @@ class AssistantPanel(QWidget):
             context += f" Text they have selected: {selected[:MAX_SELECTION]!r}"
         self._assistant.add_user(f"{text}\n\n{context}]")
         self._steps = 0
-        self._turn_start = self.document.history.position
-        self._turn_changes = 0
+        self._turn += 1
+        self._turn_steps = []
         self._undo_row = None
         self._set_busy(True)
         self._start_step()
@@ -573,7 +579,9 @@ class AssistantPanel(QWidget):
         if reply.text and self._segment is None:
             self._on_text(generation, reply.text)  # servicios sin streaming: el texto llega al final
         if reply.stop == "tools":
-            outcomes = [self._run(call) for call in reply.calls]
+            outcomes = [self._run(call) if index < MAX_CALLS else ToolOutcome(
+                call, f"too many tool calls in one step (the limit is {MAX_CALLS}); continue in the next step",
+                is_error=True) for index, call in enumerate(reply.calls)]
             self._assistant.add_results(outcomes)
             if self._cancel.is_set():
                 self._note(self.tr("Detenido."))
@@ -593,8 +601,8 @@ class AssistantPanel(QWidget):
     def _finish_turn(self) -> None:
         self._set_busy(False)
         self._actions = None
-        if self._turn_changes and self.document.history.position > self._turn_start:
-            self._undo_mark = (self._turn_start, self.document.history.position)
+        if self._turn_steps:
+            self._undo_steps = list(self._turn_steps)
             row = QWidget(self.column)
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
@@ -607,17 +615,20 @@ class AssistantPanel(QWidget):
         self.focus_input()
 
     def undo_turn(self) -> None:
-        """Deshace todos los cambios de la última petición, si desde entonces no se ha hecho nada más."""
-        if self._undo_mark is None or self._busy:
+        """Deshace lo que hizo el asistente en la última petición, y solo eso: si el usuario ha cambiado algo
+        entre medias o después, se para ahí (lo suyo no se toca) y se le dice."""
+        if not self._undo_steps or self._busy:
             return
-        start, end = self._undo_mark
-        if self.document.history.position == end:
-            while self.document.history.position > start and self.document.can_undo():
-                self.document.undo()
-        self._undo_mark = None
+        steps = self._undo_steps
+        self._undo_steps = []
+        while steps and self.document.can_undo() and self.document.history.position == steps[-1]:
+            self.document.undo()
+            steps.pop()
         if self._undo_row is not None:
             self._undo_row.hide()
             self._undo_row = None
+        if steps:
+            self._note(self.tr("No se ha deshecho todo: has hecho otros cambios después. Sigue con Ctrl+Z."))
 
     # ---------- herramientas ----------
     def _log_action(self, name: str, page: int | None) -> None:
@@ -657,19 +668,28 @@ class AssistantPanel(QWidget):
                     try:
                         done = tools.run_tool(doc, call.name, call.arguments)
                     except ToolError as error:
-                        raise NoChange(str(error)) from error  # las herramientas comprueban antes de tocar nada
+                        if error.touched:
+                            raise  # falló a mitad: `edit` devuelve el documento a como estaba
+                        raise NoChange(str(error)) from error  # lo rechazó antes de tocar nada
                     touched.update(done.pages or ())
                     return done
 
-                result = self.document.edit(self.tr("Asistente"), operation, pages=None if tool.whole else touched)
-                self._turn_changes += 1
+                # Todo lo de una petición es un solo paso de deshacer (el historial guarda unos pocos), salvo
+                # que el usuario cambie algo entre medias: entonces lo siguiente del asistente es otro paso.
+                result = self.document.edit(self.tr("Asistente"), operation, pages=None if tool.whole else touched,
+                                            merge=("assistant", id(self), self._turn), lasting=True)
+                if not self.document.last_merged:
+                    self._turn_steps.append(self.document.history.position)
         except (ToolError, NoChange) as error:
             return ToolOutcome(call, str(error), is_error=True)
         except Exception as error:  # un fallo inesperado no debe dejar la conversación a medias
             return ToolOutcome(call, f"could not do it: {error}", is_error=True)
-        self._log_action(call.name, result.page)
-        if tool is not None and tool.changes and result.page is not None:
-            self.pageTouched.emit(result.page)
+        try:
+            self._log_action(call.name, result.page)
+            if tool is not None and tool.changes and result.page is not None:
+                self.pageTouched.emit(result.page)
+        except Exception:  # contarlo en el chat nunca debe dejar la conversación a medias
+            pass
         return ToolOutcome(call, result.text, image=result.image)
 
     def shutdown(self) -> None:

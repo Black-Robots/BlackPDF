@@ -512,7 +512,7 @@ class DocumentTab(QWidget):
         layout.addWidget(separator(True))
         layout.addSpacing(4)
 
-        self.tools_button = IconButton("layout-grid", self.tr("Herramientas"), self, text=self.tr("Herramientas"))
+        self.tools_button = IconButton("wrench", self.tr("Herramientas"), self, text=self.tr("Herramientas"))
         self.tools_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.tools_menu = QMenu(self)
         self.tools_button.setMenu(self.tools_menu)
@@ -602,15 +602,15 @@ class DocumentTab(QWidget):
         menu.addAction(icons.icon("info"), self.tr("Propiedades del documento"), QKeySequence("Ctrl+D"), self.show_properties)
         shortcut_hints(menu)
 
-    def set_tools_menu(self, entries: list[tuple[str, str, str]]) -> None:
-        """Entradas (id, icono, título) del menú Herramientas."""
+    def set_tools_menu(self, groups: list[tuple[str, str, list]]) -> None:
+        """El menú Herramientas, por categorías: (título, icono, herramientas). Con todas en una lista no cabía
+        en la pantalla de un portátil."""
         self.tools_menu.clear()
-        for tool_id, icon_name, title in entries:
-            if tool_id == "-":
-                self.tools_menu.addSeparator()
-                continue
-            action = self.tools_menu.addAction(icons.icon(icon_name), title)
-            action.triggered.connect(lambda _=False, t=tool_id: self.request_tool(t))
+        for title, icon_name, items in groups:
+            submenu = self.tools_menu.addMenu(icons.icon(icon_name), title)
+            for item in items:
+                action = submenu.addAction(icons.icon(item.icon), item.title)
+                action.triggered.connect(lambda _=False, t=item.id: self.request_tool(t))
 
     def _build_sidebar(self) -> QFrame:
         frame = QFrame(self)
@@ -1371,6 +1371,9 @@ class DocumentTab(QWidget):
         self._update_sidebar_header()
 
     def _on_zoom(self, zoom: float) -> None:
+        # La lista marca el valor en el que se está (o ninguno, si no es uno de los suyos).
+        match = next((i for i in range(self.zoom_box.count()) if abs(self.zoom_box.itemData(i) - zoom) < 0.005), -1)
+        self.zoom_box.setCurrentIndex(match)
         self.zoom_box.lineEdit().setText(formatting.percent(zoom * 100))
 
     def _on_fit_mode(self, mode: str) -> None:

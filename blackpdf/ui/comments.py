@@ -93,6 +93,10 @@ class ColorDot(QLabel):
         tint = QColor(self.color) if self.color is not None else theme.color("accent")
         fill = QColor(tint)
         fill.setAlphaF(0.18)
+        if theme.color("surface").lightness() > 128 and tint.lightness() > 110:
+            # Tema claro: un amarillo sobre fondo crema no se ve; el dibujo va en una versión oscura del color.
+            tint = tint.darker(190)
+            fill.setAlphaF(0.3)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(fill)
         painter.drawRoundedRect(QRectF(self.rect()), 8, 8)

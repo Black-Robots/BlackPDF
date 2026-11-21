@@ -284,14 +284,14 @@ class Settings:
             path.unlink(missing_ok=True)
             return
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Se crea ya con permisos solo para el usuario (en Windows manda la carpeta del perfil).
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # Se escribe aparte y se cambia de una vez (un fallo a medias no borra las claves que había), creado ya con
+        # permisos solo para el usuario (en Windows manda la carpeta del perfil).
+        draft = path.with_name(path.name + ".tmp")
+        draft.unlink(missing_ok=True)
+        descriptor = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(keys, handle)
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        os.replace(draft, path)
 
     # ---------- ventana ----------
     def window_geometry(self) -> QByteArray | None:

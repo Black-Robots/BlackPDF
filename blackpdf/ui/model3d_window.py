@@ -32,7 +32,7 @@ from ..core.model3d import Scene
 from ..core.model3d import measure3d as core_measure3d
 from . import errors, formatting, icons, measure3d, tasks, theme
 from .viewer3d import Viewer3D, opengl_available
-from .widgets import Button, FloatingPanel, IconButton, SegmentedControl, label, separator
+from .widgets import Button, FloatingPanel, IconButton, SegmentedControl, clearable, label, menu_section, separator
 
 MODES = ("solid", "outline", "wireframe", "transparent")
 VIEW_NAMES = {
@@ -155,7 +155,7 @@ class PartsPanel(QFrame):
         layout.addLayout(header)
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(self.tr("Buscar pieza"))
-        self.search.setClearButtonEnabled(True)
+        clearable(self.search)
         self.search.textChanged.connect(self._filter)
         layout.addWidget(self.search)
         self.list = QListWidget(self)
@@ -518,7 +518,7 @@ class Model3DWindow(QWidget):
 
     def _appearance_menu(self) -> QMenu:
         menu = QMenu(self)
-        menu.addSection(self.tr("Iluminación"))
+        menu_section(menu, self.tr("Iluminación"))
         self._light_group = QActionGroup(menu)
         for key, text in (("studio", self.tr("Estudio")), ("headlamp", self.tr("Linterna")), ("flat", self.tr("Sin sombras"))):
             action = menu.addAction(text)
@@ -527,7 +527,7 @@ class Model3DWindow(QWidget):
             action.setData(key)
             self._light_group.addAction(action)
         self._light_group.triggered.connect(lambda action: self.viewer.set_lighting(action.data()))
-        menu.addSection(self.tr("Fondo"))
+        menu_section(menu, self.tr("Fondo"))
         self._background_group = QActionGroup(menu)
         for key, text in (
             ("theme", self.tr("Degradado")),
@@ -833,7 +833,7 @@ class Model3DWindow(QWidget):
     # ======================================================================
     def eventFilter(self, watched, event) -> bool:
         if watched is self.stage and event.type() == QEvent.Type.Resize:
-            if self.overlay.isVisible():
+            if not self.overlay.isHidden():
                 self.overlay.reposition()
             if self.section_bar.isVisible():
                 self.section_bar.reposition()

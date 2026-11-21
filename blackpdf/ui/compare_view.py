@@ -49,7 +49,7 @@ from .interaction import SelectTool
 from .keys import shortcut_text
 from .render import PageRenderer
 from .viewer import PdfViewer
-from .widgets import IconButton, SectionLabel, label, separator
+from .widgets import ElidedLabel, IconButton, SectionLabel, label, separator
 
 GROUPS = ("changed", "added", "removed", "visual")
 GROUP_OF = {
@@ -359,21 +359,6 @@ class KindChip(QToolButton):
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
         self.update()
-
-
-class ElidedLabel(QLabel):
-    """Nombre de archivo que se corta con «…» si no cabe, con el nombre entero de aviso."""
-
-    def __init__(self, text: str, parent=None):
-        super().__init__(parent)
-        self._full = text
-        self.setToolTip(text)
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        self.setMinimumWidth(40)
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self.setText(self.fontMetrics().elidedText(self._full, Qt.TextElideMode.ElideMiddle, self.width()))
 
 
 # ======================================================================

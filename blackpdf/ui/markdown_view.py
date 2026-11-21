@@ -47,7 +47,7 @@ from . import formatting, icons, platform, tasks, theme
 from .errors import show_crash, show_error
 from .settings import settings
 from .keys import shortcut_text
-from .widgets import Button, IconButton, Toast, ask_save_path, label, pdf_filter, separator
+from .widgets import Button, IconButton, Toast, ask_save_path, clearable, label, pdf_filter, separator
 
 SAFE_TO_OPEN = frozenset((
     ".txt", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".log", ".ini", ".toml", ".html", ".htm",
@@ -282,7 +282,7 @@ class MarkdownTab(QWidget):
         right_layout.addStretch(1)
         self.find_edit = QLineEdit(right)
         self.find_edit.setPlaceholderText(self.tr("Buscar en el texto"))
-        self.find_edit.setClearButtonEnabled(True)
+        clearable(self.find_edit)
         self.find_edit.setFixedWidth(theme.space(52))
         # Intro, el siguiente; Mayús+Intro, el anterior.
         self.find_edit.returnPressed.connect(lambda: self.find_next(

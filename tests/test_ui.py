@@ -1382,9 +1382,12 @@ def test_comments_panel_on_the_right(qapp, opened):
 def test_open_and_save_buttons_have_menus(qapp, opened):
     window, tab, path = opened
     window._fill_open_menu()
-    texts = [a.text() for a in window.open_button.menu.actions()]
+    actions = window.open_button.menu.actions()
+    texts = [a.text().split("\t")[0] for a in actions]
     assert "Abrir..." in texts and path.name in texts
-    assert [a.text() for a in tab.save_button.menu.actions()] == ["Guardar como..."]
+    # El atajo va escrito como en el resto de la aplicación, no con los nombres largos de Qt.
+    assert actions[0].text() == "Abrir...\tCtrl+O"
+    assert [a.text().split("\t")[0] for a in tab.save_button.menu.actions()] == ["Guardar como..."]
     assert not hasattr(window, "theme_button")
 
 
@@ -2203,7 +2206,7 @@ def test_pdf_to_word_tool(qapp, window, tmp_path):
 
     from blackpdf.ui import tools
 
-    assert "to_word" in [entry[0] for entry in tools.document_menu_entries()]
+    assert "to_word" in [item.id for _title, _icon, items in tools.document_menu_groups() for item in items]
     path = tmp_path / "informe.pdf"
     path.write_bytes(_pdf())
     window.open_files([str(path)])
@@ -5348,7 +5351,7 @@ def test_assistant_writes_and_draws_on_the_document_and_it_can_be_undone(qapp, o
         doc = tab.document.doc
         assert [a.kind for a in annotations.list_annotations(doc[0])] == ["FreeText"]
         assert [a.kind for a in annotations.list_annotations(doc[2])] == ["Ink"]
-        assert tab.document.history.position == start + 2, "solo lo que cambió algo deja paso de deshacer"
+        assert tab.document.history.position == start + 1, "todo lo de una petición es un solo paso de deshacer"
         assert tab.document.is_modified and tab.viewer.current_page == 2, "el visor enseña dónde ha dibujado"
 
         texts = _assistant_texts(panel)
@@ -5399,6 +5402,85 @@ def test_assistant_writes_and_draws_on_the_document_and_it_can_be_undone(qapp, o
         panel.new_conversation()
         pump(qapp, 0.2)
         assert panel.empty.isVisible() and scripted.users == [] and _assistant_texts(panel) == []
+    finally:
+        prefs.assistant_provider = ""
+        prefs.comments_visible = False
+
+
+def test_assistant_turn_is_one_undo_step_and_never_undoes_the_users_work(qapp, opened):
+    """Una corrección con decenas de marcas se deshace entera (el historial guarda solo unos pocos pasos), y lo
+    que el usuario cambie mientras tanto no se toca."""
+    from blackpdf.core import annotations
+    from blackpdf.core.assistant import Reply, ToolCall
+    from blackpdf.core.history import History
+    from blackpdf.ui import assistant as assistant_ui
+    from blackpdf.ui.settings import settings
+
+    _, tab, _ = opened
+    prefs = settings()
+    prefs.assistant_provider = "claude"
+    try:
+        panel = tab.assistant
+        tab.show_assistant()
+        pump(qapp, 0.4)
+        marks = [ToolCall(f"m{i}", "draw_check", {"page": 1, "x": 40 + 10 * (i % 50), "y": 60 + 12 * (i // 50)})
+                 for i in range(45)]
+        scripted = ScriptedAssistant([Reply(calls=marks[:25], stop="tools"), Reply(calls=marks[25:], stop="tools"),
+                                      Reply(text="Corregido.", stop="end")])
+        panel._factory = lambda provider, **options: scripted
+        start = tab.document.history.position
+        panel.send("Corrige")
+        assert wait_until(qapp, lambda: not panel._busy, 30)
+        pump(qapp, 0.2)
+        assert len(annotations.list_annotations(tab.document.doc[0])) == 45 > History().limit
+        assert tab.document.history.position == start + 1
+        panel.undo_turn()
+        pump(qapp, 0.2)
+        assert tab.document.doc[0].first_annot is None and tab.document.history.position == start
+
+        # El usuario gira una página mientras el asistente trabaja: deshacer quita solo lo del asistente de después.
+        def user_edits(_cancelled):
+            return Reply(calls=[ToolCall("b", "draw_cross", {"page": 2, "x": 90, "y": 90})], stop="tools")
+
+        scripted.replies += [Reply(calls=[ToolCall("a", "draw_check", {"page": 2, "x": 50, "y": 50})], stop="tools")]
+        panel.send("Otra")
+        assert wait_until(qapp, lambda: len(scripted.results) == 3, 20)
+        panel._cancel.set()  # que no siga mientras el usuario edita
+        assert wait_until(qapp, lambda: not panel._busy, 20)
+        tab.rotate_pages(90, [3])
+        scripted.replies += [user_edits, Reply(text="Ya.", stop="end")]
+        panel._turn -= 1  # la misma petición, que continúa tras el cambio del usuario
+        panel._steps = 0
+        panel._set_busy(True)
+        panel._start_step()
+        assert wait_until(qapp, lambda: not panel._busy, 20)
+        pump(qapp, 0.2)
+        assert len(annotations.list_annotations(tab.document.doc[1])) == 2 and tab.document.doc[3].rotation == 90
+        assert len(panel._undo_steps) == 2, "dos pasos del asistente, con el del usuario en medio"
+        panel.undo_turn()
+        pump(qapp, 0.2)
+        assert len(annotations.list_annotations(tab.document.doc[1])) == 1, "solo quita lo que hizo después"
+        assert tab.document.doc[3].rotation == 90, "el giro del usuario se queda"
+        assert "No se ha deshecho todo" in _assistant_texts(panel)[-1]
+
+        # Demasiadas herramientas de golpe: las que pasan del tope no se ejecutan y se le dice al modelo.
+        many = [ToolCall(f"x{i}", "read_page", {"page": 1}) for i in range(assistant_ui.MAX_CALLS + 5)]
+        scripted.replies += [Reply(calls=many, stop="tools"), Reply(text="Vale.", stop="end")]
+        panel.send("Lee mucho")
+        assert wait_until(qapp, lambda: not panel._busy, 30)
+        outcomes = scripted.results[-1]
+        assert sum(o.is_error for o in outcomes) == 5 and "too many tool calls" in outcomes[-1].text
+
+        # Una dirección http:// de fuera no se guarda: la clave y el documento irían sin cifrar.
+        panel.show_setup()
+        setup = panel.setup
+        setup.provider.set_value("compatible")
+        setup._provider_changed("compatible")
+        setup.url.setText("http://servicio.ejemplo.org/v1")
+        setup.other_model.setText("modelo")
+        setup.save_button.click()
+        assert setup.error.isVisible() and "sin cifrar" in setup.error.text() and prefs.assistant_provider == "claude"
+        setup.cancel_button.click()
     finally:
         prefs.assistant_provider = ""
         prefs.comments_visible = False
