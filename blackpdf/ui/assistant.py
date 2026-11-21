@@ -303,6 +303,8 @@ class AssistantPanel(QWidget):
         self._undo_row: QWidget | None = None
         self._undo_steps: list[int] = []
         self._editing_setup = False
+        self._tokens = 0
+        """Lo gastado en esta conversación (entrada más salida de cada paso): la cuenta es del usuario."""
         self._made_with: tuple | None = None
         """Los ajustes con los que se creó el asistente: si cambian, la conversación empieza de nuevo."""
 
@@ -383,10 +385,18 @@ class AssistantPanel(QWidget):
         return bool(settings().assistant_provider)
 
     def _refresh_mode(self) -> None:
+        provider = settings().assistant_provider
+        self._show_model()
+        self._stack.setCurrentWidget(self.chat if provider else self.setup)
+
+    def _show_model(self) -> None:
+        """El modelo en uso y, cuando ya se ha gastado algo, cuántos tokens lleva la conversación."""
         prefs = settings()
         provider = prefs.assistant_provider
-        self.model_label.setText(prefs.assistant_model(provider) or (DEFAULT_MODEL if provider == "claude" else ""))
-        self._stack.setCurrentWidget(self.chat if provider else self.setup)
+        text = prefs.assistant_model(provider) or (DEFAULT_MODEL if provider == "claude" else "")
+        if self._tokens:
+            text += "  ·  " + self.tr("{0} tokens").format(f"{self._tokens:,}".replace(",", "\u202f"))
+        self.model_label.setText(text)
 
     def show_setup(self) -> None:
         if self._busy:
@@ -433,6 +443,8 @@ class AssistantPanel(QWidget):
         if self._assistant is not None:
             self._assistant.reset()
         self._clear_messages()
+        self._tokens = 0
+        self._show_model()
         self.focus_input()
 
     def _add(self, widget: QWidget) -> None:
@@ -493,6 +505,7 @@ class AssistantPanel(QWidget):
             if self._assistant is not None:
                 self._clear_messages()  # otro servicio u otro modelo: no hereda la conversación del anterior
             self._assistant = None
+            self._tokens = 0
             try:
                 self._assistant = self._factory(provider, api_key=prefs.assistant_key(provider),
                                                 model=prefs.assistant_model(provider), base_url=prefs.assistant_url,
@@ -576,6 +589,8 @@ class AssistantPanel(QWidget):
     def _on_reply(self, generation: int, reply: Reply) -> None:
         if generation != self._generation:
             return
+        self._tokens += reply.input_tokens + reply.output_tokens
+        self._show_model()
         if reply.text and self._segment is None:
             self._on_text(generation, reply.text)  # servicios sin streaming: el texto llega al final
         if reply.stop == "tools":

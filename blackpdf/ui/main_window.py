@@ -118,6 +118,7 @@ class MainWindow(QMainWindow):
         self.home.openRequested.connect(self.open_dialog)
         self.home.filesDropped.connect(self.open_files)
         self.home.recentActivated.connect(lambda path: self.open_files([path]))
+        self.home.sessionRequested.connect(lambda: self.open_files(settings().session_paths()))
         self.home.toolActivated.connect(lambda tool_id: self.launch_tool(tool_id, from_home=True))
         self._add_page(self.home, icons.icon("house"), self.tr("Inicio"), closable=False)
         self.tab_bar.setTabToolTip(0, self.tr("Inicio"))
@@ -224,6 +225,10 @@ class MainWindow(QMainWindow):
             action.setChecked(chosen == code or (code == "auto" and chosen not in i18n.codes()))
         menu.addSeparator()
         menu.addAction(icons.icon("refresh-cw"), self.tr("Buscar actualizaciones..."), self.check_for_updates)
+        session = menu.addAction(self.tr("Reabrir los documentos al iniciar"))
+        session.setCheckable(True)
+        session.setChecked(settings().restore_session)
+        session.toggled.connect(lambda on: setattr(settings(), "restore_session", on))
         notify = menu.addAction(self.tr("Avisar de versiones nuevas"))
         notify.setCheckable(True)
         notify.setChecked(settings().check_updates)
@@ -968,6 +973,10 @@ class MainWindow(QMainWindow):
             if not tab.maybe_close():
                 event.ignore()
                 return
+        # Lo que queda abierto es la sesión: se puede reabrir desde el inicio, o sola al arrancar si se pide.
+        session = [tab.document.path if isinstance(tab, DocumentTab) else tab.path
+                   for tab in self._tabs if isinstance(tab, (DocumentTab, MarkdownTab))]
+        settings().set_session_paths([path for path in session if path])
         for tab in self._tabs:
             if isinstance(tab, (DocumentTab, MarkdownTab, CompareTab)):
                 tab.shutdown()

@@ -217,6 +217,8 @@ class HomePage(QScrollArea):
     openRequested = Signal()
     filesDropped = Signal(list)
     recentActivated = Signal(str)
+    sessionRequested = Signal()
+    """Se pide reabrir los documentos que había abiertos la última vez."""
     toolActivated = Signal(str)
 
     def __init__(self, parent=None):
@@ -283,6 +285,10 @@ class HomePage(QScrollArea):
         self.recent_title = SectionLabel(self.tr("Recientes"))
         self.recent_header.addWidget(self.recent_title)
         self.recent_header.addStretch(1)
+        self.reopen_session = Button("", "link")
+        self.reopen_session.clicked.connect(self.sessionRequested)
+        self.recent_header.addWidget(self.reopen_session)
+        self.recent_header.addSpacing(16)
         self.clear_recents = Button(self.tr("Borrar lista"), "link")
         self.clear_recents.clicked.connect(self._clear_recents)
         self.recent_header.addWidget(self.clear_recents)
@@ -321,6 +327,10 @@ class HomePage(QScrollArea):
         self.recent_title.setVisible(visible)
         self.clear_recents.setVisible(visible)
         self.recent_grid.setVisible(visible)
+        # Con más de uno abierto la última vez: volver a todos de un clic.
+        session = len(settings().session_paths())
+        self.reopen_session.setText(self.tr("Reabrir los {0} de la última vez").format(session))
+        self.reopen_session.setVisible(visible and session > 1)
 
     def _clear_recents(self) -> None:
         settings().clear_recents()

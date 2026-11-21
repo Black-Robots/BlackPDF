@@ -73,6 +73,8 @@ class PdfViewer(QAbstractScrollArea):
     currentPageChanged = Signal(int)
     fitModeChanged = Signal(str)
     selectionChanged = Signal(bool)
+    selectionFinished = Signal(object)
+    """Se ha terminado de seleccionar texto con el ratón; lleva dónde se soltó (QPointF del área de páginas)."""
     contextMenuRequested = Signal(object, object)
     """(posición global, PageHit o None)."""
     modelRequested = Signal(object)

@@ -711,10 +711,17 @@ class ColorButton(QToolButton):
         if self._kind in ("fill", "border"):
             square = rect.adjusted(0.5, 0.5, -0.5, -0.5)
             if not self._color:
-                painter.setPen(QPen(p.qcolor("border_strong"), 1.2, Qt.PenStyle.DashLine))
+                # Sin color, pero cada uno con su forma (un relleno hueco, un marco grueso) y bien visible: antes
+                # eran dos cuadritos tenues idénticos.
+                muted = p.qcolor("text_muted")
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawRoundedRect(square, 3, 3)
-                painter.setPen(outline)
+                if self._kind == "fill":
+                    painter.setPen(QPen(muted, 1.2, Qt.PenStyle.DashLine))
+                    painter.drawRoundedRect(square, 3, 3)
+                else:
+                    painter.setPen(QPen(muted, 2.6, Qt.PenStyle.DotLine))
+                    painter.drawRoundedRect(square.adjusted(1, 1, -1, -1), 2.5, 2.5)
+                painter.setPen(QPen(muted, 1.4))
                 painter.drawLine(square.bottomLeft() + QPointF(2, -2), square.topRight() + QPointF(-2, 2))
             elif self._kind == "fill":
                 painter.setPen(outline)
@@ -1136,7 +1143,11 @@ class SearchPill(QPushButton):
         painter.setFont(base_font)
         painter.setPen(p.qcolor("text_muted"))
         text_rect = QRectF(36, 0, chip.left() - 44, self.height())
-        text = painter.fontMetrics().elidedText(self._text, Qt.TextElideMode.ElideRight, int(text_rect.width()))
+        text = self._text
+        if painter.fontMetrics().horizontalAdvance(text) > text_rect.width():
+            # Con poco sitio, solo la primera palabra («Buscar»): mejor que «Buscar her…».
+            text = text.split()[0] if text.split() else ""
+        text = painter.fontMetrics().elidedText(text, Qt.TextElideMode.ElideRight, int(text_rect.width()))
         painter.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, text)
         painter.setFont(small)
         painter.setPen(QPen(p.qcolor("border_strong"), 1))

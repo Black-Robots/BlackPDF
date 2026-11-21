@@ -53,7 +53,7 @@ def tool_specs() -> list[ToolSpec]:
         ToolSpec("forms", _tr("Rellenar formulario"), _tr("Completa formularios PDF y, si quieres, aplánalos."), "text-cursor-input", "edit", True),
         ToolSpec("watermark", _tr("Marca de agua"), _tr("Estampa texto o una imagen con opacidad y giro."), "stamp", "edit"),
         ToolSpec("page_numbers", _tr("Números de página"), _tr("Numera las páginas con el formato que elijas."), "hash", "edit"),
-        ToolSpec("header_footer", _tr("Encabezado y pie de página"), _tr("Texto arriba y abajo: número, fecha, nombre del archivo..."), "file-type", "edit"),
+        ToolSpec("header_footer", _tr("Encabezado y pie de página"), _tr("Texto arriba y abajo: número, fecha, nombre del archivo..."), "rows-2", "edit"),
         ToolSpec("bates", _tr("Numeración Bates"), _tr("Un código en cada página (EXP-000001) que sigue de un archivo a otro."), "file-stack", "edit"),
         ToolSpec("crop", _tr("Recortar márgenes"), _tr("Elimina márgenes blancos de forma automática o manual."), "crop", "edit"),
         ToolSpec("resize", _tr("Cambiar tamaño"), _tr("Ajusta las páginas a A4, Carta y otros tamaños."), "scaling", "edit"),

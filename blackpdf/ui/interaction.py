@@ -398,6 +398,8 @@ class SelectTool(ViewerTool):
         if not self._dragging:
             if not self.viewer.activate_at(event.position()):
                 self.viewer.clear_selection()
+        elif self.viewer.has_selection():
+            self.viewer.selectionFinished.emit(event.position())
         self._anchor = None
         self._dragging = False
 
@@ -413,6 +415,7 @@ class SelectTool(ViewerTool):
         for word in self.viewer.words(hit.page):
             if point in word.rect:
                 self.viewer.set_selection(hit.page, [word])
+                self.viewer.selectionFinished.emit(event.position())
                 return
 
 

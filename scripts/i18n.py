@@ -239,6 +239,12 @@ def _memory(current: dict) -> dict[str, dict[str, set[str]]]:
     return memory
 
 
+def french_spacing(text: str) -> str:
+    """En francés, el espacio ante «: ; ? ! »» y tras ««» es de no separación: si no, la línea se parte ahí."""
+    text = re.sub(r" (?=[:;?!»])", lambda _match: "\u00a0", text)
+    return re.sub(r"(?<=«) ", lambda _match: "\u00a0", text)
+
+
 def _resolve(new: dict) -> tuple[list[Message], dict, list[tuple[str, str]]]:
     """Aplica ``new`` y la memoria de traducciones; devuelve los .ts resultantes y lo que sigue faltando."""
     messages, _problems = extract()
@@ -258,6 +264,8 @@ def _resolve(new: dict) -> tuple[list[Message], dict, list[tuple[str, str]]]:
             if not proposal:
                 missing.append((language, message.source))
                 continue
+            if language == "fr":
+                proposal = french_spacing(proposal)
             if placeholders(proposal) != placeholders(message.source):
                 raise SystemExit(f"{language}: marcadores distintos: {message.source!r} -> {proposal!r}")
             current[language][key] = (proposal, True)

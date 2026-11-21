@@ -4882,7 +4882,9 @@ def test_page_menu_acts_on_the_clicked_page_with_the_sidebar_closed(qapp, opened
 
     def run_delete(menu):
         def exec_(*_args):
-            next(a for a in menu.actions() if a.text().startswith("Eliminar página")).trigger()
+            # Lo de la página está en su submenú.
+            actions = [b for a in menu.actions() for b in ([a] + (a.menu().actions() if a.menu() else []))]
+            next(a for a in actions if a.text().startswith("Eliminar página")).trigger()
 
         return SimpleNamespace(exec=exec_)
 
@@ -5341,6 +5343,7 @@ def test_assistant_writes_and_draws_on_the_document_and_it_can_be_undone(qapp, o
         pump(qapp, 0.3)
 
         assert made[0][0] == "claude" and made[0][1]["effort"] == "medium"
+        assert "tokens" not in panel.model_label.text(), "el asistente de mentira no gasta nada"
         assert scripted.users[0].startswith("Corrige el examen\n\n[The user is viewing page 1 of 4.")
         assert "Text they have selected: 'P1'" in scripted.users[0]
         outcomes = scripted.results[0]
@@ -5394,14 +5397,16 @@ def test_assistant_writes_and_draws_on_the_document_and_it_can_be_undone(qapp, o
         assert "no acepta la clave" in _assistant_texts(panel)[-1]
 
         # Una negativa del servicio y una conversación nueva.
-        scripted.replies += [Reply(stop="refused", detail="motivo")]
+        scripted.replies += [Reply(stop="refused", detail="motivo", input_tokens=12000, output_tokens=345)]
         panel.send("Algo")
         assert wait_until(qapp, lambda: not panel._busy, 10)
         pump(qapp, 0.1)  # lo recién añadido al chat se enseña en la siguiente vuelta de eventos
         assert "no ha querido responder" in _assistant_texts(panel)[-1]
+        assert "12\u202f345 tokens" in panel.model_label.text(), "lo gastado se ve: la cuenta es del usuario"
         panel.new_conversation()
         pump(qapp, 0.2)
         assert panel.empty.isVisible() and scripted.users == [] and _assistant_texts(panel) == []
+        assert "tokens" not in panel.model_label.text()
     finally:
         prefs.assistant_provider = ""
         prefs.comments_visible = False
@@ -5484,3 +5489,97 @@ def test_assistant_turn_is_one_undo_step_and_never_undoes_the_users_work(qapp, o
     finally:
         prefs.assistant_provider = ""
         prefs.comments_visible = False
+
+
+def test_selecting_text_offers_quick_actions(qapp, opened):
+    """Al terminar de seleccionar texto aparece una barrita con lo habitual; se quita sola al desplazar."""
+    from blackpdf.core import annotations
+
+    _, tab, _ = opened
+    viewer, bar = tab.viewer, tab.selection_bar
+    assert bar.isHidden()
+    drag(viewer, 0, QPointF(72, 132), QPointF(260, 138))
+    pump(qapp, 0.2)
+    assert viewer.has_selection() and bar.isVisible()
+    assert viewer.viewport().rect().contains(bar.geometry()), "entera dentro del visor"
+    assert bar.geometry().bottom() < viewer.page_to_viewport(0, QPointF(260, 138)).y(), "encima de donde se soltó"
+
+    # Resaltar desde la barra: queda la marca, se quita la selección y la barra.
+    bar.markup_buttons["highlight"].click()
+    pump(qapp, 0.2)
+    assert [a.kind for a in annotations.list_annotations(tab.document.doc[0])] == ["Highlight"]
+    assert bar.isHidden() and not viewer.has_selection()
+
+    # Doble clic en una palabra también la ofrece; desplazar la esconde.
+    word = viewer.words(0)[0]
+    center = viewer.page_to_viewport(0, QPointF((word.rect.x0 + word.rect.x1) / 2, (word.rect.y0 + word.rect.y1) / 2))
+    tab.viewer.tool.double_click(QMouseEvent(QEvent.Type.MouseButtonDblClick, center, center, Qt.MouseButton.LeftButton,
+                                             Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    pump(qapp, 0.1)
+    assert bar.isVisible() and viewer.selected_text() == "P1"
+    viewer.verticalScrollBar().setValue(viewer.verticalScrollBar().value() + 60)
+    assert bar.isHidden()
+
+    # Copiar y marcador desde la barra.
+    drag(viewer, 0, QPointF(72, 132), QPointF(260, 138))
+    pump(qapp, 0.2)
+    bar.copy_button.click()
+    assert "texto de ejemplo" in QApplication.clipboard().text() and bar.isHidden()
+    viewer.selectionFinished.emit(QPointF(200, 200))
+    bar.bookmark_button.click()
+    pump(qapp, 0.4)
+    assert tab.sidebar_switch.value() == "outline" and len(tab.document.doc.get_toc()) == 1
+    QApplication.sendEvent(tab.outline.tree, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+    tab.outline.finish_editing()
+
+    # Con otra herramienta no estorba.
+    viewer.selectionFinished.emit(QPointF(200, 200))
+    assert bar.isVisible()
+    tab.set_tool("pen")
+    assert bar.isHidden()
+    tab.set_tool("select")
+
+
+def test_last_session_can_be_reopened(qapp, tmp_path):
+    """Lo que había abierto al cerrar se puede reabrir de un clic desde el inicio (o solo, si se pide)."""
+    from blackpdf.ui.main_window import MainWindow
+    from blackpdf.ui.settings import settings
+
+    paths = [tmp_path / "uno.pdf", tmp_path / "dos.pdf"]
+    for path in paths:
+        build_pdf(2).save(path)
+    try:
+        first = MainWindow()
+        first.show()
+        first.open_files([str(path) for path in paths])
+        pump(qapp, 0.5)
+        first.close()
+        first.deleteLater()
+        pump(qapp, 0.2)
+        assert settings().session_paths() == [str(path) for path in paths]
+        assert settings().restore_session is False, "reabrirlos solo al arrancar es opcional"
+
+        second = MainWindow()
+        second.show()
+        pump(qapp, 0.4)
+        link = second.home.reopen_session
+        assert link.isVisible() and "2" in link.text()
+        link.click()
+        pump(qapp, 0.6)
+        assert [tab.document.path for tab in second.document_tabs()] == [str(path) for path in paths]
+        second.close()
+        second.deleteLater()
+        pump(qapp, 0.2)
+
+        # Un archivo que ya no existe no se ofrece, y con uno solo no hace falta el enlace (ya está en recientes).
+        paths[0].unlink()
+        assert settings().session_paths() == [str(paths[1])]
+        third = MainWindow()
+        third.show()
+        pump(qapp, 0.3)
+        assert not third.home.reopen_session.isVisible()
+        third.close()
+        third.deleteLater()
+        pump(qapp, 0.1)
+    finally:
+        settings().set_session_paths([])

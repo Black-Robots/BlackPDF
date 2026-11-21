@@ -153,7 +153,8 @@ class CommandPalette(QWidget):
         search_row.addWidget(self.edit, 1)
         hint = QLabel("Esc")
         hint.setProperty("role", "kbd")
-        search_row.addWidget(hint)
+        # Con su alto, no el de la fila: sin resultados la fila crece y la tecla se estiraba.
+        search_row.addWidget(hint, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addLayout(search_row)
         line = QFrame()
         line.setProperty("role", "separator")
@@ -167,11 +168,12 @@ class CommandPalette(QWidget):
         self.list.itemActivated.connect(self._run_item)
         self.list.itemClicked.connect(self._run_item)
         self.list.setMouseTracking(True)
-        layout.addWidget(self.list, 1)
+        layout.addWidget(self.list)
         self.empty = QLabel(self.tr("No hay coincidencias"))
         self.empty.setProperty("role", "muted")
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.empty)
+        layout.addWidget(self.empty, 1)
+        layout.addStretch(0)
         # Fundido del fondo pintado a mano (sin QGraphicsEffect).
         self._scrim = 1.0
         self._fade = QVariantAnimation(self)
@@ -210,6 +212,8 @@ class CommandPalette(QWidget):
     def _place_panel(self) -> None:
         width = min(640 + 2 * SHADOW_SIDE, self.width() - 24)
         rows = min(max(self.list.count(), 1), self.MAX_ROWS)
+        # La lista, con el alto justo de sus filas: con unos píxeles de más asomaba el borde de la siguiente.
+        self.list.setFixedHeight(rows * self.ROW_HEIGHT)
         content = 52 + (rows * self.ROW_HEIGHT + 8 if self.list.count() else 56)
         height = min(content + 16 + SHADOW_TOP + SHADOW_BOTTOM, self.height() - 100)
         self.panel.setGeometry((self.width() - width) // 2, max(36, self.height() // 7), width, height)

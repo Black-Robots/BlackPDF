@@ -225,6 +225,23 @@ class Settings:
     def comments_width(self, value: int) -> None:
         self._qs.setValue("viewer/commentsWidth", int(value))
 
+    # ---------- sesión ----------
+    @property
+    def restore_session(self) -> bool:
+        """Si al arrancar sin archivo se vuelven a abrir los documentos de la última vez."""
+        return self._bool("session/restore", False)
+
+    @restore_session.setter
+    def restore_session(self, value: bool) -> None:
+        self._qs.setValue("session/restore", bool(value))
+
+    def session_paths(self) -> list[str]:
+        """Documentos que había abiertos al cerrar la aplicación la última vez (los que siguen existiendo)."""
+        return [path for path in self._json("session/paths", []) if isinstance(path, str) and Path(path).exists()]
+
+    def set_session_paths(self, paths: list[str]) -> None:
+        self._set_json("session/paths", list(paths))
+
     # ---------- asistente de IA ----------
     @property
     def assistant_provider(self) -> str:

@@ -26,6 +26,6 @@ Reglas:
 - Mismo registro que el español: tú/vosotros pasa a «you» en inglés, «você» en portugués y
   «vous» en francés; frases cortas y directas, como en la interfaz original.
 - Comillas: el español usa «»; en inglés y portugués van “”, y en francés « » con espacio dentro.
-  En francés, espacio antes de `:` `;` `?` `!`.
+  En francés, espacio antes de `:` `;` `?` `!` (`fill` lo convierte solo en espacio de no separación).
 - Sin traducir: BlackPDF, PDF, Excel, CSV, STEP, OCR, nombres de teclas (Ctrl, Intro pasa a Enter).
 - Un término nuevo que se vaya a repetir se añade al glosario.

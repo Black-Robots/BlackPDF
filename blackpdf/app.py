@@ -88,6 +88,8 @@ def main() -> int:
     # Tras una actualización se vuelven a abrir los documentos que había abiertos.
     reopen = settings().take_reopen_paths()
     paths = paths or reopen
+    if not paths and settings().restore_session:
+        paths = settings().session_paths()  # sin archivo que abrir: donde se dejó la última vez
     if paths:
         window.open_files(paths)
     code = app.exec()

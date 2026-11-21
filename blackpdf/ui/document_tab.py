@@ -70,6 +70,7 @@ from .live_tools import LIVE_TOOLS, PANEL_WIDTH, LiveToolPanel
 from .comments import CommentsPanel
 from .assistant import AssistantPanel
 from .outline import OutlinePanel
+from .selection_bar import SelectionBar
 from .printing import print_document
 from .render import PageRenderer
 from .search import SearchBar, SearchController
@@ -370,6 +371,20 @@ class DocumentTab(QWidget):
 
         self.viewer.zoomChanged.connect(self._on_zoom)
         self.viewer.currentPageChanged.connect(self._on_page)
+        # Acciones rápidas junto al texto recién seleccionado; se quitan al deseleccionar, desplazar o ampliar.
+        self.selection_bar = SelectionBar(self.viewer.viewport())
+        self.selection_bar.copyRequested.connect(lambda: (self.copy(), self.selection_bar.hide()))
+        self.selection_bar.markupRequested.connect(
+            lambda kind: (self.selection_bar.hide(), self._markup_selection(kind), self.viewer.clear_selection()))
+        self.selection_bar.bookmarkRequested.connect(lambda: (self.selection_bar.hide(), self.add_bookmark()))
+        self.selection_bar.askRequested.connect(lambda: (self.selection_bar.hide(), self.show_assistant()))
+        self.viewer.selectionFinished.connect(
+            lambda point: self.selection_bar.show_near(point, self.viewer.top_inset))
+        self.viewer.selectionChanged.connect(lambda has: None if has else self.selection_bar.hide())
+        self.viewer.zoomChanged.connect(lambda _zoom: self.selection_bar.hide())
+        self.viewer.verticalScrollBar().valueChanged.connect(lambda _value: self.selection_bar.hide())
+        self.viewer.horizontalScrollBar().valueChanged.connect(lambda _value: self.selection_bar.hide())
+        self.document.changed.connect(lambda _pages: self.selection_bar.hide())
         # Cada página de un juego de planos puede tener su escala.
         self.viewer.currentPageChanged.connect(
             lambda _page: self._update_measure_bar() if self._tool_name == "measure" else None)
@@ -1744,6 +1759,7 @@ class DocumentTab(QWidget):
             self.set_tool(name)
 
     def set_tool(self, name: str) -> None:
+        self.selection_bar.hide()
         if name == "signature":
             dialog = SignatureDialog(self)
             if dialog.exec() != SignatureDialog.DialogCode.Accepted or not dialog.strokes():
@@ -2130,7 +2146,8 @@ class DocumentTab(QWidget):
             self.page_view().select_pages([hit.page])
             # Con el panel de páginas cerrado esa selección no se ve y no contaría: el menú es de esta página.
             self._menu_pages = [hit.page]
-            self._page_actions(menu)
+            # Lo de la página, en su submenú: con todo en una lista el menú no cabía en un portátil.
+            self._page_actions(menu.addMenu(icons.icon("file"), self.tr("Página")))
             menu.addSeparator()
         menu.addAction(icons.icon("move-horizontal"), self.tr("Ajustar al ancho"), lambda: self.viewer.set_fit_mode("width"))
         menu.addAction(icons.icon("scan"), self.tr("Página completa"), lambda: self.viewer.set_fit_mode("page"))

@@ -561,7 +561,7 @@ QTabBar::tab {{
     padding: 0px 6px 0px 10px;
     margin: 0px 2px;
     height: 34px;
-    min-width: 40px;
+    min-width: 96px;
     max-width: 220px;
 }}
 QTabBar::tab:hover {{ background: {p.hover}; color: {p.text}; }}
@@ -611,7 +611,7 @@ def qt_palette(p: Palette) -> QPalette:
     pal.setColor(role.HighlightedText, parse_color(p.accent_text))
     pal.setColor(role.ToolTipBase, parse_color(p.surface_alt))
     pal.setColor(role.ToolTipText, parse_color(p.text))
-    pal.setColor(role.PlaceholderText, parse_color(p.text_faint))
+    pal.setColor(role.PlaceholderText, parse_color(p.text_muted))  # legible: el tenue no llegaba a 3:1
     pal.setColor(role.Link, parse_color(p.accent))
     pal.setColor(role.Mid, parse_color(p.border))
     pal.setColor(role.Dark, parse_color(p.border_strong))
