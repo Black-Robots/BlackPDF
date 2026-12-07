@@ -335,3 +335,22 @@ def test_the_unlocked_copy_of_the_open_document_is_protected_again(make_pdf, tmp
     assert pymupdf.open(out).needs_pass
     rotate_pdf(build_pdf(2).tobytes(), out, 90)
     assert not pymupdf.open(out).needs_pass
+
+
+def test_saving_a_large_document_skips_the_slow_duplicate_search(tmp_path, monkeypatch):
+    """Fundir objetos repetidos es cuadrático: en documentos grandes no se hace al guardar."""
+    from blackpdf.core import document
+
+    doc = build_pdf(4)
+    assert document.save_cleanup(doc) == 3
+    used = []
+    real_save = pymupdf.Document.save
+    monkeypatch.setattr(pymupdf.Document, "save", lambda self, *a, **k: (used.append(k.get("garbage")), real_save(self, *a, **k))[1])
+    document.save_pdf(doc, tmp_path / "corriente.pdf")
+    monkeypatch.setattr(document, "DEDUP_UP_TO", doc.xref_length() - 1)
+    assert document.save_cleanup(doc) == 2
+    path = document.save_pdf(doc, tmp_path / "grande.pdf")
+    document.save_pdf(doc, tmp_path / "pedido.pdf", garbage=4)
+    assert used == [3, 2, 4], "lo que pide una herramienta se respeta"
+    with pymupdf.open(path) as saved:
+        assert saved.page_count == 4 and "P4" in saved[3].get_text()

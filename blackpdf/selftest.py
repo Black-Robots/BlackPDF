@@ -121,6 +121,24 @@ def _word_check(folder: Path, source: Path) -> bool:
         return "Prueba de BlackPDF" in archive.read("word/document.xml").decode("utf-8")
 
 
+def _assistant_check() -> bool:
+    """El asistente de IA: sus herramientas actúan sobre un PDF y la librería de Claude viaja con la aplicación
+    (se carga solo al usarlo, así que un paquete sin ella no fallaría hasta entonces). No conecta con nada."""
+    import pymupdf
+
+    from .core.assistant import create, run_tool
+
+    doc = pymupdf.open()
+    try:
+        doc.new_page()
+        run_tool(doc, "draw_check", {"page": 1, "x": 100, "y": 100})
+        image = run_tool(doc, "view_page", {"page": 1}).image
+        client = create("claude", api_key="sk-ant-autocomprobacion")._connect()
+        return doc[0].first_annot is not None and image[:2] == b"\xff\xd8" and client is not None
+    finally:
+        doc.close()
+
+
 def _translations_check() -> bool:
     """Las traducciones compiladas viajan con la aplicación y se pueden leer."""
     from PySide6.QtCore import QTranslator
@@ -241,6 +259,7 @@ def run(target: str | None = None) -> int:
             attempt("CAD STEP y piezas 3D en PDF", lambda: _cad_check(resources), "gmsh no instalado")
             attempt("Markdown", lambda: _markdown_check(Path(folder)))
             attempt("PDF a Word", lambda: _word_check(Path(folder), source))
+            attempt("asistente de IA", _assistant_check)
     except Exception as exc:  # cualquier fallo debe quedar en el informe
         check("ejecución", False, repr(exc))
     if skip_qt:

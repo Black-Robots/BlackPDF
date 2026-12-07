@@ -159,12 +159,27 @@ def needs_password(path: str | os.PathLike) -> bool:
         raise NotPdfError(str(exc), path=str(path)) from exc
 
 
+DEDUP_UP_TO = 5000
+"""Objetos hasta los que, al guardar, se buscan objetos repetidos para fundirlos."""
+
+
+def save_cleanup(doc: pymupdf.Document) -> int:
+    """Nivel de limpieza (`garbage`) al guardar: 3 (quitar lo que sobra y fundir los objetos repetidos) en un
+    documento corriente; 2 (solo quitar lo que sobra) en uno grande.
+
+    Para fundir repetidos MuPDF compara cada objeto con todos los demás: con 9.000 objetos (3.000 páginas de
+    texto) guardar tardaba 1,6 s en vez de 0,13, con la ventana parada, y con 50.000 serían minutos. Sin eso el
+    archivo sale en torno a un 10 % mayor; «Comprimir» lo deja igual de pequeño.
+    """
+    return 3 if doc.xref_length() <= DEDUP_UP_TO else 2
+
+
 def save_pdf(doc: pymupdf.Document, path: str | os.PathLike, **options) -> Path:
     """Guarda `doc` en `path` de forma atómica y con compresión razonable.
 
     Si se abrió con contraseña, el resultado la sigue pidiendo, salvo que `options` diga otro cifrado.
     """
-    settings = {"garbage": 3, "deflate": True}
+    settings = {"garbage": save_cleanup(doc), "deflate": True}
     if "encryption" not in options:
         settings.update(kept_protection(doc))
     settings.update(options)
