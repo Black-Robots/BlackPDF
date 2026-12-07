@@ -747,6 +747,8 @@ class DocumentTab(QWidget):
         # El mismo panel de la derecha enseña los comentarios o el asistente de IA.
         self.assistant = AssistantPanel(self.document, self._assistant_context, frame)
         self.assistant.pageTouched.connect(self._assistant_touched)
+        # Un cuadro de texto o un campo a medio escribir se termina antes de que el asistente toque el documento.
+        self.assistant.aboutToChange.connect(lambda: self.finish_editing())
         self.right_stack = QStackedWidget(frame)
         self.right_stack.addWidget(self.comments)
         self.right_stack.addWidget(self.assistant)

@@ -6023,3 +6023,37 @@ def test_content_tool_marks_what_it_cannot_edit_and_is_in_the_palette(qapp, wind
     QTest.keyClicks(tab.viewer.tool.text_editor, "X")
     tab.set_tool("select")
     assert any("X" in text and text.startswith("Inf") for text in _texts(tab))
+
+
+def test_assistant_lets_a_half_written_text_box_finish_first(qapp, opened):
+    """Con un cuadro de texto a medio escribir, lo que haga el asistente no lo pisa: primero se da por bueno."""
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import annotations
+    from blackpdf.core.assistant import Reply, ToolCall
+    from blackpdf.ui.settings import settings
+
+    _, tab, _ = opened
+    prefs = settings()
+    prefs.assistant_provider = "claude"
+    try:
+        tab.show_assistant()
+        pump(qapp, 0.4)
+        panel = tab.assistant
+        scripted = ScriptedAssistant([Reply(calls=[ToolCall("a", "draw_check", {"page": 1, "x": 300, "y": 300})],
+                                            stop="tools"), Reply(text="Listo.", stop="end")])
+        panel._factory = lambda provider, **options: scripted
+        tab.set_tool("text")
+        QTest.mouseClick(tab.viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                         tab.viewer.page_to_viewport(0, QPointF(100, 500)).toPoint())
+        QTest.keyClicks(tab.viewer.tool._editor, "a medias")
+        panel.send("Pon un tic")
+        assert wait_until(qapp, lambda: not panel._busy, 20)
+        pump(qapp, 0.2)
+        kinds = sorted(a.kind for a in annotations.list_annotations(tab.document.doc[0]))
+        assert kinds == ["FreeText", "Ink"], "el cuadro de texto queda escrito y el tic también"
+        assert tab.viewer.tool._editor is None
+        tab.set_tool("select")
+    finally:
+        prefs.assistant_provider = ""
+        prefs.comments_visible = False

@@ -282,6 +282,8 @@ class SetupView(QWidget):
 class AssistantPanel(QWidget):
     pageTouched = Signal(int)
     """Página (base 0) en la que el asistente acaba de escribir o dibujar: el visor la enseña."""
+    aboutToChange = Signal()
+    """El asistente va a cambiar el documento: lo que se esté escribiendo sobre la página debe darse por bueno."""
 
     def __init__(self, document: PdfDocument, context, parent=None):
         """`context()` devuelve (página que se ve, texto seleccionado) para acompañar cada mensaje."""
@@ -689,6 +691,7 @@ class AssistantPanel(QWidget):
                     touched.update(done.pages or ())
                     return done
 
+                self.aboutToChange.emit()
                 # Todo lo de una petición es un solo paso de deshacer (el historial guarda unos pocos), salvo
                 # que el usuario cambie algo entre medias: entonces lo siguiente del asistente es otro paso.
                 result = self.document.edit(self.tr("Asistente"), operation, pages=None if tool.whole else touched,
