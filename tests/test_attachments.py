@@ -128,3 +128,21 @@ def test_an_attachment_without_a_file_inside_is_not_listed():
     items = att.list_attachments(doc)
     assert sorted(item.filename for item in items) == ["bueno.txt", "medidas.txt"]
     assert att.count_attachments(doc) == 2
+
+
+@pytest.mark.parametrize("name", ["factura.exe.", "factura.exe ", "factura.exe .", "factura.bat. ", "factura.exe..",
+                                  "factura.exe\u00a0", "factura.cmd . . ", "carpeta/..\\factura.EXE.",
+                                  "informe.settingcontent-ms"])
+def test_a_program_with_a_disguised_name_is_still_dangerous(name):
+    """Con un punto o un espacio detrás, el nombre no «termina» en .exe, pero el archivo se guarda como .exe (esa
+    cola la quitan safe_filename y Windows) y abrirlo lo ejecutaría: se juzga el nombre con el que se guardaría."""
+    saved = att.safe_filename(name)
+    assert saved == saved.strip().strip("."), "ni puntos ni espacios en los extremos"
+    assert att.is_dangerous(name) and att.is_dangerous(saved)
+    item = att.Attachment(att.KIND_DOCUMENT, "k", name, 10)
+    assert item.dangerous and item.extension == "." + saved.rsplit(".", 1)[1].lower()
+
+
+def test_harmless_names_are_not_blocked():
+    for name in ("planos.step", "datos.xlsx", "notas.", "exe", ".exe", "foto.exe.jpg", "informe final .pdf"):
+        assert not att.is_dangerous(name), name

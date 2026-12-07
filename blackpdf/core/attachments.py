@@ -23,6 +23,9 @@ DANGEROUS_EXTENSIONS = frozenset({
     ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".reg", ".jar",
     ".sh", ".bash", ".run", ".bin", ".appimage", ".deb", ".rpm", ".desktop", ".py", ".pyw", ".app",
     ".command", ".url", ".iso", ".img", ".vhd", ".vhdx",
+    ".scf", ".inf", ".msc", ".wsc", ".sct", ".chm", ".application", ".gadget", ".jnlp", ".cab", ".diagcab",
+    ".settingcontent-ms", ".library-ms", ".search-ms", ".xll", ".ps1xml", ".psc1", ".vb", ".ws",
+    ".zsh", ".ksh", ".csh", ".fish", ".pl", ".rb", ".php",
 })
 """Programas y scripts: no se abren con doble clic (podrían ejecutar código); solo se guardan."""
 
@@ -44,7 +47,8 @@ class Attachment:
 
     @property
     def extension(self) -> str:
-        return Path(self.filename).suffix.lower()
+        """La del nombre con el que se guardaría (ver `is_dangerous`)."""
+        return Path(safe_filename(self.filename)).suffix.lower()
 
     @property
     def dangerous(self) -> bool:
@@ -52,13 +56,23 @@ class Attachment:
 
 
 def is_dangerous(filename: str) -> bool:
-    return Path(filename).suffix.lower() in DANGEROUS_EXTENSIONS
+    """Si es un programa o un script, mirando el nombre con el que acabaría en el disco.
+
+    Un PDF puede llamar al adjunto «factura.exe.» o «factura.bat » (con un punto o un espacio detrás): tal cual no
+    termina en .exe, pero se guarda como «factura.exe» —`safe_filename` y el propio Windows quitan esa cola— y al
+    abrirlo se ejecutaría.
+    """
+    return Path(safe_filename(filename)).suffix.lower() in DANGEROUS_EXTENSIONS
 
 
 def safe_filename(name: str, fallback: str = "adjunto") -> str:
     """Nombre de archivo sin carpetas ni caracteres no válidos (un PDF podría traer «../../algo»)."""
     name = re.split(r"[\\/]", name or "")[-1]
-    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name).strip().strip(".")
+    name = re.sub(r'[<>:"|?*\x00-\x1f]', "_", name)
+    # Ni puntos ni espacios (de ningún tipo) en los extremos: Windows los quita al crear el archivo, y lo que
+    # quedase detrás de ellos sería otra extensión.
+    while name != (stripped := name.strip().strip(".")):
+        name = stripped
     if name.upper().split(".")[0] in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
                                        *(f"LPT{i}" for i in range(1, 10))}:
         name = "_" + name

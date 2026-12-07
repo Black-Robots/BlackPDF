@@ -5,9 +5,19 @@ from __future__ import annotations
 from collections import OrderedDict
 
 import pymupdf
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QUrl, QVariantAnimation, Signal
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEasingCurve,
+    QPointF,
+    QRectF,
+    Qt,
+    QTimer,
+    QUrl,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtGui import QDesktopServices, QFont, QImage, QKeyEvent, QMouseEvent, QPainter, QScreen, QWheelEvent
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from ..core import navigation
 from . import theme
@@ -205,7 +215,13 @@ class PresentationWindow(QWidget):
         elif link.page >= 0:
             self.go_to(link.page)
         elif QUrl(link.uri).scheme().lower() in ("http", "https", "mailto"):
-            QDesktopServices.openUrl(QUrl(link.uri))
+            # Como en el visor: nada sale al navegador sin preguntar (un enlace puede cubrir la diapositiva entera,
+            # y aquí un clic es «siguiente»). Los textos son los del visor.
+            answer = QMessageBox.question(
+                self, QCoreApplication.translate("PdfViewer", "Abrir enlace"),
+                QCoreApplication.translate("PdfViewer", "¿Abrir este enlace en el navegador?\n\n{0}").format(link.uri))
+            if answer == QMessageBox.StandardButton.Yes:
+                QDesktopServices.openUrl(QUrl(link.uri))
 
     def _link_at(self, pos: QPointF) -> navigation.PageLink | None:
         image = self._image(self.page)
