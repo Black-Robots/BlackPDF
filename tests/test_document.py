@@ -187,6 +187,15 @@ def test_deep_stack_returns_the_value_and_raises_in_the_caller():
         with_deep_stack(lambda: 1 / 0)
 
 
+def test_saving_from_the_window_skips_the_slow_deduplication_in_huge_documents(monkeypatch):
+    from blackpdf.core import document
+
+    doc = build_pdf(2)
+    assert document.interactive_garbage(doc) == 3
+    monkeypatch.setattr(document, "INTERACTIVE_DEDUP_OBJECTS", doc.xref_length() - 1)
+    assert document.interactive_garbage(doc) == 2, "comparar cada objeto con todos tarda minutos con 40 000"
+
+
 def test_a_pdf_without_extension_is_recognised(make_pdf, tmp_path):
     from blackpdf.core.document import is_pdf_file
 

@@ -403,7 +403,7 @@ class PdfDocument(QObject):
         return self._path
 
     def _save_full(self, target: str) -> None:
-        options: dict = {"garbage": 3, "deflate": True}
+        options: dict = {"garbage": core_document.interactive_garbage(self._doc), "deflate": True}
         if self._encrypted and (self._doc.metadata or {}).get("encryption"):
             # Sigue siendo el archivo cifrado que se abrió: con su propio cifrado se conservan sus dos contraseñas y sus
             # permisos. Cifrarlo con la que se tecleó haría dueño a quien solo podía abrirlo, y sin contraseña
