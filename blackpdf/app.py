@@ -33,7 +33,7 @@ def main() -> int:
 
             return run(arg.partition("=")[2] or None)
 
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import Qt, QTimer
     from PySide6.QtGui import QGuiApplication
     from PySide6.QtWidgets import QApplication
 
@@ -92,6 +92,9 @@ def main() -> int:
         paths = settings().session_paths()  # sin archivo que abrir: donde se dejó la última vez
     if paths:
         window.open_files(paths)
+    # Si la vez anterior se cerró de golpe con cambios sin guardar, se ofrece recuperarlos (con la ventana ya a
+    # la vista, para que el aviso no salga solo en mitad de la pantalla).
+    QTimer.singleShot(400, window.recover_unsaved)
     code = app.exec()
     from .ui import tasks
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import time
 import traceback
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -225,6 +226,11 @@ def show_crash(parent: QWidget | None, details: str) -> None:
     box.exec()
 
 
+CRASH_PAUSE = 5.0
+"""Segundos que pasan, tras cerrar un aviso de fallo inesperado, antes de enseñar otro."""
+_crash = {"showing": False, "until": 0.0}
+
+
 def install_excepthook() -> None:
     def hook(exc_type, exc, tb):
         if issubclass(exc_type, KeyboardInterrupt):
@@ -232,10 +238,17 @@ def install_excepthook() -> None:
             return
         log.error("Excepción no controlada\n%s", "".join(traceback.format_exception(exc_type, exc, tb)))
         app = QApplication.instance()
-        if app is not None:
-            try:
-                show_error(app.activeWindow(), exc)
-            except Exception:
-                pass
+        # Un fallo que se repite en cada repintado no debe convertirse en una cascada de avisos: uno a la vez, y
+        # no otro justo después. Todos quedan en el registro.
+        if app is None or _crash["showing"] or time.monotonic() < _crash["until"]:
+            return
+        _crash["showing"] = True
+        try:
+            show_error(app.activeWindow(), exc)
+        except Exception:
+            pass
+        finally:
+            _crash["showing"] = False
+            _crash["until"] = time.monotonic() + CRASH_PAUSE
 
     sys.excepthook = hook

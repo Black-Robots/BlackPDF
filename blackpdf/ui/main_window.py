@@ -509,6 +509,10 @@ class MainWindow(QMainWindow):
             password = ask_password(self, path, retry)
             if password is None:
                 return None
+        return self._add_document_tab(model)
+
+    def _add_document_tab(self, model: PdfDocument) -> DocumentTab:
+        """Una pestaña para un documento ya abierto (de un archivo, o recuperado de una copia)."""
         tab = DocumentTab(model, self)
         tab.documents_provider = self._open_documents
         tab.set_tools_menu(tools.document_menu_entries())
@@ -523,6 +527,37 @@ class MainWindow(QMainWindow):
         if model.path:
             settings().add_recent(model.path)
         return tab
+
+    def recover_unsaved(self, entries: list | None = None, answer: str | None = None) -> int:
+        """Ofrece abrir lo que quedó sin guardar en un cierre inesperado. Devuelve cuántos documentos ha abierto.
+
+        Cada copia se abre como documento nuevo sin guardar («informe (recuperado).pdf»): no pisa el original,
+        y se guarda donde se quiera."""
+        from ..core import recovery as core_recovery
+        from .recovery import ask_to_recover, recovered_name, recovery
+
+        entries = recovery().abandoned() if entries is None else entries
+        if not entries:
+            return 0
+        answer = answer or ask_to_recover(self, entries)
+        if answer == "later":
+            return 0
+        opened = 0
+        if answer == "recover":
+            last = None
+            for entry in entries:
+                try:
+                    model = PdfDocument.from_bytes(core_recovery.read(entry), recovered_name(entry.name))
+                except Exception:
+                    continue  # una copia ilegible no impide abrir las demás
+                last = self._add_document_tab(model)
+                last._autosave(force=True)  # sigue protegida hasta que se guarde
+                opened += 1
+            if last is not None:
+                self.header.layout().activate()
+                self.tab_bar.setCurrentIndex(self._tabs.index(last))
+        recovery().finish(entries)
+        return opened
 
     def open_markdown(self, path: str) -> MarkdownTab | None:
         """Un .md, en su vista de lectura (como la vista previa de un editor), no como PDF."""
@@ -986,6 +1021,11 @@ class MainWindow(QMainWindow):
         for window in list(self._model_windows.values()):
             window.close()
         tasks.cancel_all()
+        if not any(isinstance(widget, MainWindow) and widget is not self and widget.isVisible()
+                   for widget in QApplication.topLevelWidgets()):
+            from .recovery import recovery
+
+            recovery().close()  # salida normal: no queda ninguna copia de esta ejecución
         settings().set_window_geometry(self.saveGeometry())
         settings().sync()
         event.accept()

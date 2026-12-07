@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import time
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -70,6 +72,7 @@ from .live_tools import LIVE_TOOLS, PANEL_WIDTH, LiveToolPanel
 from .comments import CommentsPanel
 from .assistant import AssistantPanel
 from .outline import OutlinePanel
+from .recovery import recovery
 from .selection_bar import SelectionBar
 from .printing import print_document
 from .render import PageRenderer
@@ -98,6 +101,10 @@ BUSY_PAGES = 20
 """Con una selección de más páginas, copiarla o marcarla enseña el cursor de espera."""
 
 MIN_LIVE_VIEW = 520
+RECOVERY_CHECK_MS = 15000
+"""Cada cuánto se mira si hay cambios nuevos que copiar para recuperarlos tras un cierre inesperado."""
+RECOVERY_IDLE = 8.0
+"""Segundos sin editar antes de hacer esa copia (copiar el documento detiene la ventana un instante)."""
 MIN_SIDE_VIEW = 420
 """Ancho mínimo que debe quedarle a las páginas con el panel de la derecha abierto; si no, se aparta el izquierdo."""
 """Ancho mínimo para las páginas con el panel de una herramienta en directo abierto."""
@@ -399,6 +406,17 @@ class DocumentTab(QWidget):
         self._model_windows: dict[int, QWidget] = {}
         document.historyChanged.connect(self._update_actions)
         document.modifiedChanged.connect(lambda _: self.titleChanged.emit())
+        # Copia de recuperación: con cambios sin guardar y un rato sin editar, queda una copia por si la
+        # aplicación se cierra de golpe; al guardar (o deshacer hasta lo guardado) o cerrar, se borra.
+        self._recovery_key = uuid.uuid4().hex[:12]
+        self._recovery_position: int | None = None
+        self._last_edit = 0.0
+        document.changed.connect(lambda _pages: setattr(self, "_last_edit", time.monotonic()))
+        document.modifiedChanged.connect(lambda modified: None if modified else self._drop_recovery())
+        self._recovery_timer = QTimer(self)
+        self._recovery_timer.setInterval(RECOVERY_CHECK_MS)
+        self._recovery_timer.timeout.connect(self._autosave)
+        self._recovery_timer.start()
         document.pathChanged.connect(lambda _: self.titleChanged.emit())
         document.changed.connect(self._on_document_changed)
         document.changed.connect(lambda _pages: self._live_document_changed())
@@ -1317,6 +1335,7 @@ class DocumentTab(QWidget):
             self._watcher.addPath(path)
         self._disk_stamp = self._file_stamp()
         self._pending_stamp = None
+        self._disk_conflict = False
         self.disk_banner.hide()  # recién guardado o abierto: lo de antes ya no vale
 
     def _check_disk(self) -> None:
@@ -1329,6 +1348,7 @@ class DocumentTab(QWidget):
         name = self.document.display_name
         if self.document.is_modified:
             self._disk_stamp = stamp
+            self._disk_conflict = True  # «Guardar» preguntará antes de pisar lo que ha escrito el otro programa
             self.disk_banner.show_message("warning", "refresh-cw", self.tr(
                 "«{0}» ha cambiado fuera de BlackPDF. Si lo recargas perderás los cambios que no has guardado."
             ).format(name))
@@ -1366,6 +1386,7 @@ class DocumentTab(QWidget):
         self.document.reload(accept_repaired=accept_repaired)
         self._disk_stamp = self._file_stamp()
         self._pending_stamp = None
+        self._disk_conflict = False
         self.disk_banner.hide()
         self.viewer.set_position(min(page, self.document.page_count - 1), offset)
         # Puede que otro programa lo haya firmado (o le haya quitado la firma): se vuelve a mirar.
@@ -2322,6 +2343,14 @@ class DocumentTab(QWidget):
             # Nunca se reescribe un archivo sin cambios (rompería, por ejemplo, sus firmas digitales).
             Toast.show_message(self.window(), self.tr("No hay cambios que guardar"), duration=1800)
             return True
+        stamp = self._file_stamp()
+        if self._disk_conflict or (stamp is not None and self._disk_stamp is not None and stamp != self._disk_stamp):
+            # Otro programa ha cambiado el archivo: guardar encima se llevaría por delante esa versión.
+            choice = self._confirm_overwrite_changed()
+            if choice == "save_as":
+                return self._choose_path_and_save()
+            if choice != "replace":
+                return False
         if self._signatures and not self.document.saves_incrementally:
             answer = QMessageBox.question(
                 self, self.tr("Documento firmado"),
@@ -2331,6 +2360,44 @@ class DocumentTab(QWidget):
             if answer != QMessageBox.StandardButton.Yes:
                 return False
         return self._save_to(self.document.path)
+
+    def _autosave(self, force: bool = False) -> bool:
+        """Renueva la copia de recuperación si hay cambios nuevos y no se está editando ahora mismo."""
+        document = self.document
+        if not document.is_modified:
+            return False
+        position = document.history.position
+        if position == self._recovery_position:
+            return False
+        if not force and time.monotonic() - self._last_edit < RECOVERY_IDLE:
+            return False  # a media edición no se para la ventana: ya se hará al parar un momento
+        self._recovery_position = position
+        try:
+            data = document.recovery_bytes()
+        except Exception:
+            return False
+        if data is None:
+            return False
+        return recovery().store(self._recovery_key, data, document.display_name, document.path)
+
+    def _drop_recovery(self) -> None:
+        self._recovery_position = None
+        recovery().discard(self._recovery_key)
+
+    def _confirm_overwrite_changed(self) -> str:
+        """El archivo ha cambiado fuera desde que se abrió: «replace» (pisarlo), «save_as» o «cancel»."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(self.tr("El archivo ha cambiado"))
+        box.setText("<b>" + self.tr("«{0}» ha cambiado fuera de BlackPDF").format(self.document.display_name) + "</b>")
+        box.setInformativeText(self.tr(
+            "Si lo guardas ahora, tu versión sustituirá a la que hay en el disco. Con «Guardar como» conservas las dos."))
+        replace = box.addButton(self.tr("Sustituir"), QMessageBox.ButtonRole.DestructiveRole)
+        save_as = box.addButton(self.tr("Guardar como..."), QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(box.addButton(self.tr("Cancelar"), QMessageBox.ButtonRole.RejectRole))
+        box.exec()
+        clicked = box.clickedButton()
+        return "replace" if clicked is replace else "save_as" if clicked is save_as else "cancel"
 
     def save_as(self) -> bool:
         self.finish_editing()
@@ -2563,6 +2630,9 @@ class DocumentTab(QWidget):
 
     def shutdown(self) -> None:
         self.remember_position()
+        # Cerrada a sabiendas (guardando o descartando): su copia de recuperación ya no hace falta.
+        self._recovery_timer.stop()
+        self._drop_recovery()
         if self._presentation is not None:
             self._presentation.close()
         for window in list(self._model_windows.values()):

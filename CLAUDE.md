@@ -22,6 +22,8 @@ tests/           → tests de core con PDFs generados en el propio test.
 - Coordenadas: `core/annotations.py` y la UI trabajan en coordenadas *visibles* (`page.rect`); la conversión a PDF sin rotar se hace en core con `derotation_matrix`.
 - Deshacer/rehacer en el editor (snapshot `doc.tobytes()` por operación, máx. 30).
 - Nunca sobrescribir el original sin "Guardar"; "Guardar como" por defecto en herramientas.
+- Recuperación: cada pestaña con cambios deja una copia (`core/recovery.py`, `ui/recovery.py`) en una carpeta
+  de sesión con cerrojo; si la aplicación muere de golpe, al arrancar se ofrece como documento sin guardar.
 
 ## Funciones
 **Visor**

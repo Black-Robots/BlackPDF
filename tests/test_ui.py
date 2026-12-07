@@ -6107,3 +6107,126 @@ def test_presentation_asks_before_opening_a_web_link(qapp, window, tmp_path, mon
     finally:
         show.close()
         show.deleteLater()
+
+
+def test_saving_over_a_file_changed_elsewhere_asks_first(qapp, window, tmp_path, monkeypatch):
+    """Si otro programa cambia el archivo mientras hay cambios sin guardar, «Guardar» no lo pisa sin preguntar."""
+    path = tmp_path / "compartido.pdf"
+    build_pdf(3).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    tab._poll_timer.stop()
+    tab.rotate_pages(90, [0])
+    build_pdf(5).save(path)  # otro programa (o la nube) lo sustituye
+    tab._check_disk()
+    assert not tab.disk_banner.isHidden() and tab.document.page_count == 3 and tab.document.is_modified
+
+    answers = iter(["cancel", "save_as", "replace"])
+    asked = []
+    monkeypatch.setattr(tab, "_confirm_overwrite_changed", lambda: (asked.append(1), next(answers))[1])
+    elsewhere = []
+    monkeypatch.setattr(tab, "_choose_path_and_save", lambda: (elsewhere.append(1), True)[1])
+
+    assert tab.save() is False, "cancelar: no se guarda nada"
+    with pymupdf.open(path) as on_disk:
+        assert on_disk.page_count == 5, "la versión del otro programa sigue en el disco"
+    assert tab.save() is True and elsewhere == [1], "«Guardar como» lleva a elegir otro sitio"
+    with pymupdf.open(path) as on_disk:
+        assert on_disk.page_count == 5
+    assert tab.save() is True and len(asked) == 3, "sustituir: ahora sí"
+    with pymupdf.open(path) as on_disk:
+        assert on_disk.page_count == 3 and on_disk[0].rotation == 90
+    assert tab.disk_banner.isHidden() and not tab.document.is_modified
+
+    # Ya no hay conflicto: el siguiente guardado no pregunta. Y uno que llega justo antes de guardar (sin que
+    # el vigilante lo haya visto aún) también se detecta.
+    tab.rotate_pages(90, [1])
+    assert tab.save() is True and len(asked) == 3
+    tab.rotate_pages(90, [2])
+    build_pdf(7).save(path)
+    answers = iter(["cancel"])
+    assert tab.save() is False and len(asked) == 4
+    tab.document._modified = False
+
+
+def test_unexpected_errors_do_not_pile_up_dialogs(qapp, monkeypatch):
+    """Un fallo que se repite (en cada repintado, por ejemplo) enseña un aviso, no una cascada."""
+    from blackpdf.ui import errors
+
+    shown = []
+    monkeypatch.setattr(errors, "show_error", lambda parent, exc, context="": shown.append(str(exc)))
+    monkeypatch.setitem(errors._crash, "until", 0.0)
+    previous = sys.excepthook
+    try:
+        errors.install_excepthook()
+        for number in range(5):
+            sys.excepthook(RuntimeError, RuntimeError(f"fallo {number}"), None)
+        assert shown == ["fallo 0"], "los siguientes solo van al registro"
+        monkeypatch.setitem(errors._crash, "until", 0.0)  # pasada la pausa, se vuelve a avisar
+        sys.excepthook(RuntimeError, RuntimeError("otro"), None)
+        assert shown == ["fallo 0", "otro"]
+    finally:
+        sys.excepthook = previous
+
+
+def test_unsaved_changes_survive_an_unexpected_close(qapp, window, tmp_path, monkeypatch):
+    """Con cambios sin guardar queda una copia; si la aplicación se cierra de golpe, al volver se ofrece."""
+    from blackpdf.core import recovery as core_recovery
+    from blackpdf.ui import recovery as recovery_module
+    from blackpdf.ui.recovery import Recovery
+
+    base = tmp_path / "recuperacion"
+    mine = Recovery(base)
+    monkeypatch.setattr(recovery_module, "_recovery", mine)
+    path = tmp_path / "informe.pdf"
+    build_pdf(3).save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+
+    # Sin cambios no hay copia; a media edición, tampoco (no se para la ventana mientras se trabaja).
+    assert tab._autosave() is False and not mine.folder.exists()
+    tab.rotate_pages(90, [0])
+    assert tab._autosave() is False, "acaba de editar: se espera a que pare un momento"
+    tab._last_edit -= 60
+    assert tab._autosave() is True
+    copies = core_recovery.entries(mine.folder)
+    assert [(c.name, c.path) for c in copies] == [("informe.pdf", str(path))]
+    assert tab._autosave() is False, "sin cambios nuevos no se vuelve a escribir"
+
+    # Al guardar, la copia sobra.
+    assert tab.save()
+    assert core_recovery.entries(mine.folder) == []
+
+    # Otro cambio, copia... y la aplicación «se cae»: otra ejecución encuentra la copia y la ofrece.
+    tab.rotate_pages(90, [1])
+    tab._autosave(force=True)
+    assert len(core_recovery.entries(mine.folder)) == 1
+    mine._lock.unlock()  # un proceso muerto ya no sostiene su cerrojo
+    later = Recovery(base)
+    monkeypatch.setattr(recovery_module, "_recovery", later)
+    found = later.abandoned()
+    assert [entry.name for entry in found] == ["informe.pdf"]
+    assert window.recover_unsaved(answer="later") == 0 and len(later.abandoned()) == 1, "se puede dejar para luego"
+    count = len(window.document_tabs())
+    assert window.recover_unsaved(answer="recover") == 1
+    pump(qapp, 0.3)
+    recovered = window.current_tab()
+    assert len(window.document_tabs()) == count + 1 and recovered is not tab
+    assert recovered.document.display_name == "informe (recuperado).pdf" and not recovered.document.path
+    assert recovered.document.is_modified, "se abre sin guardar: no pisa el original"
+    assert [recovered.document.doc[i].rotation for i in range(3)] == [90, 90, 0], "con los cambios que no se guardaron"
+    assert later.abandoned() == [] and not mine.folder.exists(), "la copia vieja ya no se ofrece"
+    assert len(core_recovery.entries(later.folder)) == 1, "y lo recuperado sigue protegido hasta que se guarde"
+
+    # Descartar borra las copias; cerrar una pestaña a sabiendas, la suya.
+    stale = Recovery(base)
+    stale.store("x1", build_pdf(1).tobytes(), "otro.pdf", "")
+    stale._lock.unlock()
+    assert window.recover_unsaved(answer="discard") == 0 and later.abandoned() == [] and not stale.folder.exists()
+    recovered.document._modified = False
+    window.close_current_tab()
+    pump(qapp, 0.2)
+    assert core_recovery.entries(later.folder) == []
+    tab.document._modified = False

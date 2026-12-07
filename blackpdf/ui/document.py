@@ -196,6 +196,13 @@ class PdfDocument(QObject):
         """Contenido actual (incluye cambios sin guardar), para herramientas."""
         return self._copy()
 
+    def recovery_bytes(self) -> bytes | None:
+        """El documento con sus cambios, para la copia de recuperación; None si no se debe dejar una (uno cifrado:
+        su copia pediría la contraseña al recuperarla, y sin cifrar no debe quedar en el disco)."""
+        if self._encrypted or self._doc.is_closed or self._doc.page_count < 1:
+            return None
+        return self._copy()
+
     def _copy(self, keep_encryption: bool = False) -> bytes:
         data = core_document.snapshot(self._doc, keep_encryption, self._copy_size)
         self._copy_size = len(data)
