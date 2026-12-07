@@ -455,223 +455,228 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/assistant.py" line="49" />
+            <source>Ha cambiado un texto de la página {0}</source>
+            <translation>Alterou um texto da página {0}</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/assistant.py" line="50" />
             <source>Ha puesto un tic en la página {0}</source>
             <translation>Colocou um visto na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="50" />
+            <location filename="../blackpdf/ui/assistant.py" line="51" />
             <source>Ha puesto una cruz en la página {0}</source>
             <translation>Colocou um X na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="51" />
+            <location filename="../blackpdf/ui/assistant.py" line="52" />
             <source>Ha trazado una línea en la página {0}</source>
             <translation>Traçou uma linha na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="52" />
+            <location filename="../blackpdf/ui/assistant.py" line="53" />
             <source>Ha rodeado algo en la página {0}</source>
             <translation>Circulou algo na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="53" />
+            <location filename="../blackpdf/ui/assistant.py" line="54" />
             <source>Ha dibujado un recuadro en la página {0}</source>
             <translation>Desenhou um quadro na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="54" />
+            <location filename="../blackpdf/ui/assistant.py" line="55" />
             <source>Ha dibujado en la página {0}</source>
             <translation>Desenhou na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="55" />
+            <location filename="../blackpdf/ui/assistant.py" line="56" />
             <source>Ha marcado texto en la página {0}</source>
             <translation>Marcou texto na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="56" />
+            <location filename="../blackpdf/ui/assistant.py" line="57" />
             <source>Ha marcado una zona de la página {0}</source>
             <translation>Marcou uma área da página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="57" />
+            <location filename="../blackpdf/ui/assistant.py" line="58" />
             <source>Ha dejado un comentario en la página {0}</source>
             <translation>Deixou um comentário na página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="58" />
+            <location filename="../blackpdf/ui/assistant.py" line="59" />
             <source>Ha borrado una anotación de la página {0}</source>
             <translation>Excluiu uma anotação da página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="59" />
+            <location filename="../blackpdf/ui/assistant.py" line="60" />
             <source>Ha girado páginas</source>
             <translation>Girou páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="60" />
+            <location filename="../blackpdf/ui/assistant.py" line="61" />
             <source>Ha eliminado páginas</source>
             <translation>Excluiu páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="61" />
+            <location filename="../blackpdf/ui/assistant.py" line="62" />
             <source>Ha movido páginas</source>
             <translation>Moveu páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="62" />
+            <location filename="../blackpdf/ui/assistant.py" line="63" />
             <source>Ha insertado una página en blanco</source>
             <translation>Inseriu uma página em branco</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="63" />
+            <location filename="../blackpdf/ui/assistant.py" line="64" />
             <source>Ha añadido un marcador</source>
             <translation>Adicionou um marcador</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="64" />
+            <location filename="../blackpdf/ui/assistant.py" line="65" />
             <source>Ha rellenado un campo del formulario</source>
             <translation>Preencheu um campo do formulário</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="67" />
+            <location filename="../blackpdf/ui/assistant.py" line="68" />
             <source>Resume este documento</source>
             <translation>Resuma este documento</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="68" />
+            <location filename="../blackpdf/ui/assistant.py" line="69" />
             <source>Corrige este examen en rojo, como un profesor</source>
             <translation>Corrija esta prova em vermelho, como um professor</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="69" />
+            <location filename="../blackpdf/ui/assistant.py" line="70" />
             <source>Resalta las ideas principales</source>
             <translation>Destaque as ideias principais</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="70" />
+            <location filename="../blackpdf/ui/assistant.py" line="71" />
             <source>Explícame esta página</source>
             <translation>Explique esta página</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="75" />
+            <location filename="../blackpdf/ui/assistant.py" line="76" />
             <source>El servicio no acepta la clave. Revísala en los ajustes del asistente.</source>
             <translation>O serviço não aceita a chave. Verifique-a nas configurações do assistente.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="76" />
+            <location filename="../blackpdf/ui/assistant.py" line="77" />
             <source>El servicio no conoce ese modelo o esa dirección. Revísalos en los ajustes del asistente.</source>
             <translation>O serviço não conhece esse modelo ou esse endereço. Verifique-os nas configurações do assistente.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="78" />
+            <location filename="../blackpdf/ui/assistant.py" line="79" />
             <source>Has llegado al límite de uso del servicio. Espera un poco y vuelve a intentarlo.</source>
             <translation>Você atingiu o limite de uso do serviço. Espere um pouco e tente de novo.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="80" />
+            <location filename="../blackpdf/ui/assistant.py" line="81" />
             <source>El servicio no responde ahora mismo. Vuelve a intentarlo en un momento.</source>
             <translation>O serviço não está respondendo agora. Tente de novo em instantes.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="81" />
+            <location filename="../blackpdf/ui/assistant.py" line="82" />
             <source>No se ha podido conectar con el servicio. Comprueba la conexión y la dirección.</source>
             <translation>Não foi possível conectar ao serviço. Verifique a conexão e o endereço.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="83" />
+            <location filename="../blackpdf/ui/assistant.py" line="84" />
             <source>Falta configurar el asistente.</source>
             <translation>Falta configurar o assistente.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="84" />
+            <location filename="../blackpdf/ui/assistant.py" line="85" />
             <source>El servicio ha rechazado la petición.</source>
             <translation>O serviço rejeitou o pedido.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="327" />
+            <location filename="../blackpdf/ui/assistant.py" line="330" />
             <source>Nueva conversación</source>
             <translation>Nova conversa</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="330" />
+            <location filename="../blackpdf/ui/assistant.py" line="333" />
             <source>Ajustes del asistente</source>
             <translation>Configurações do assistente</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="347" />
+            <location filename="../blackpdf/ui/assistant.py" line="350" />
             <source>¿Qué hago con este documento?</source>
             <translation>O que faço com este documento?</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="348" />
+            <location filename="../blackpdf/ui/assistant.py" line="351" />
             <source>Puedo leerlo, escribir y dibujar encima, y ordenar sus páginas. Todo lo que cambie se puede deshacer.</source>
             <translation>Posso ler, escrever e desenhar nele e organizar suas páginas. Tudo o que eu mudar pode ser desfeito.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="368" />
+            <location filename="../blackpdf/ui/assistant.py" line="371" />
             <source>Pídele algo al asistente...</source>
             <translation>Peça algo ao assistente...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="371" />
-            <location filename="../blackpdf/ui/assistant.py" line="534" />
+            <location filename="../blackpdf/ui/assistant.py" line="374" />
+            <location filename="../blackpdf/ui/assistant.py" line="537" />
             <source>Enviar (Intro)</source>
             <translation>Enviar (Enter)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="398" />
+            <location filename="../blackpdf/ui/assistant.py" line="401" />
             <source>{0} tokens</source>
             <translation>{0} tokens</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="534" />
+            <location filename="../blackpdf/ui/assistant.py" line="537" />
             <source>Detener</source>
             <translation>Parar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="547" />
+            <location filename="../blackpdf/ui/assistant.py" line="550" />
             <source>Trabajando</source>
             <translation>Trabalhando</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="565" />
+            <location filename="../blackpdf/ui/assistant.py" line="568" />
             <source>Deteniendo...</source>
             <translation>Parando...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="584" />
-            <location filename="../blackpdf/ui/assistant.py" line="602" />
+            <location filename="../blackpdf/ui/assistant.py" line="587" />
+            <location filename="../blackpdf/ui/assistant.py" line="605" />
             <source>Detenido.</source>
             <translation>Interrompido.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="604" />
+            <location filename="../blackpdf/ui/assistant.py" line="607" />
             <source>El asistente ha dado demasiados pasos seguidos y se ha detenido. Pídele que continúe si hace falta.</source>
             <translation>O assistente deu passos demais em sequência e parou. Peça para ele continuar se for preciso.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="610" />
+            <location filename="../blackpdf/ui/assistant.py" line="613" />
             <source>El servicio no ha querido responder a esta petición.</source>
             <translation>O serviço se recusou a responder a este pedido.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="613" />
+            <location filename="../blackpdf/ui/assistant.py" line="616" />
             <source>La respuesta se ha cortado por ser demasiado larga. Pídele que continúe.</source>
             <translation>A resposta foi cortada por ser longa demais. Peça para ele continuar.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="624" />
+            <location filename="../blackpdf/ui/assistant.py" line="627" />
             <source>Deshacer lo que ha hecho</source>
             <translation>Desfazer o que ele fez</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="646" />
+            <location filename="../blackpdf/ui/assistant.py" line="649" />
             <source>No se ha deshecho todo: has hecho otros cambios después. Sigue con Ctrl+Z.</source>
             <translation>Nem tudo foi desfeito: você fez outras alterações depois. Continue com Ctrl+Z.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="694" />
+            <location filename="../blackpdf/ui/assistant.py" line="698" />
             <source>Asistente</source>
             <translation>Assistente</translation>
         </message>
@@ -2460,13 +2465,13 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="261" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2299" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2301" />
             <source>Quitar el resaltado</source>
             <translation>Remover destaque</translation>
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="266" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1358" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1360" />
             <source>Este archivo estaba dañado y BlackPDF lo ha reparado al abrirlo: puede que falten páginas o partes. Guarda una copia con otro nombre antes de cambiar el original.</source>
             <translation>Este arquivo estava danificado e o BlackPDF o reparou ao abrir: podem faltar páginas ou partes. Salve uma cópia com outro nome antes de alterar o original.</translation>
         </message>
@@ -2477,7 +2482,7 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="442" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1008" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1010" />
             <source>Organizar páginas</source>
             <translation>Organizar páginas</translation>
         </message>
@@ -2500,10 +2505,10 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="456" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1803" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1955" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2058" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2529" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1805" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1957" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2060" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2531" />
             <source>Deshacer</source>
             <translation>Desfazer</translation>
         </message>
@@ -2529,13 +2534,13 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="494" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2172" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2174" />
             <source>Ajustar al ancho</source>
             <translation>Ajustar à largura</translation>
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="497" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2173" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2175" />
             <source>Página completa</source>
             <translation>Página inteira</translation>
         </message>
@@ -2547,15 +2552,15 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="511" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1031" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2078" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1033" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2080" />
             <source>Girar a la izquierda</source>
             <translation>Girar para a esquerda</translation>
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="512" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1032" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2077" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1034" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2079" />
             <source>Girar a la derecha</source>
             <translation>Girar para a direita</translation>
         </message>
@@ -2567,7 +2572,7 @@
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="518" />
             <location filename="../blackpdf/ui/document_tab.py" line="731" />
-            <location filename="../blackpdf/ui/document_tab.py" line="762" />
+            <location filename="../blackpdf/ui/document_tab.py" line="764" />
             <source>Comentarios</source>
             <translation>Comentários</translation>
         </message>
@@ -2579,7 +2584,7 @@
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="521" />
             <location filename="../blackpdf/ui/document_tab.py" line="646" />
-            <location filename="../blackpdf/ui/document_tab.py" line="872" />
+            <location filename="../blackpdf/ui/document_tab.py" line="874" />
             <source>Archivos adjuntos</source>
             <translation>Anexos</translation>
         </message>
@@ -2695,8 +2700,8 @@
         </message>
         <message>
             <location filename="../blackpdf/ui/document_tab.py" line="692" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1020" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1982" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1022" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1984" />
             <source>Añadir PDF</source>
             <translation>Adicionar PDF</translation>
         </message>
@@ -2721,430 +2726,430 @@
             <translation>Ocultar o painel</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="762" />
+            <location filename="../blackpdf/ui/document_tab.py" line="764" />
             <source>Asistente</source>
             <translation>Assistente</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="842" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2429" />
+            <location filename="../blackpdf/ui/document_tab.py" line="844" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2431" />
             <source>Página {0}</source>
             <translation>Página {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="856" />
+            <location filename="../blackpdf/ui/document_tab.py" line="858" />
             <source>Este documento no tiene capas.</source>
             <translation>Este documento não tem camadas.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="872" />
+            <location filename="../blackpdf/ui/document_tab.py" line="874" />
             <source>Archivos adjuntos ({0})</source>
             <translation>Anexos ({0})</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="876" />
-            <location filename="../blackpdf/ui/document_tab.py" line="904" />
+            <location filename="../blackpdf/ui/document_tab.py" line="878" />
+            <location filename="../blackpdf/ui/document_tab.py" line="906" />
             <source>Este PDF lleva un archivo adjunto</source>
             <translation>Este PDF tem um arquivo anexado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="877" />
-            <location filename="../blackpdf/ui/document_tab.py" line="905" />
+            <location filename="../blackpdf/ui/document_tab.py" line="879" />
+            <location filename="../blackpdf/ui/document_tab.py" line="907" />
             <source>Este PDF lleva {0} archivos adjuntos</source>
             <translation>Este PDF tem {0} arquivos anexados</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="906" />
+            <location filename="../blackpdf/ui/document_tab.py" line="908" />
             <source>Ver</source>
             <translation>Ver</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1010" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1012" />
             <source>Arrastra las páginas para reordenarlas. Ctrl+rueda cambia el tamaño. Doble clic abre la página.</source>
             <translation>Arraste as páginas para reordená-las. Ctrl+roda altera o tamanho. Clique duplo abre a página.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1021" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1023" />
             <source>Página en blanco</source>
             <translation>Página em branco</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1033" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1035" />
             <source>Duplicar</source>
             <translation>Duplicar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1034" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1036" />
             <source>Extraer a un PDF nuevo</source>
             <translation>Extrair para um PDF novo</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1035" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1037" />
             <source>Eliminar</source>
             <translation>Excluir</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1041" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1043" />
             <source>Volver al documento</source>
             <translation>Voltar ao documento</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1242" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1244" />
             <source>Comprobando las firmas digitales...</source>
             <translation>Verificando as assinaturas digitais...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1267" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1269" />
             <source>{0} firmas digitales. Todas son válidas y el documento no se ha modificado.</source>
             <translation>{0} assinaturas digitais. Todas são válidas e o documento não foi alterado.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1268" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1270" />
             <source>{0} firmas digitales. Revisa los detalles: alguna requiere atención.</source>
             <translation>{0} assinaturas digitais. Confira os detalhes: alguma requer atenção.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1269" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1271" />
             <source>{0} firmas digitales. Al menos una no es válida.</source>
             <translation>{0} assinaturas digitais. Pelo menos uma não é válida.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1277" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1279" />
             <source>Al guardar, tus cambios se añadirán al final del documento firmado sin tocar lo firmado. Los comentarios están permitidos; cualquier otro cambio constará como hecho después de firmar.</source>
             <translation>Ao salvar, suas alterações serão acrescentadas ao final do documento assinado sem mexer no que foi assinado. Os comentários são permitidos; qualquer outra alteração constará como feita depois da assinatura.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1281" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1283" />
             <source>Has modificado un documento firmado: al guardar, sus firmas dejarán de ser válidas. Si guardas con otro nombre, el archivo original las conserva intactas.</source>
             <translation>Você alterou um documento assinado: ao salvar, as assinaturas deixarão de ser válidas. Se salvar com outro nome, o arquivo original as mantém intactas.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1330" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1332" />
             <source>«{0}» ha cambiado fuera de BlackPDF. Si lo recargas perderás los cambios que no has guardado.</source>
             <translation>“{0}” foi alterado fora do BlackPDF. Se você recarregar, perderá as alterações não salvas.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1340" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1342" />
             <source>«{0}» ha cambiado en el disco, pero parece incompleto o dañado. Sigues viendo la versión anterior.</source>
             <translation>“{0}” mudou no disco, mas parece incompleto ou danificado. Você continua vendo a versão anterior.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1347" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1349" />
             <source>«{0}» ha cambiado en el disco y se ha actualizado.</source>
             <translation>“{0}” mudou no disco e foi atualizado.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1386" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1388" />
             <source>Deshacer {0} ({1})</source>
             <translation>Desfazer {0} ({1})</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1387" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1389" />
             <source>Deshacer ({0})</source>
             <translation>Desfazer ({0})</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1391" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1393" />
             <source>Rehacer {0} ({1})</source>
             <translation>Refazer {0} ({1})</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1392" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1394" />
             <source>Rehacer ({0})</source>
             <translation>Refazer ({0})</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1424" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1426" />
             <source>({0} de {1})</source>
             <translation>({0} de {1})</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1428" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1430" />
             <source>de {0}</source>
             <translation>de {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1528" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1530" />
             <source>Hecho. Puedes deshacerlo con Ctrl+Z; se guarda al guardar el documento.</source>
             <translation>Pronto. Você pode desfazer com Ctrl+Z; fica gravado ao salvar o documento.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1803" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1805" />
             <source>Contenido censurado de forma definitiva</source>
             <translation>Conteúdo censurado definitivamente</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1818" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1820" />
             <source>Haz clic en cada vértice. Para cerrar el polígono, doble clic, Intro o clic en el primer vértice.</source>
             <translation>Clique em cada vértice. Para fechar o polígono, dê um duplo clique, pressione Enter ou clique no primeiro vértice.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1863" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1865" />
             <source>Traza una línea sobre algo cuya medida conozcas, por ejemplo una cota del plano.</source>
             <translation>Trace uma linha sobre algo cuja medida você conheça, por exemplo uma cota da planta.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1866" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1868" />
             <source>Haz clic en cada vértice. Para terminar, doble clic o Intro.</source>
             <translation>Clique em cada vértice. Para terminar, dê um duplo clique ou pressione Enter.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1896" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1898" />
             <source>Escala calibrada: {0}</source>
             <translation>Escala calibrada: {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1940" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1942" />
             <source>Girar páginas</source>
             <translation>Girar páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1946" />
-            <location filename="../blackpdf/ui/document_tab.py" line="1951" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2093" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1948" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1953" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2095" />
             <source>Eliminar páginas</source>
             <translation>Excluir páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1954" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1956" />
             <source>Página eliminada</source>
             <translation>Página excluída</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1954" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1956" />
             <source>{0} páginas eliminadas</source>
             <translation>{0} páginas excluídas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1959" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2080" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1961" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2082" />
             <source>Duplicar páginas</source>
             <translation>Duplicar páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1969" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1971" />
             <source>Mover páginas</source>
             <translation>Mover páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1976" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1978" />
             <source>Insertar página en blanco</source>
             <translation>Inserir página em branco</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="1989" />
+            <location filename="../blackpdf/ui/document_tab.py" line="1991" />
             <source>Insertar páginas de otro archivo</source>
             <translation>Inserir páginas de outro arquivo</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2027" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2029" />
             <source>Insertar páginas</source>
             <translation>Inserir páginas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2030" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2032" />
             <source>1 página añadida</source>
             <translation>1 página adicionada</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2030" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2032" />
             <source>{0} páginas añadidas</source>
             <translation>{0} páginas adicionadas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2031" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2033" />
             <source>Arrastra las miniaturas para colocarlas.</source>
             <translation>Arraste as miniaturas para posicioná-las.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2043" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2050" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2054" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2045" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2052" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2056" />
             <source>Censurar</source>
             <translation>Censurar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2044" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2046" />
             <source>¿Censurar {0} apariciones de «{1}»?</source>
             <translation>Censurar {0} ocorrências de “{1}”?</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2045" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2047" />
             <source>El texto se eliminará del documento, también de las notas y los comentarios, y en las páginas quedará un recuadro negro en su lugar. Puedes deshacerlo con Ctrl+Z mientras no cierres el documento.</source>
             <translation>O texto será removido do documento, inclusive das notas e dos comentários, e nas páginas ficará uma caixa preta no lugar dele. Você pode desfazer com Ctrl+Z enquanto não fechar o documento.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2051" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2483" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2053" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2485" />
             <source>Cancelar</source>
             <translation>Cancelar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2057" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2059" />
             <source>{0} apariciones censuradas</source>
             <translation>{0} ocorrências censuradas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2080" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2082" />
             <source>Duplicar página</source>
             <translation>Duplicar página</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2081" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2083" />
             <source>Insertar página en blanco detrás</source>
             <translation>Inserir página em branco depois</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2082" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2084" />
             <source>Insertar página en blanco delante</source>
             <translation>Inserir página em branco antes</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2083" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2085" />
             <source>Insertar desde archivo...</source>
             <translation>Inserir de um arquivo...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2085" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2087" />
             <source>Numerar desde esta página...</source>
             <translation>Numerar a partir desta página...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2088" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2090" />
             <source>Extraer páginas...</source>
             <translation>Extrair páginas...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2089" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2091" />
             <source>Exportar como imagen...</source>
             <translation>Exportar como imagem...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2093" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2095" />
             <source>Eliminar página</source>
             <translation>Excluir página</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2110" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2112" />
             <source>Copiar</source>
             <translation>Copiar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2111" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2222" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2113" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2224" />
             <source>Resaltar</source>
             <translation>Destacar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2112" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2222" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2114" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2224" />
             <source>Subrayar</source>
             <translation>Sublinhar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2113" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2222" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2115" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2224" />
             <source>Tachar</source>
             <translation>Riscar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2114" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2116" />
             <source>Buscar en el documento</source>
             <translation>Pesquisar no documento</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2118" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2120" />
             <source>Ver el modelo 3D</source>
             <translation>Ver o modelo 3D</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2129" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2131" />
             <source>Cambiar el texto</source>
             <translation>Editar o texto</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2131" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2133" />
             <source>Copiar la anotación</source>
             <translation>Copiar a anotação</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2133" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2135" />
             <source>Cortar la anotación</source>
             <translation>Recortar a anotação</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2135" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2137" />
             <source>Duplicar la anotación</source>
             <translation>Duplicar a anotação</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2137" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2139" />
             <source>Borrar la anotación</source>
             <translation>Apagar a anotação</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2145" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2147" />
             <source>Pegar la anotación aquí</source>
             <translation>Colar a anotação aqui</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2158" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2160" />
             <source>Ver el comentario</source>
             <translation>Ver o comentário</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2160" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2162" />
             <source>Añadir nota aquí</source>
             <translation>Adicionar uma nota aqui</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2162" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2164" />
             <source>Insertar modelo 3D...</source>
             <translation>Inserir modelo 3D...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2163" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2165" />
             <source>Seleccionar texto de la página</source>
             <translation>Selecionar texto da página</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2170" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2172" />
             <source>Página</source>
             <translation>Página</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2184" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2186" />
             <source>Haz clic en la página donde quieras la nota.</source>
             <translation>Clique na página onde você quer a nota.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2237" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2242" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2239" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2244" />
             <source>Texto copiado</source>
             <translation>Texto copiado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2285" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2287" />
             <source>Este documento tiene un formulario: haz clic en un campo para rellenarlo. Tab pasa al siguiente.</source>
             <translation>Este documento tem um formulário: clique em um campo para preenchê-lo. Tab passa para o próximo.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2299" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2301" />
             <source>Resaltar los campos</source>
             <translation>Destacar campos</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2321" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2323" />
             <source>No hay cambios que guardar</source>
             <translation>Não há alterações para salvar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2325" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2327" />
             <source>Documento firmado</source>
             <translation>Documento assinado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2326" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2328" />
             <source>Este documento tiene firmas digitales. Si lo guardas con cambios, sus firmas dejarán de ser válidas.
 
 ¿Guardar de todos modos? Con «Guardar como» el original conserva las firmas.</source>
@@ -3153,69 +3158,69 @@
 Salvar mesmo assim? Com “Salvar como” o original mantém as assinaturas.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2341" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2346" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2343" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2348" />
             <source>Guardar como</source>
             <translation>Salvar como</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2346" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2348" />
             <source>«{0}» está abierto en otra pestaña. Ciérrala antes de sustituirlo, o guarda con otro nombre.</source>
             <translation>“{0}” está aberto em outra aba. Feche-a antes de substituí-lo, ou salve com outro nome.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2377" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2379" />
             <source>Guardado en {0}</source>
             <translation>Salvo em {0}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2439" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2441" />
             <source>Este documento no contiene modelos 3D</source>
             <translation>Este documento não contém modelos 3D</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2446" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2448" />
             <source>Página {0} · {1}</source>
             <translation>Página {0} · {1}</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2476" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2478" />
             <source>Arrastra un recuadro donde quieras la vista 3D (Esc para cancelar)</source>
             <translation>Arraste um retângulo onde quiser a vista 3D (Esc para cancelar)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2483" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2485" />
             <source>Preparando el modelo 3D...</source>
             <translation>Preparando o modelo 3D...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2484" />
-            <location filename="../blackpdf/ui/document_tab.py" line="2524" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2486" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2526" />
             <source>Insertar modelo 3D</source>
             <translation>Inserir modelo 3D</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2521" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2523" />
             <source>Archivo original del modelo 3D</source>
             <translation>Arquivo original do modelo 3D</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2528" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2530" />
             <source>Modelo 3D insertado. Haz clic en él para verlo en 3D.</source>
             <translation>Modelo 3D inserido. Clique nele para vê-lo em 3D.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2542" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2544" />
             <source>Etiquetas de página</source>
             <translation>Rótulos de página</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2551" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2553" />
             <source>Cambiar propiedades</source>
             <translation>Alterar propriedades</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/document_tab.py" line="2552" />
+            <location filename="../blackpdf/ui/document_tab.py" line="2554" />
             <source>Propiedades cambiadas. Guarda el PDF para conservarlas.</source>
             <translation>Propriedades alteradas. Salve o PDF para mantê-las.</translation>
         </message>
@@ -7072,98 +7077,98 @@ Adicione um marcador para voltar a uma página com um clique.</translation>
     <context>
         <name>SetupView</name>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="164" />
+            <location filename="../blackpdf/ui/assistant.py" line="165" />
             <source>Conecta tu asistente</source>
             <translation>Conecte seu assistente</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="165" />
+            <location filename="../blackpdf/ui/assistant.py" line="166" />
             <source>Pídele lo que necesites y lo hará sobre el documento: resumir, resaltar, corregir un examen, ordenar páginas... Usa tu propia cuenta del servicio que prefieras.</source>
             <translation>Peça o que precisar e ele fará no documento: resumir, destacar, corrigir uma prova, organizar páginas... Use sua própria conta do serviço que preferir.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="168" />
+            <location filename="../blackpdf/ui/assistant.py" line="169" />
             <source>Otro servicio</source>
             <translation>Outro serviço</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="176" />
+            <location filename="../blackpdf/ui/assistant.py" line="177" />
             <source>Clave de la API de Anthropic</source>
             <translation>Chave da API da Anthropic</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="181" />
+            <location filename="../blackpdf/ui/assistant.py" line="182" />
             <source>Si la dejas vacía se usa la del sistema (ANTHROPIC_API_KEY).</source>
             <translation>Se você deixar em branco, será usada a do sistema (ANTHROPIC_API_KEY).</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="183" />
-            <location filename="../blackpdf/ui/assistant.py" line="210" />
+            <location filename="../blackpdf/ui/assistant.py" line="184" />
+            <location filename="../blackpdf/ui/assistant.py" line="211" />
             <source>Modelo</source>
             <translation>Modelo</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="188" />
+            <location filename="../blackpdf/ui/assistant.py" line="189" />
             <source>Cuánto se lo piensa</source>
             <translation>Quanto ele pensa</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="190" />
+            <location filename="../blackpdf/ui/assistant.py" line="191" />
             <source>Rápido</source>
             <translation>Rápido</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="190" />
+            <location filename="../blackpdf/ui/assistant.py" line="191" />
             <source>Equilibrado</source>
             <translation>Equilibrado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="190" />
+            <location filename="../blackpdf/ui/assistant.py" line="191" />
             <source>Minucioso</source>
             <translation>Minucioso</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="199" />
+            <location filename="../blackpdf/ui/assistant.py" line="200" />
             <source>Dirección del servicio (API compatible con OpenAI)</source>
             <translation>Endereço do serviço (API compatível com OpenAI)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="203" />
+            <location filename="../blackpdf/ui/assistant.py" line="204" />
             <source>Usar un modelo local (Ollama)</source>
             <translation>Usar um modelo local (Ollama)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="206" />
+            <location filename="../blackpdf/ui/assistant.py" line="207" />
             <source>Clave (si el servicio la pide)</source>
             <translation>Chave (se o serviço pedir)</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="219" />
+            <location filename="../blackpdf/ui/assistant.py" line="220" />
             <source>Al usarlo, el texto y las imágenes de las páginas que el asistente necesite se envían a ese servicio. Con un modelo local, nada sale de tu equipo. La clave se guarda solo en este ordenador.</source>
             <translation>Ao usá-lo, o texto e as imagens das páginas de que o assistente precisar são enviados a esse serviço. Com um modelo local, nada sai do seu computador. A chave é salva apenas neste computador.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="225" />
+            <location filename="../blackpdf/ui/assistant.py" line="226" />
             <source>Cancelar</source>
             <translation>Cancelar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="228" />
+            <location filename="../blackpdf/ui/assistant.py" line="229" />
             <source>Guardar</source>
             <translation>Salvar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="260" />
+            <location filename="../blackpdf/ui/assistant.py" line="261" />
             <source>La dirección debe empezar por http:// o https://</source>
             <translation>O endereço deve começar com http:// ou https://</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="262" />
+            <location filename="../blackpdf/ui/assistant.py" line="263" />
             <source>Con http:// la clave y el documento viajarían sin cifrar por internet. Usa https:// (http:// solo vale para tu equipo o tu red local).</source>
             <translation>Com http:// a chave e o documento viajariam sem criptografia pela internet. Use https:// (http:// só vale para o seu computador ou a sua rede local).</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/assistant.py" line="265" />
+            <location filename="../blackpdf/ui/assistant.py" line="266" />
             <source>Escribe el nombre del modelo.</source>
             <translation>Digite o nome do modelo.</translation>
         </message>

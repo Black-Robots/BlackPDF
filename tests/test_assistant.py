@@ -704,3 +704,26 @@ def test_claude_through_the_real_sdk_against_a_local_server():
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_edit_text_rewrites_the_page_content():
+    """El asistente cambia una frase del propio PDF (no una anotación), con su letra, y dice por qué si no puede."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 100), "Contrato firmado el 3 de marzo de 2024 en Madrid.", fontsize=12)
+    page.insert_text((72, 140), "Importe: 1.200 euros. Importe con IVA: 1.452 euros.", fontsize=12)
+    doc = pymupdf.open("pdf", doc.tobytes())
+    result = run_tool(doc, "edit_text", {"page": 1, "find": "3 de marzo de 2024", "replace": "15 de abril de 2025"})
+    assert result.pages == {0} and "rewritten" in result.text
+    doc = pymupdf.open("pdf", doc.tobytes())
+    text = doc[0].get_text()
+    assert "15 de abril de 2025 en Madrid" in " ".join(text.split()) and "marzo" not in text
+    assert doc[0].first_annot is None, "es contenido de la página, no una anotación encima"
+    run_tool(doc, "edit_text", {"page": 1, "find": " en Madrid", "replace": ""})
+    assert "Madrid" not in doc[0].get_text()
+    with pytest.raises(ToolError, match="appears 2 times") as twice:
+        run_tool(doc, "edit_text", {"page": 1, "find": "Importe", "replace": "Total"})
+    with pytest.raises(ToolError, match="not in this page") as missing:
+        run_tool(doc, "edit_text", {"page": 1, "find": "no existe", "replace": "x"})
+    assert not twice.value.touched and not missing.value.touched
+    assert tools.BY_NAME["edit_text"].rewrite and tools.BY_NAME["edit_text"].changes

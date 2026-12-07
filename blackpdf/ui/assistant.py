@@ -46,6 +46,7 @@ ACTIONS = {
     "list_annotations": QT_TRANSLATE_NOOP("AssistantPanel", "Ha revisado las anotaciones de la página {0}"),
     "list_form_fields": QT_TRANSLATE_NOOP("AssistantPanel", "Ha consultado el formulario"),
     "write_text": QT_TRANSLATE_NOOP("AssistantPanel", "Ha escrito en la página {0}"),
+    "edit_text": QT_TRANSLATE_NOOP("AssistantPanel", "Ha cambiado un texto de la página {0}"),
     "draw_check": QT_TRANSLATE_NOOP("AssistantPanel", "Ha puesto un tic en la página {0}"),
     "draw_cross": QT_TRANSLATE_NOOP("AssistantPanel", "Ha puesto una cruz en la página {0}"),
     "draw_line": QT_TRANSLATE_NOOP("AssistantPanel", "Ha trazado una línea en la página {0}"),
@@ -695,7 +696,8 @@ class AssistantPanel(QWidget):
                 # Todo lo de una petición es un solo paso de deshacer (el historial guarda unos pocos), salvo
                 # que el usuario cambie algo entre medias: entonces lo siguiente del asistente es otro paso.
                 result = self.document.edit(self.tr("Asistente"), operation, pages=None if tool.whole else touched,
-                                            merge=("assistant", id(self), self._turn), lasting=True)
+                                            rewrite=tool.rewrite, merge=("assistant", id(self), self._turn),
+                                            lasting=True)
                 if not self.document.last_merged:
                     self._turn_steps.append(self.document.history.position)
         except (ToolError, NoChange) as error:

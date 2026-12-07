@@ -20,7 +20,7 @@ from typing import Callable
 
 import pymupdf
 
-from .. import annotations, comments, forms, navigation, outline, pages
+from .. import annotations, comments, content_edit, forms, navigation, outline, pages
 from ..errors import BlackPdfError
 
 COLORS = {
@@ -80,6 +80,8 @@ class Tool:
     """Si modifica el documento (entonces se aplica como un paso que se puede deshacer)."""
     whole: bool = False
     """Si lo que cambia no es el contenido de unas páginas sino el documento (su orden, su índice)."""
+    rewrite: bool = False
+    """Si quita contenido que no debe seguir dentro del archivo al guardar (el texto que se reescribe)."""
 
 
 # ---------- validación de lo que manda el modelo ----------
@@ -464,6 +466,39 @@ def _mark_area(doc: pymupdf.Document, args: dict) -> ToolResult:
     return _done(f"Area marked on page {page.number + 1}.", page)
 
 
+REASONS = {
+    "rotated": "it is rotated or vertical text", "hidden": "it is an invisible text layer (OCR over a scan)",
+    "type3": "its font is drawn letter by letter (Type 3)", "font": "its font could not be identified",
+    "layer": "it belongs to an optional layer", "overprint": "it is printed twice to look bold",
+    "stroke": "it is outlined text", "encoding": "the PDF does not say which letters its glyphs are",
+}
+
+
+def _edit_text(doc: pymupdf.Document, args: dict) -> ToolResult:
+    page = _page(doc, args["page"])
+    find = _text(args["find"], "find").strip()
+    replacement = "".join(ch for ch in str(args["replace"])[:MAX_WRITTEN] if ch >= " " and not "\ud800" <= ch <= "\udfff")
+    found = []
+    for item in content_edit.text_items(page):
+        text, attrs = content_edit.editing_text(page, item)
+        if find in text:
+            found.append((item, text, attrs))
+    if not found:
+        raise ToolError(f"the text {find!r} is not in this page's own content in one piece (it may be an annotation, a "
+                        "scan, or split between two paragraphs); copy a shorter phrase exactly from read_page")
+    if len(found) > 1 or found[0][1].count(find) > 1:
+        times = sum(text.count(find) for _item, text, _attrs in found)
+        raise ToolError(f"the text {find!r} appears {times} times on this page; include a few more words around it "
+                        "so that it is unique")
+    item, text, attrs = found[0]
+    if not item.editable:
+        raise ToolError(f"that text cannot be rewritten: {REASONS.get(item.reason, item.reason or 'unsupported')}")
+    changed = text.replace(find, replacement, 1)
+    layout = content_edit.replace_text(page, item, changed, content_edit.spread_attrs(text, attrs, changed))
+    note = " A similar font was used because the original one lacks some of the new characters." if layout.substituted else ""
+    return _done(f"Text rewritten on page {page.number + 1}.{note}", page)
+
+
 def _add_comment(doc: pymupdf.Document, args: dict) -> ToolResult:
     page = _page(doc, args["page"])
     text = _text(args["text"]).strip()
@@ -589,6 +624,14 @@ TOOLS: tuple[Tool, ...] = (
          "long text to that many points; without it the text stays on one line per line break.",
          _schema({"page": _PAGE, "x": _X, "y": _Y, "text": {"type": "string"}, "size": {"type": "number"},
                   "color": _COLOR, "width": {"type": "number"}}, ("page", "x", "y", "text")), _write_text, True),
+    Tool("edit_text",
+         "Rewrite text that is part of the page itself (not an annotation): replaces the phrase `find` with "
+         "`replace` inside its paragraph, with the same font, and the paragraph re-wraps. For fixing a typo or "
+         "changing a date, a name or a figure in the document. `find` must be copied exactly from read_page and "
+         "be unique on the page (add neighbouring words if it is not); an empty `replace` deletes the phrase. "
+         "Scans, rotated text and a few unusual fonts cannot be rewritten: you will be told.",
+         _schema({"page": _PAGE, "find": {"type": "string"}, "replace": {"type": "string"}}, ("page", "find", "replace")),
+         _edit_text, True, False, True),
     Tool("draw_check",
          "Draw a hand-style check mark (tick) centred at x, y: the mark a teacher puts next to a correct answer. "
          "size is its width in points (default 16).",
