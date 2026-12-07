@@ -920,13 +920,27 @@ def redact_areas(
     areas = [r for r in areas if r.width >= 1 and r.height >= 1]
     if not areas:
         raise InvalidOptionError("zona vacía", option="rects")
-    for area in areas:
-        page.add_redact_annot(_rect_to_page(page, area), fill=fill, cross_out=False)
-    page.apply_redactions(
-        images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
-        graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
-        text=pymupdf.PDF_REDACT_TEXT_REMOVE,
-    )
+    def mark() -> None:
+        for area in areas:
+            page.add_redact_annot(_rect_to_page(page, area), fill=fill, cross_out=False)
+
+    mark()
+    try:
+        page.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_PIXELS,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+            text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+        )
+    except Exception:
+        # Borrar solo los píxeles tapados exige leer la imagen; si no se puede (dañada, demasiado grande), se
+        # quita entera la que toque la zona: mejor censurar de más que dejarlo sin censurar.
+        if not any(True for _ in page.annots(types=[pymupdf.PDF_ANNOT_REDACT])):
+            mark()
+        page.apply_redactions(
+            images=pymupdf.PDF_REDACT_IMAGE_REMOVE,
+            graphics=pymupdf.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,
+            text=pymupdf.PDF_REDACT_TEXT_REMOVE,
+        )
     return len(areas)
 
 

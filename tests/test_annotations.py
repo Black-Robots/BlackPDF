@@ -244,3 +244,30 @@ def test_text_box_turns_with_the_view_so_it_reads_upright():
     add_text_box(page, pymupdf.Rect(100, 50, 140, 250), "ARRIBA", 20, turn=90)
     lines = [line for block in page.get_text("dict")["blocks"] for line in block.get("lines", [])]
     assert lines and lines[0]["dir"] == (0.0, -1.0), "girado contra la vista: derecho en una vista girada 90°"
+
+
+def test_redaction_still_happens_when_the_image_under_it_cannot_be_read(monkeypatch):
+    """Si MuPDF no puede leer la imagen para borrarle solo los píxeles tapados, se quita entera: nunca se queda
+    sin censurar lo que el usuario ha pedido censurar."""
+    doc = build_pdf(1)
+    page = doc[0]
+    page.insert_image(pymupdf.Rect(72, 300, 272, 420), pixmap=pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 30), False))
+    doc = pymupdf.open("pdf", doc.tobytes())
+    page = doc[0]
+    real = pymupdf.Page.apply_redactions
+    asked = []
+
+    def picky(self, images=2, graphics=1, text=0):
+        asked.append(images)
+        if images == pymupdf.PDF_REDACT_IMAGE_PIXELS:
+            raise RuntimeError("code=2: image is too large or damaged")
+        return real(self, images=images, graphics=graphics, text=text)
+
+    monkeypatch.setattr(pymupdf.Page, "apply_redactions", picky)
+    from blackpdf.core import annotations as core_annotations
+
+    assert core_annotations.redact_areas(page, [pymupdf.Rect(60, 120, 400, 440)]) == 1
+    assert asked == [pymupdf.PDF_REDACT_IMAGE_PIXELS, pymupdf.PDF_REDACT_IMAGE_REMOVE]
+    assert "ejemplo" not in page.get_text() and "P1" in page.get_text(), "lo de la zona se va; lo de fuera, no"
+    assert not page.get_image_info(), "la imagen que tocaba la zona se quita entera"
+    assert not list(page.annots(types=[pymupdf.PDF_ANNOT_REDACT]))
