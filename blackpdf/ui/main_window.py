@@ -83,7 +83,7 @@ class HeaderTabBar(QTabBar):
         # desplazan con las flechas: así el nombre se sigue leyendo.
         size = super().minimumTabSizeHint(index)
         if index > 0:
-            size.setWidth(max(size.width(), min(self.tabSizeHint(index).width(), 140)))
+            size.setWidth(max(size.width(), min(self.tabSizeHint(index).width(), 172)))
         return size
 
 

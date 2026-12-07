@@ -566,8 +566,10 @@ QTabBar::tab {{
 }}
 QTabBar::tab:hover {{ background: {p.hover}; color: {p.text}; }}
 QTabBar::tab:selected {{ background: {p.surface_alt}; color: {p.text}; border-color: {p.border_strong}; }}
-QTabBar QToolButton {{ background: {p.surface}; border: 1px solid {p.border}; border-radius: {RADIUS_SMALL}px; }}
-QTabBar::scroller {{ width: 60px; }}
+QTabBar QToolButton {{
+    background: {p.surface}; border: 1px solid {p.border}; border-radius: {RADIUS_SMALL}px; margin: 0 2px;
+}}
+QTabBar::scroller {{ width: 68px; }}
 QTabBar QToolButton:hover {{ background: {p.hover}; }}
 QTabBar QToolButton::left-arrow {{ image: url("{tab_left}"); width: 16px; height: 16px; }}
 QTabBar QToolButton::right-arrow {{ image: url("{tab_right}"); width: 16px; height: 16px; }}
