@@ -98,6 +98,8 @@ BUSY_PAGES = 20
 """Con una selección de más páginas, copiarla o marcarla enseña el cursor de espera."""
 
 MIN_LIVE_VIEW = 520
+MIN_SIDE_VIEW = 420
+"""Ancho mínimo que debe quedarle a las páginas con el panel de la derecha abierto; si no, se aparta el izquierdo."""
 """Ancho mínimo para las páginas con el panel de una herramienta en directo abierto."""
 
 ZOOM_PRESETS = (50, 75, 100, 125, 150, 200, 300, 400, 800, 1600)
@@ -319,6 +321,7 @@ class DocumentTab(QWidget):
         self._presentation = None
         self._closing_live = False
         self._sidebar_hidden_for_live = False
+        self._sidebar_hidden_for_right = False
         self._comments_hidden_for_live = False
         self.splitter.addWidget(self.live_frame)
         self.splitter.setStretchFactor(0, 0)
@@ -617,15 +620,16 @@ class DocumentTab(QWidget):
         menu.addAction(icons.icon("info"), self.tr("Propiedades del documento"), QKeySequence("Ctrl+D"), self.show_properties)
         shortcut_hints(menu)
 
-    def set_tools_menu(self, groups: list[tuple[str, str, list]]) -> None:
-        """El menú Herramientas, por categorías: (título, icono, herramientas). Con todas en una lista no cabía
-        en la pantalla de un portátil."""
+    def set_tools_menu(self, entries: list[tuple[str, str, str]]) -> None:
+        """Entradas (id, icono, título) del menú Herramientas: todas a la vista, en una lista (en una pantalla
+        donde no quepa, el menú se desplaza)."""
         self.tools_menu.clear()
-        for title, icon_name, items in groups:
-            submenu = self.tools_menu.addMenu(icons.icon(icon_name), title)
-            for item in items:
-                action = submenu.addAction(icons.icon(item.icon), item.title)
-                action.triggered.connect(lambda _=False, t=item.id: self.request_tool(t))
+        for tool_id, icon_name, title in entries:
+            if tool_id == "-":
+                self.tools_menu.addSeparator()
+                continue
+            action = self.tools_menu.addAction(icons.icon(icon_name), title)
+            action.triggered.connect(lambda _=False, t=tool_id: self.request_tool(t))
 
     def _build_sidebar(self) -> QFrame:
         frame = QFrame(self)
@@ -937,7 +941,21 @@ class DocumentTab(QWidget):
             # Lo que se recuerda entre sesiones es si estaban abiertos los comentarios.
             settings().comments_visible = visible and self._right_mode == "comments"
         self._check_right_buttons()
-        self._animate_panel(self._comments_anim, self.comments_frame, self.splitter.sizes()[2],
+        sizes = self.splitter.sizes()
+        if visible:
+            # En una ventana estrecha, con los dos paneles la página quedaba en una franja: el izquierdo se
+            # aparta mientras dure (sin cambiar la preferencia) y vuelve al cerrar este.
+            left = sizes[0] if self._sidebar_open() else 0
+            room = sum(sizes) - left - self._comments_width - (sizes[3] if len(sizes) > 3 else 0)
+            if left and room < MIN_SIDE_VIEW and not self._organizing:
+                self._sidebar_hidden_for_right = True
+                self._slide_sidebar(False)
+        elif self._sidebar_hidden_for_right:
+            self._sidebar_hidden_for_right = False
+            if (not self._sidebar_open() and not self._organizing and not self._sidebar_hidden_for_live
+                    and settings().sidebar_visible):
+                self._slide_sidebar(True)
+        self._animate_panel(self._comments_anim, self.comments_frame, sizes[2],
                             self._comments_width if visible else 0)
 
     def _sidebar_view_changed(self, key: str) -> None:
@@ -1439,6 +1457,7 @@ class DocumentTab(QWidget):
             return
         visible = not self._sidebar_open()
         settings().sidebar_visible = visible
+        self._sidebar_hidden_for_right = False  # lo decide el usuario: ya no se le devuelve solo
         self._slide_sidebar(visible)
 
     def _slide_sidebar(self, visible: bool) -> None:
@@ -1654,7 +1673,8 @@ class DocumentTab(QWidget):
     def set_sidebar_visible(self, visible: bool) -> None:
         self.toolbar.setVisible(visible)
         # Organizando, las miniaturas ya son la cuadrícula; con una herramienta en directo, se apartó para dar sitio.
-        left = visible and settings().sidebar_visible and not self._organizing and not self._sidebar_hidden_for_live
+        left = (visible and settings().sidebar_visible and not self._organizing
+                and not self._sidebar_hidden_for_live and not self._sidebar_hidden_for_right)
         self._set_panel_widths(left=self._sidebar_width if left else 0,
                                right=self._comments_width if visible and self._comments_shown else 0)
 

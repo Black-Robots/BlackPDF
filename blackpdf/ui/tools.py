@@ -101,19 +101,16 @@ def dialog_class(tool_id: str):
     }.get(tool_id)
 
 
-CATEGORY_ICONS = {"organize": "files", "optimize": "zap", "convert": "arrow-right-left", "edit": "pen-line",
-                  "security": "shield"}
-
-
-def document_menu_groups() -> list[tuple[str, str, list[ToolSpec]]]:
-    """Herramientas aplicables al documento abierto, por categorías: (título, icono, herramientas)."""
-    order = ["compress", "ocr", "insert3d", "watermark", "page_numbers", "header_footer", "bates", "crop", "resize",
-             "flatten", "forms", "split", "extract", "rotate", "merge", "alternate", "to_word", "to_images",
-             "extract_images", "tables", "compare", "sign_certificate", "protect", "unlock", "clean"]
+def document_menu_entries() -> list[tuple[str, str, str]]:
+    """Herramientas aplicables al documento abierto, para su menú."""
+    order = ["compress", "ocr", "-", "insert3d", "watermark", "page_numbers", "header_footer", "bates", "crop", "resize", "flatten", "forms", "-",
+             "split", "extract", "rotate", "merge", "alternate", "-", "to_word", "to_images", "extract_images", "tables", "-", "compare", "sign_certificate", "protect", "unlock", "clean"]
     specs = {t.id: t for t in tool_specs()}
-    groups = []
-    for key, title in categories():
-        items = [specs[tool_id] for tool_id in order if specs[tool_id].category == key]
-        if items:
-            groups.append((title, CATEGORY_ICONS.get(key, "layout-grid"), items))
-    return groups
+    entries = []
+    for tool_id in order:
+        if tool_id == "-":
+            entries.append(("-", "", ""))
+        else:
+            item = specs[tool_id]
+            entries.append((item.id, item.icon, item.title))
+    return entries

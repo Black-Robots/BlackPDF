@@ -206,10 +206,10 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         tools_menu = menu.addMenu(icons.icon("wrench"), self.tr("Herramientas"))
         for key, name in tools.categories():
-            category = tools_menu.addMenu(icons.icon(tools.CATEGORY_ICONS.get(key, "layout-grid")), name)
+            menu_section(tools_menu, name)
             for item in tools.tool_specs():
                 if item.category == key:
-                    category.addAction(icons.icon(item.icon), item.title, lambda t=item.id: self.launch_tool(t))
+                    tools_menu.addAction(icons.icon(item.icon), item.title, lambda t=item.id: self.launch_tool(t))
         theme_menu = menu.addMenu(icons.icon("palette"), self.tr("Tema"))
         for mode, name in (("dark", self.tr("Oscuro")), ("light", self.tr("Claro")), ("system", self.tr("Según el sistema"))):
             action = theme_menu.addAction(name, lambda m=mode: self.set_theme(m))
@@ -511,7 +511,7 @@ class MainWindow(QMainWindow):
                 return None
         tab = DocumentTab(model, self)
         tab.documents_provider = self._open_documents
-        tab.set_tools_menu(tools.document_menu_groups())
+        tab.set_tools_menu(tools.document_menu_entries())
         tab.titleChanged.connect(lambda t=tab: self._refresh_tab(t))
         tab.toolRequested.connect(lambda tool_id, preset, t=tab: self.launch_tool(tool_id, preset, tab=t))
         tab.openRequested.connect(self.open_files)

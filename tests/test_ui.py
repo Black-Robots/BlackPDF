@@ -2206,7 +2206,7 @@ def test_pdf_to_word_tool(qapp, window, tmp_path):
 
     from blackpdf.ui import tools
 
-    assert "to_word" in [item.id for _title, _icon, items in tools.document_menu_groups() for item in items]
+    assert "to_word" in [entry[0] for entry in tools.document_menu_entries()]
     path = tmp_path / "informe.pdf"
     path.write_bytes(_pdf())
     window.open_files([str(path)])
@@ -5583,3 +5583,86 @@ def test_last_session_can_be_reopened(qapp, tmp_path):
         pump(qapp, 0.1)
     finally:
         settings().set_session_paths([])
+
+
+def test_narrow_window_makes_room_for_the_right_panel(qapp, window, tmp_path):
+    """Con poca ventana, abrir comentarios o el asistente aparta el panel izquierdo; al cerrar, vuelve."""
+    from blackpdf.ui.settings import settings
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(3).save(path)
+    window.resize(940, 640)
+    window.open_files([str(path)])
+    pump(qapp, 0.5)
+    tab = window.current_tab()
+    try:
+        if not tab._sidebar_open():
+            tab.toggle_sidebar()
+            pump(qapp, 0.5)
+        assert tab.splitter.sizes()[0] > 150 and settings().sidebar_visible
+        tab.show_assistant()
+        pump(qapp, 0.7)
+        left, view, right = tab.splitter.sizes()[:3]
+        assert left == 0 and right > 200 and view >= 420, "las páginas conservan un ancho que se puede leer"
+        assert settings().sidebar_visible, "la preferencia no cambia: es solo mientras dure"
+        tab.toggle_assistant()
+        pump(qapp, 0.7)
+        left, _view, right = tab.splitter.sizes()[:3]
+        assert left > 150 and right == 0, "al cerrar el de la derecha, el izquierdo vuelve"
+
+        # Si el usuario abre el izquierdo a mano con el otro abierto, se respeta y ya no se le devuelve solo.
+        tab.show_assistant()
+        pump(qapp, 0.7)
+        tab.toggle_sidebar()
+        pump(qapp, 0.6)
+        assert tab.splitter.sizes()[0] > 150 and tab.splitter.sizes()[2] > 200
+        tab.toggle_assistant()
+        pump(qapp, 0.6)
+        assert tab.splitter.sizes()[0] > 150
+    finally:
+        settings().comments_visible = False
+        settings().sidebar_visible = True
+
+
+def test_hovering_an_internal_link_previews_its_destination(qapp, window, tmp_path, monkeypatch):
+    """El ratón quieto sobre un enlace interno enseña el sitio al que lleva; al moverlo fuera, se quita."""
+    from blackpdf.ui import viewer as viewer_module
+
+    doc = build_pdf(4)
+    doc[0].insert_link({"kind": pymupdf.LINK_GOTO, "from": pymupdf.Rect(60, 300, 300, 330), "page": 2,
+                        "to": pymupdf.Point(0, 128)})
+    doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": pymupdf.Rect(60, 400, 300, 430), "uri": "https://example.org"})
+    path = tmp_path / "enlaces.pdf"
+    doc.save(path)
+    monkeypatch.setattr(viewer_module, "LINK_PREVIEW_DELAY", 30)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    viewer = tab.viewer
+    viewer._preview_timer.setInterval(30)
+    mouse(viewer.viewport(), "move", viewer.page_to_viewport(0, QPointF(120, 315)), Qt.MouseButton.NoButton)
+    assert wait_until(qapp, lambda: viewer._link_preview is not None and viewer._link_preview.isVisible(), 5)
+    preview = viewer._link_preview
+    assert preview.caption.text() == "Página 3" and viewer.viewport().toolTip() == ""
+    shown = preview.image.pixmap()
+    assert shown.width() / shown.devicePixelRatio() == pytest.approx(460 * viewer_module.LINK_PREVIEW_SCALE, abs=2)
+    image = shown.toImage()
+    dark = sum(1 for x in range(0, image.width(), 4) for y in range(0, image.height(), 4)
+               if image.pixelColor(x, y).lightness() < 120)
+    assert dark > 20, "se ve el texto del destino («texto de ejemplo...» de la página 3)"
+    link_rect = viewer.page_rect_to_viewport(0, QRectF(60, 300, 240, 30))
+    assert not preview.geometry().intersects(link_rect.toAlignedRect()), "debajo o encima del enlace, sin taparlo"
+    assert viewer.viewport().rect().contains(preview.geometry())
+
+    # Fuera del enlace se quita; sobre uno externo no hay vista previa, sino su dirección.
+    mouse(viewer.viewport(), "move", viewer.page_to_viewport(0, QPointF(120, 360)), Qt.MouseButton.NoButton)
+    assert preview.isHidden()
+    mouse(viewer.viewport(), "move", viewer.page_to_viewport(0, QPointF(120, 415)), Qt.MouseButton.NoButton)
+    pump(qapp, 0.2)
+    assert preview.isHidden() and viewer.viewport().toolTip() == "https://example.org"
+
+    # Al desplazar o hacer clic también desaparece.
+    mouse(viewer.viewport(), "move", viewer.page_to_viewport(0, QPointF(120, 315)), Qt.MouseButton.NoButton)
+    assert wait_until(qapp, lambda: preview.isVisible(), 5)
+    viewer.verticalScrollBar().setValue(viewer.verticalScrollBar().value() + 40)
+    assert preview.isHidden()

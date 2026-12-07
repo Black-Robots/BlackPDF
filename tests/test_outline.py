@@ -206,3 +206,23 @@ def test_outline_top_of_named_destination():
     item = get_outline(doc)[0]
     expected = pymupdf.Point(100, 500) * ~annotations.to_pdf_matrix(doc[1])
     assert item.page == 1 and outline_top(doc, item) == pytest.approx(expected.y, abs=0.5)
+
+
+def test_preview_area_starts_at_the_text_it_points_to():
+    from blackpdf.core.navigation import preview_area
+
+    doc = build_pdf(1)  # texto en x=72: «P1» en y≈80-100 y una línea en y≈130-142
+    page = doc[0]
+    area = preview_area(page, 128)
+    assert area.y0 == pytest.approx(114) and (area.width, area.height) == (460, 190)
+    assert area.x0 == pytest.approx(72 - 14), "desde el margen del texto, no desde el borde de la página"
+    assert preview_area(page, 0).y0 == 0 and preview_area(page, 9999).y1 == pytest.approx(page.rect.height)
+    blank = pymupdf.open()
+    blank.new_page(width=600, height=800)
+    assert preview_area(blank[0], 300).x0 == pytest.approx(70), "sin texto, centrada"
+    small = pymupdf.open()
+    small.new_page(width=200, height=120)
+    assert tuple(preview_area(small[0], 50)) == (0, 0, 200, 120), "una página menor que la vista: entera"
+    page.set_rotation(90)
+    rotated = preview_area(page, 100)
+    assert rotated.x1 <= page.rect.width and rotated.y1 <= page.rect.height

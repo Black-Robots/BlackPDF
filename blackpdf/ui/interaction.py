@@ -208,9 +208,13 @@ class ViewerTool(QObject):
         link = self.viewer.link_at(hit)
         model = self.viewer.model_at(hit) if link is None else None
         self.viewer.set_hover_model(model)
+        internal = link is not None and link.page >= 0
+        # Un enlace interno enseña a dónde lleva (una vista previa de ese sitio); uno externo, su dirección.
+        self.viewer.set_hover_link(link if internal else None,
+                                   self.viewer.page_rect_to_viewport(hit.page, to_rect(link.rect)) if internal else None)
         if link is not None:
             self.viewer.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
-            self.viewer.viewport().setToolTip(link.uri or self.tr("Ir a la página {0}").format(link.page + 1))
+            self.viewer.viewport().setToolTip(link.uri)
             return True
         if model is not None:
             self.viewer.viewport().setCursor(Qt.CursorShape.PointingHandCursor)

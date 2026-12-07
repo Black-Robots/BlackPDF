@@ -25,6 +25,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QGuiApplication,
+    QImage,
     QKeyEvent,
     QKeySequence,
     QLinearGradient,
@@ -40,11 +41,16 @@ from PySide6.QtWidgets import QAbstractScrollArea, QMessageBox
 from ..core import model3d, navigation, text as core_text
 from . import icons, theme
 from .document import PdfDocument
-from .render import TILE, PageRenderer, TileKey
+from .link_preview import LinkPreview
+from .render import TILE, PageRenderer, TileKey, night_pixmap
 
 PX_PER_PT = 96 / 72
 GAP = 16
 MARGIN = 24
+LINK_PREVIEW_DELAY = 450
+"""Milisegundos con el ratón quieto sobre un enlace interno antes de enseñar a dónde lleva."""
+LINK_PREVIEW_SCALE = 1.1
+"""Píxeles por punto de esa vista previa: el texto corriente se lee sin esfuerzo."""
 DEST_MARGIN = 16
 """Aire que queda sobre el sitio al que lleva un enlace o un marcador."""
 SPREAD_GAP = 8
@@ -104,6 +110,13 @@ class PdfViewer(QAbstractScrollArea):
         self._links: dict[int, list[navigation.PageLink]] = {}
         self._models: dict[int, list[tuple[model3d.Embedded3D, QRectF]]] = {}
         self._hover_model: int | None = None
+        self._hover_link: navigation.PageLink | None = None
+        self._hover_link_rect = QRectF()
+        self._link_preview: LinkPreview | None = None
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.setInterval(LINK_PREVIEW_DELAY)
+        self._preview_timer.timeout.connect(self._show_link_preview)
         self._search_hits: dict[int, list[QRectF]] = {}
         self._current_hit: tuple[int, int] | None = None
         self._selection_start: tuple[int, int] | None = None
@@ -708,6 +721,41 @@ class PdfViewer(QAbstractScrollArea):
                 return item
         return None
 
+    def set_hover_link(self, link: navigation.PageLink | None, rect: QRectF | None = None) -> None:
+        """El enlace interno bajo el ratón (o None): si el ratón se queda un momento, se enseña a dónde lleva."""
+        if link is not None and link.page < 0:
+            link = None
+        if link == self._hover_link:
+            return
+        self._hover_link = link
+        self._preview_timer.stop()
+        if self._link_preview is not None:
+            self._link_preview.hide()
+        if link is not None and rect is not None:
+            self._hover_link_rect = QRectF(rect)
+            self._preview_timer.start()
+
+    def _show_link_preview(self) -> None:
+        link = self._hover_link
+        if link is None or not 0 <= link.page < self.model.page_count:
+            return
+        try:
+            page = self.model.doc[link.page]
+            area = navigation.preview_area(page, link.top)
+            ratio = self.devicePixelRatioF()
+            scale = LINK_PREVIEW_SCALE * ratio
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=area, alpha=False)
+            if self._night:
+                night_pixmap(pix)
+        except Exception:
+            return  # una página que no se puede pintar no merece un aviso por pasar el ratón
+        image = QImage(pix.samples, pix.width, pix.height, pix.stride, QImage.Format.Format_RGB888).copy()
+        image.setDevicePixelRatio(ratio)
+        if self._link_preview is None:
+            self._link_preview = LinkPreview(self.viewport())
+        self._link_preview.show_for(image, self.tr("Página {0}").format(self.model.page_label(link.page)),
+                                    self._hover_link_rect, self._top_inset)
+
     def set_hover_model(self, item: model3d.Embedded3D | None) -> None:
         xref = item.xref if item is not None else None
         if xref != self._hover_model:
@@ -922,6 +970,7 @@ class PdfViewer(QAbstractScrollArea):
             self.viewport().update()
 
     def scrollContentsBy(self, dx: int, dy: int) -> None:
+        self.set_hover_link(None)
         self._update_current_page()
         self._tool_viewport_changed()
         self.viewport().update()
@@ -1130,7 +1179,12 @@ class PdfViewer(QAbstractScrollArea):
         painter.restore()
 
     # ---------- ratón ----------
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.set_hover_link(None)
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        self.set_hover_link(None)
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         if event.button() == Qt.MouseButton.BackButton:
             self.go_back()

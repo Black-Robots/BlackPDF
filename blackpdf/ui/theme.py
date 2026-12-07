@@ -581,6 +581,8 @@ QMenu {{
     border: 1px solid {p.border_strong};
     border-radius: {r}px;
     padding: 4px;
+    /* Un menú más alto que la pantalla (Herramientas en un portátil) se desplaza, en vez de partirse en columnas. */
+    menu-scrollable: 1;
 }}
 QMenu::item {{ padding: 7px 28px 7px 10px; border-radius: {RADIUS_SMALL}px; background: transparent; }}
 QMenu::item:selected {{ background: {p.hover}; }}

@@ -175,6 +175,22 @@ def page_links(page: pymupdf.Page) -> list[PageLink]:
     return links
 
 
+def preview_area(page: pymupdf.Page, top: float, width: float = 460.0, height: float = 190.0) -> pymupdf.Rect:
+    """Zona visible de la página que enseña la vista previa de un enlace que lleva a la altura `top`.
+
+    Empieza un poco por encima del destino y, a lo ancho, en el margen del texto que hay ahí (la cita o el
+    título al que se va), para que se lea desde el principio de la línea; sin texto, centrada."""
+    from .text import page_words
+
+    rect = page.rect
+    width, height = min(width, rect.width), min(height, rect.height)
+    y0 = max(0.0, min(float(top) - 14, rect.height - height))
+    lefts = [word.rect.x0 for word in page_words(page) if word.rect.y1 > y0 + 14 and word.rect.y0 < y0 + height]
+    x0 = min(lefts) - 14 if lefts else (rect.width - width) / 2
+    x0 = max(0.0, min(x0, rect.width - width))
+    return pymupdf.Rect(x0, y0, x0 + width, y0 + height)
+
+
 def page_text(page: pymupdf.Page, clip: pymupdf.Rect | None = None) -> str:
     """Texto de la página o de una zona visible."""
     if clip is not None:
