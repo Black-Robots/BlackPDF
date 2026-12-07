@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QLocale, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, QLocale, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
 
@@ -76,7 +76,7 @@ class ChoiceCards(QWidget):
 
 class CompressDialog(_SingleSourceDialog):
     icon_name = "shrink"
-    output_suffix = "comprimido"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "comprimido")
 
     def title(self):
         return self.tr("Comprimir PDF")
@@ -118,7 +118,7 @@ class CompressDialog(_SingleSourceDialog):
 class PdfToImagesDialog(_SingleSourceDialog):
     icon_name = "image"
     output_mode = "folder"
-    output_suffix = "imagenes"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "imagenes")
 
     def title(self):
         return self.tr("PDF a imagen")
@@ -189,7 +189,7 @@ class PdfToImagesDialog(_SingleSourceDialog):
 class ExtractImagesDialog(_SingleSourceDialog):
     icon_name = "image-down"
     output_mode = "folder"
-    output_suffix = "imagenes"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "imagenes")
 
     def title(self):
         return self.tr("Extraer imágenes")
@@ -260,7 +260,7 @@ def spreadsheet_filter(fmt: str) -> str:
 
 class TablesDialog(SystemOpenMixin, _SingleSourceDialog):
     icon_name = "sheet"
-    output_suffix = "tablas"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "tablas")
 
     def title(self):
         return self.tr("Tablas a Excel")
@@ -436,7 +436,7 @@ def word_filter() -> str:
 
 class ImagesToPdfDialog(ToolDialog):
     icon_name = "images"
-    output_suffix = "imagenes"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "imagenes")
 
     def title(self):
         return self.tr("Imagen a PDF")

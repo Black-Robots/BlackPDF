@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QT_TRANSLATE_NOOP
 from PySide6.QtWidgets import QCheckBox, QSpinBox, QWidget
 
 from ...core.document import needs_password, open_pdf
@@ -34,7 +34,7 @@ def _page_count_label(path: str) -> str:
 
 class MergeDialog(ToolDialog):
     icon_name = "combine"
-    output_suffix = "unido"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "unido")
 
     def title(self):
         return self.tr("Unir PDF")
@@ -64,7 +64,7 @@ class MergeDialog(ToolDialog):
         files = self.files.files()
         if files:
             first = Path(files[0])
-            self.output.suggest(str(unique_path(first.parent / f"{first.stem}_{self.output_suffix}.pdf")))
+            self.output.suggest(str(unique_path(first.parent / f"{first.stem}_{self.suffix_text()}.pdf")))
         self.refresh()
 
     def is_ready(self):
@@ -148,7 +148,7 @@ class _SingleSourceDialog(ToolDialog):
 class SplitDialog(_SingleSourceDialog):
     icon_name = "scissors"
     output_mode = "folder"
-    output_suffix = "partes"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "partes")
 
     def title(self):
         return self.tr("Dividir PDF")
@@ -211,7 +211,7 @@ class SplitDialog(_SingleSourceDialog):
 
 class AlternateDialog(_SingleSourceDialog):
     icon_name = "shuffle"
-    output_suffix = "alternado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "alternado")
 
     def title(self):
         return self.tr("Alternar páginas")
@@ -257,7 +257,7 @@ class AlternateDialog(_SingleSourceDialog):
 
 class ExtractDialog(_SingleSourceDialog):
     icon_name = "file-output"
-    output_suffix = "extracto"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "extracto")
 
     def title(self):
         return self.tr("Extraer páginas")
@@ -357,7 +357,7 @@ class ExtractDialog(_SingleSourceDialog):
 
 class RotateDialog(_SingleSourceDialog):
     icon_name = "rotate-cw"
-    output_suffix = "girado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "girado")
 
     def title(self):
         return self.tr("Rotar PDF")

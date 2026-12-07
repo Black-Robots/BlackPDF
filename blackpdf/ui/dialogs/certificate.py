@@ -91,7 +91,7 @@ REASONS = (
 
 class CertificateSignDialog(_PreviewDialog):
     icon_name = "shield-check"
-    output_suffix = "firmado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "firmado")
 
     def title(self):
         return self.tr("Firma digital")

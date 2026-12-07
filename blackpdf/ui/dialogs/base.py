@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pymupdf
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, QTimer, Signal
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtWidgets import (
     QDialog,
@@ -327,7 +327,12 @@ class ToolDialog(QDialog):
 
     icon_name = "file-text"
     output_mode = "save"
-    output_suffix = "resultado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "resultado")
+    """Lo que se añade al nombre del archivo para proponer el del resultado («informe_comprimido.pdf»)."""
+
+    def suffix_text(self) -> str:
+        """Ese sufijo en el idioma de la interfaz: «compressed», «comprimido»... (sin acentos ni espacios)."""
+        return QCoreApplication.translate("OutputSuffix", self.output_suffix)
 
     def __init__(self, parent=None, context: SourceContext | None = None, preset: dict | None = None):
         super().__init__(parent)
@@ -474,11 +479,11 @@ class ToolDialog(QDialog):
         return field_block(title, widget, hint)
 
     def default_output(self, source: SourcePicker, suffix: str | None = None, extension: str = ".pdf") -> str:
-        name = f"{source.stem()}_{suffix or self.output_suffix}{extension}"
+        name = f"{source.stem()}_{suffix or self.suffix_text()}{extension}"
         return str(unique_path(source.folder() / name))
 
     def default_folder(self, source: SourcePicker, suffix: str | None = None) -> str:
-        return str(source.folder() / f"{source.stem()}_{suffix or self.output_suffix}")
+        return str(source.folder() / f"{source.stem()}_{suffix or self.suffix_text()}")
 
     def absolute_path(self, path: str, source_paths: list[str] = ()) -> str:
         """Lo escrito a mano: «~» es la carpeta personal y un nombre sin carpeta va junto al original (no a la

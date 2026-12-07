@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QDate, QLocale, QPoint, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QDate, QLocale, QPoint, QPointF, QRectF, QSize, Qt, QT_TRANSLATE_NOOP, Signal
 from PySide6.QtGui import QColor, QImageReader, QPainter, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -335,7 +335,7 @@ def _readable_cached(path: str, _mtime: int, _size: int) -> bool:
 
 class WatermarkDialog(_PreviewDialog):
     icon_name = "stamp"
-    output_suffix = "marca_agua"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "marca_agua")
 
     def title(self):
         return self.tr("Marca de agua")
@@ -485,7 +485,7 @@ class PageNumbersForm(QWidget):
 
 class PageNumbersDialog(_PreviewDialog):
     icon_name = "hash"
-    output_suffix = "numerado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "numerado")
 
     def title(self):
         return self.tr("Números de página")
@@ -550,7 +550,7 @@ class PageNumbersDialog(_PreviewDialog):
 
 class CropDialog(_PreviewDialog):
     icon_name = "crop"
-    output_suffix = "recortado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "recortado")
 
     def title(self):
         return self.tr("Recortar márgenes")
@@ -651,7 +651,7 @@ class CropDialog(_PreviewDialog):
 
 class ResizeDialog(_PreviewDialog):
     icon_name = "scaling"
-    output_suffix = "redimensionado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "redimensionado")
 
     def title(self):
         return self.tr("Cambiar tamaño de página")
@@ -701,7 +701,7 @@ class ResizeDialog(_PreviewDialog):
 
 class FlattenDialog(_SingleSourceDialog):
     icon_name = "layers"
-    output_suffix = "aplanado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "aplanado")
 
     def title(self):
         return self.tr("Aplanar PDF")
@@ -971,7 +971,7 @@ class HeaderFooterDialog(PageNumbersDialog):
     """El mismo formulario que el panel en directo, para un archivo que no está abierto."""
 
     icon_name = "file-type"
-    output_suffix = "encabezado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "encabezado")
 
     def title(self):
         return self.tr("Encabezado y pie de página")
@@ -1139,7 +1139,7 @@ class BatesDialog(ToolDialog):
 
     icon_name = "file-stack"
     output_mode = "folder"
-    output_suffix = "bates"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "bates")
 
     def title(self):
         return self.tr("Numeración Bates")

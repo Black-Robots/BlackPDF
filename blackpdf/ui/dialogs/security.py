@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QT_TRANSLATE_NOOP, QTimer
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLineEdit, QProgressBar, QWidget
 
 from ...core.errors import BlackPdfError
@@ -58,7 +58,7 @@ class PasswordField(QWidget):
 
 class ProtectDialog(_SingleSourceDialog):
     icon_name = "lock"
-    output_suffix = "protegido"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "protegido")
 
     def title(self):
         return self.tr("Proteger PDF")
@@ -170,7 +170,7 @@ class ProtectDialog(_SingleSourceDialog):
 
 class UnlockDialog(_SingleSourceDialog):
     icon_name = "lock-open"
-    output_suffix = "desbloqueado"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "desbloqueado")
 
     def title(self):
         return self.tr("Desbloquear PDF")
@@ -218,7 +218,7 @@ class CleanDialog(_SingleSourceDialog):
     """Limpiar datos ocultos antes de compartir el documento."""
 
     icon_name = "eye-off"
-    output_suffix = "limpio"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "limpio")
 
     def title(self):
         return self.tr("Limpiar datos ocultos")

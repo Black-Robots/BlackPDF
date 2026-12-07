@@ -49,7 +49,7 @@ def language_combo() -> QComboBox:
 
 class OcrDialog(_SingleSourceDialog):
     icon_name = "scan-text"
-    output_suffix = "ocr"
+    output_suffix = QT_TRANSLATE_NOOP("OutputSuffix", "ocr")
 
     def title(self):
         return self.tr("Reconocer texto (OCR)")

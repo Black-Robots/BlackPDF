@@ -6230,3 +6230,26 @@ def test_unsaved_changes_survive_an_unexpected_close(qapp, window, tmp_path, mon
     pump(qapp, 0.2)
     assert core_recovery.entries(later.folder) == []
     tab.document._modified = False
+
+
+def test_suggested_output_name_follows_the_interface_language(qapp):
+    """El sufijo del nombre propuesto («_comprimido») sale en el idioma de la interfaz, no siempre en español."""
+    from PySide6.QtCore import QTranslator
+
+    from blackpdf.ui import theme
+    from blackpdf.ui.dialogs.convert import CompressDialog
+    from blackpdf.ui.dialogs.organize import MergeDialog
+
+    dialog = CompressDialog()
+    try:
+        assert dialog.suffix_text() == "comprimido" and MergeDialog.output_suffix == "unido"
+        translator = QTranslator()
+        assert translator.load(str(theme.RESOURCES / "i18n" / "blackpdf_en.qm"))
+        qapp.installTranslator(translator)
+        try:
+            assert dialog.suffix_text() == "compressed"
+        finally:
+            qapp.removeTranslator(translator)
+        assert dialog.suffix_text() == "comprimido"
+    finally:
+        dialog.deleteLater()

@@ -5967,6 +5967,116 @@ Adicione um marcador para voltar a uma página com um clique.</translation>
         </message>
     </context>
     <context>
+        <name>OutputSuffix</name>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/base.py" line="330" />
+            <source>resultado</source>
+            <translation>resultado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/certificate.py" line="94" />
+            <source>firmado</source>
+            <translation>assinado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="79" />
+            <source>comprimido</source>
+            <translation>comprimido</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="121" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="192" />
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="439" />
+            <source>imagenes</source>
+            <translation>imagens</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/convert.py" line="263" />
+            <source>tablas</source>
+            <translation>tabelas</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/edit.py" line="338" />
+            <source>marca_agua</source>
+            <translation>marca_dagua</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/edit.py" line="488" />
+            <source>numerado</source>
+            <translation>numerado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/edit.py" line="553" />
+            <source>recortado</source>
+            <translation>recortado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/edit.py" line="654" />
+            <source>redimensionado</source>
+            <translation>redimensionado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/edit.py" line="704" />
+            <source>aplanado</source>
+            <translation>achatado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/edit.py" line="974" />
+            <source>encabezado</source>
+            <translation>cabecalho</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/edit.py" line="1142" />
+            <source>bates</source>
+            <translation>bates</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/ocr.py" line="52" />
+            <source>ocr</source>
+            <translation>ocr</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/organize.py" line="37" />
+            <source>unido</source>
+            <translation>unido</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/organize.py" line="151" />
+            <source>partes</source>
+            <translation>partes</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/organize.py" line="214" />
+            <source>alternado</source>
+            <translation>alternado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/organize.py" line="260" />
+            <source>extracto</source>
+            <translation>extrato</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/organize.py" line="360" />
+            <source>girado</source>
+            <translation>girado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/security.py" line="61" />
+            <source>protegido</source>
+            <translation>protegido</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/security.py" line="173" />
+            <source>desbloqueado</source>
+            <translation>desbloqueado</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/dialogs/security.py" line="221" />
+            <source>limpio</source>
+            <translation>limpo</translation>
+        </message>
+    </context>
+    <context>
         <name>PageLabelsDialog</name>
         <message>
             <location filename="../blackpdf/ui/dialogs/page_labels.py" line="28" />
@@ -6218,7 +6328,7 @@ Adicione um marcador para voltar a uma página com um clique.</translation>
     <context>
         <name>PagePreview</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="655" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="660" />
             <source>Vista previa</source>
             <translation>Pré-visualização</translation>
         </message>
@@ -8191,74 +8301,74 @@ Abri-la para continuar de onde você parou?</translation>
     <context>
         <name>ToolDialog</name>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="387" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="392" />
             <source>Mostrar en carpeta</source>
             <translation>Mostrar na pasta</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="390" />
-            <location filename="../blackpdf/ui/dialogs/base.py" line="575" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="395" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="580" />
             <source>Abrir en BlackPDF</source>
             <translation>Abrir no BlackPDF</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="393" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="398" />
             <source>Cancelar</source>
             <translation>Cancelar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="430" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="435" />
             <source>Procesar</source>
             <translation>Processar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="444" />
-            <location filename="../blackpdf/ui/dialogs/base.py" line="445" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="449" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="450" />
             <source>Listo</source>
             <translation>Pronto</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="444" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="449" />
             <source>Se ha guardado «{0}».</source>
             <translation>“{0}” foi salvo.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="445" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="450" />
             <source>Se han creado {0} archivos en «{1}».</source>
             <translation>Foram criados {0} arquivos em “{1}”.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="495" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="500" />
             <source>Elige dónde guardar el resultado.</source>
             <translation>Escolha onde salvar o resultado.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="503" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="508" />
             <source>Elige un nombre distinto al del archivo original para no sobrescribirlo.</source>
             <translation>Escolha um nome diferente do arquivo original para não sobrescrevê-lo.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="509" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="514" />
             <source>Elige la carpeta de destino.</source>
             <translation>Escolha a pasta de destino.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="537" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="542" />
             <source>Procesando...</source>
             <translation>Processando...</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="569" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="574" />
             <source>Hecho</source>
             <translation>Concluído</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="575" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="580" />
             <source>Abrir {0} archivos</source>
             <translation>Abrir {0} arquivos</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/dialogs/base.py" line="589" />
+            <location filename="../blackpdf/ui/dialogs/base.py" line="594" />
             <source>Operación cancelada.</source>
             <translation>Operação cancelada.</translation>
         </message>
