@@ -595,3 +595,112 @@ def test_compatible_addresses_and_odd_ids(chat_server):
     before = len(assistant.messages)
     assert assistant.step(lambda _t: None, lambda: False).stop == "end"
     assert len(assistant.messages) == before, "una respuesta vacía no se guarda"
+
+
+def test_claude_through_the_real_sdk_against_a_local_server():
+    """La conversación entera con la librería de verdad (su cliente, su streaming) contra un servidor local:
+    lo que se manda es lo que espera la API de Mensajes y lo que llega en streaming se entiende."""
+    import anthropic
+
+    received = []
+
+    def sse(events) -> bytes:
+        return "".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events).encode()
+
+    def start(model):
+        return {"type": "message_start", "message": {
+            "id": "msg_1", "type": "message", "role": "assistant", "model": model, "content": [],
+            "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 25, "output_tokens": 1}}}
+
+    first = [
+        start("claude-opus-5-5"),
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Voy a "}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "marcarlo."}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "content_block_start", "index": 1,
+         "content_block": {"type": "tool_use", "id": "toolu_1", "name": "draw_check", "input": {}}},
+        {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": '{"page": 1, "x": 100, '}},
+        {"type": "content_block_delta", "index": 1, "delta": {"type": "input_json_delta", "partial_json": '"y": 120}'}},
+        {"type": "content_block_stop", "index": 1},
+        {"type": "content_block_start", "index": 2,
+         "content_block": {"type": "tool_use", "id": "toolu_2", "name": "view_page", "input": {}}},
+        {"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": '{"page": 1}'}},
+        {"type": "content_block_stop", "index": 2},
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None}, "usage": {"output_tokens": 40}},
+        {"type": "message_stop"},
+    ]
+    second = [
+        start("claude-opus-5-5"),
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hecho."}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 5}},
+        {"type": "message_stop"},
+    ]
+    replies = [first, second]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            received.append({"path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
+            data = sse(replies.pop(0))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = anthropic.Anthropic(api_key="sk-ant-prueba", base_url=f"http://127.0.0.1:{server.server_port}",
+                                     max_retries=0)
+        assistant = ClaudeAssistant("", "claude-opus-5-5", "high", client=client)
+        assistant.add_user("Pon un tic en la primera respuesta")
+        heard = []
+        reply = assistant.step(heard.append, lambda: False)
+        assert "".join(heard) == "Voy a marcarlo." == reply.text and reply.stop == "tools"
+        assert [(c.id, c.name, c.arguments) for c in reply.calls] == [
+            ("toolu_1", "draw_check", {"page": 1, "x": 100, "y": 120}), ("toolu_2", "view_page", {"page": 1})]
+        assert reply.output_tokens == 40 and reply.input_tokens == 25
+
+        sent = received[0]
+        assert sent["path"].startswith("/v1/messages"), sent["path"]
+        assert "sk-ant-prueba" in (sent["headers"].get("x-api-key", "") + sent["headers"].get("authorization", "")), sent["headers"]
+        assert FALLBACK_BETA in sent["headers"]["anthropic-beta"]
+        body = sent["body"]
+        assert body["model"] == "claude-opus-5-5" and body["stream"] is True and body["max_tokens"] == 64000
+        assert body["fallbacks"] == "default" and body["output_config"] == {"effort": "high"}
+        assert body["cache_control"] == {"type": "ephemeral"} and body["system"] == SYSTEM_PROMPT
+        assert "thinking" not in body and "tool_choice" not in body and "temperature" not in body
+        assert [tool["name"] for tool in body["tools"]] == [tool.name for tool in tools.TOOLS]
+        assert all(tool["eager_input_streaming"] is True for tool in body["tools"])
+        assert body["messages"] == [{"role": "user", "content": "Pon un tic en la primera respuesta"}]
+
+        # Las herramientas se ejecutan de verdad y su resultado (con la imagen de la página) vuelve al modelo.
+        doc = build_pdf(1)
+        outcomes = []
+        for call in reply.calls:
+            result = run_tool(doc, call.name, call.arguments)
+            outcomes.append(ToolOutcome(call, result.text, image=result.image))
+        assistant.add_results(outcomes)
+        final = assistant.step(heard.append, lambda: False)
+        assert final.stop == "end" and final.text == "Hecho." and doc[0].first_annot is not None
+
+        history = received[1]["body"]["messages"]
+        assert [message["role"] for message in history] == ["user", "assistant", "user"]
+        echoed = history[1]["content"]
+        assert [block["type"] for block in echoed] == ["text", "tool_use", "tool_use"]
+        assert echoed[1]["input"] == {"page": 1, "x": 100, "y": 120} and echoed[1]["id"] == "toolu_1"
+        results = history[2]["content"]
+        assert [block["tool_use_id"] for block in results] == ["toolu_1", "toolu_2"]
+        image = results[1]["content"][0]
+        assert image["type"] == "image" and image["source"]["media_type"] == "image/jpeg"
+        assert len(image["source"]["data"]) > 1000
+    finally:
+        server.shutdown()
+        server.server_close()
