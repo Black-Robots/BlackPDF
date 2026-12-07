@@ -113,3 +113,17 @@ algo nuevo que haya costado, añádelo aquí en una línea.
 - Los sombreados salen como imagen a la escala de `matrix` (con la identidad, a 72 ppp).
 - QtSvg no sirve para pintarlo: ignora `clip-path` y `mix-blend-mode`, y su motor PDF traza cada relleno con
   un lápiz `NoBrush` de 1 unidad (glifos engordados).
+
+## Contenido de la página (edición de texto e imágenes, `core/content_*.py`)
+- `page.get_links()` lanza `IndexError` después de `apply_redactions` si la página tiene dos enlaces o más:
+  léelos antes y repónlos después.
+- `doc.tobytes(garbage=3)` (o 4) renumera los objetos **del documento vivo**, no solo los de la copia: los
+  números guardados antes dejan de valer. Para una copia que no toque nada, `garbage=0` o `core.document.snapshot`.
+- `doc.copy_page` no duplica nada: la copia apunta al mismo objeto de contenido. Editar una edita las dos.
+- `doc.subset_fonts()` deja en el `/ToUnicode` las letras de los glifos que ha quitado: que una letra salga en
+  la tabla no quiere decir que la fuente pueda dibujarla. Compruébalo pintándola.
+- En el texto estructurado (`rawdict`), la segunda letra de una ligadura sale colocada en el origen del glifo
+  siguiente.
+- Una fuente Type0 se llama como el `/BaseFont` de su descendiente, no como el suyo.
+- `pymupdf.Font(fontbuffer=doc.extract_font(xref)[-1])` no sirve con los subconjuntos de LibreOffice
+  (`has_glyph` devuelve 0 para todo): se escribe con el objeto de fuente del documento y sus propios códigos.
