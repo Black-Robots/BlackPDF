@@ -89,7 +89,16 @@ def _readable(text: str) -> str:
 
 def _page_attachments(doc: pymupdf.Document) -> list[Attachment]:
     items = []
-    for page in doc:
+    for number in range(doc.page_count):
+        # Sin cargar la página: la lista de anotaciones dice si hay algún adjunto. Cargarlas todas (3.000 páginas,
+        # tras cada edición, para el número del clip) eran 27 ms; así, 4.
+        try:
+            kinds = [kind for _xref, kind, _name in doc.page_annot_xrefs(number)]
+        except Exception:
+            kinds = None  # una lista de anotaciones rara: se mira la página, como siempre
+        if kinds is not None and pymupdf.PDF_ANNOT_FILE_ATTACHMENT not in kinds:
+            continue
+        page = doc[number]
         for annot in page.annots(types=[pymupdf.PDF_ANNOT_FILE_ATTACHMENT]):
             try:
                 info = annot.file_info

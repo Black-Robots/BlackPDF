@@ -441,6 +441,8 @@ def has_signatures(source: PdfSource) -> bool:
         try:
             if doc.get_sigflags() in (1, 3):
                 return True
+            if not doc.is_form_pdf:
+                return False  # sin formulario no hay campos de firma: no hace falta recorrer todas las páginas
             for page in doc:
                 for widget in page.widgets() or []:
                     if widget.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE and widget.is_signed:
