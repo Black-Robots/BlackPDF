@@ -471,3 +471,25 @@ def test_an_empty_branch_of_the_page_tree_is_not_a_page():
     doc = open_pdf(source.tobytes())
     assert page_labels(doc) == ["P1", "P2"] and not was_repaired(doc)
 
+
+
+@pytest.mark.parametrize("written, seen", [(45, 90), (100, 90), (135, 180), (30, 0), (315, 0), (225, 270)])
+def test_a_rotation_that_is_not_a_right_angle_is_read_as_it_is_drawn(written, seen):
+    """/Rotate 45: MuPDF pinta la página girada 90 y PyMuPDF decía 0; lo que se ponía encima caía en otro sitio."""
+    from blackpdf.core import annotations
+
+    doc = pymupdf.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((72, 100), "arriba", fontsize=20)
+    doc.xref_set_key(page.xref, "Rotate", str(written))
+    opened = open_pdf(doc.tobytes())
+    page = opened[0]
+    assert page.rotation == seen
+    assert (page.rect.width, page.rect.height) == ((800, 600) if seen in (90, 270) else (600, 800))
+    # Una marca puesta donde se ve la palabra queda justo sobre ella.
+    word = pymupdf.Rect(page.get_text("words")[0][:4]) * page.rotation_matrix
+    annotations.add_shape(page, "rect", word.tl, word.br, color=(1, 0, 0))
+    marked = annotations.list_annotations(page)[0].rect
+    assert tuple(marked) == pytest.approx(tuple(word), abs=2)
+    pix = page.get_pixmap()
+    assert (pix.width, pix.height) == (round(page.rect.width), round(page.rect.height))

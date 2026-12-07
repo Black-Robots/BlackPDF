@@ -189,6 +189,12 @@ def _walk_page_tree(doc: pymupdf.Document, repair: bool) -> int:
             if number:
                 seen.add(number)
             frame[2] += 1
+            turn = mupdf.pdf_dict_gets(kid, "Rotate")
+            if not mupdf.pdf_is_null(turn) and mupdf.pdf_to_int(turn) % 90:
+                # Un giro que no es múltiplo de 90 (45, 100...): MuPDF lo pinta redondeado al más cercano, pero
+                # PyMuPDF dice que la página no está girada, y todo lo que se le pone encima (anotaciones,
+                # recortes, marcas de búsqueda) caía en otro sitio. Se deja escrito el giro que de verdad se ve.
+                mupdf.pdf_dict_puts(kid, "Rotate", mupdf.pdf_new_int((mupdf.pdf_to_int(turn) + 45) // 90 * 90 % 360))
             below = mupdf.pdf_dict_gets(kid, "Kids")
             if mupdf.pdf_is_array(below):
                 frames.append([kid, below, 0, 0])
