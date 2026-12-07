@@ -266,3 +266,14 @@ def test_asking_whether_a_locked_pdf_is_signed_does_not_fail(tmp_path):
     build_pdf(1).save(locked, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="abrir", owner_pw="dueño")
     assert has_signatures(locked) is False
     assert has_signatures(locked.read_bytes()) is False
+    # Y con el documento ya abierto con su contraseña, mirarlo no lo estropea: preguntarle `needs_pass` a uno
+    # autenticado lo deja sin poder descifrar (el texto salía vacío y lo guardado, ilegible).
+    doc = open_pdf(locked, "abrir")
+    assert has_signatures(doc) is False
+    assert "P1" in doc[0].get_text()
+
+
+def test_something_that_is_not_a_pdf_has_no_signatures(tmp_path):
+    note = tmp_path / "notas.pdf"
+    note.write_text("esto no es un PDF")
+    assert has_signatures(note) is False and has_signatures(b"") is False

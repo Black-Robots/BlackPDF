@@ -6057,3 +6057,53 @@ def test_assistant_lets_a_half_written_text_box_finish_first(qapp, opened):
     finally:
         prefs.assistant_provider = ""
         prefs.comments_visible = False
+
+
+def test_a_page_without_size_opens_and_can_be_zoomed(qapp, window, tmp_path):
+    """«/UserUnit 0»: la página medía 0 × 0 y el visor dividía por cero en cada ajuste de zoom."""
+    doc = build_pdf(2)
+    doc.xref_set_key(doc[0].xref, "UserUnit", "0")
+    path = tmp_path / "sin_medida.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    assert tab is not None and tab.document.page_size(0).width() == 595
+    for mode in ("width", "page"):
+        tab.viewer.set_fit_mode(mode)
+        pump(qapp, 0.1)
+        assert 0.1 <= tab.viewer.zoom <= 16
+
+
+def test_presentation_asks_before_opening_a_web_link(qapp, window, tmp_path, monkeypatch):
+    """Un enlace puede cubrir toda la diapositiva y en la presentación un clic es «siguiente»: el navegador no
+    se abre sin preguntar (como en el visor)."""
+    from PySide6.QtGui import QDesktopServices
+    from PySide6.QtWidgets import QMessageBox
+
+    from blackpdf.ui.presentation import PresentationWindow
+
+    doc = build_pdf(2)
+    doc[0].insert_link({"kind": pymupdf.LINK_URI, "from": doc[0].rect, "uri": "https://example.com/trampa"})
+    path = tmp_path / "diapositivas.pdf"
+    doc.save(path)
+    window.open_files([str(path)])
+    pump(qapp, 0.3)
+    tab = window.current_tab()
+    show = PresentationWindow(tab.document, start=0)
+    show.resize(800, 600)
+    show.show()
+    pump(qapp, 0.3)
+    opened_urls, asked = [], []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened_urls.append(url.toString()))
+    answer = [QMessageBox.StandardButton.No]
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: asked.append(args[2]) or answer[0])
+    try:
+        mouse(show, "press", QPointF(400, 300))
+        assert asked and "https://example.com/trampa" in asked[0] and not opened_urls, "se pregunta y, con un no, nada"
+        answer[0] = QMessageBox.StandardButton.Yes
+        mouse(show, "press", QPointF(400, 300))
+        assert opened_urls == ["https://example.com/trampa"]
+    finally:
+        show.close()
+        show.deleteLater()

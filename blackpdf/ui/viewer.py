@@ -463,7 +463,7 @@ class PdfViewer(QAbstractScrollArea):
         # El ancho de las páginas normales del documento: una sola página apaisada o un plano no dejan
         # diminutas todas las demás (esas se desplazan a los lados, como en Acrobat).
         widths = sorted(size.width() for size in sizes)
-        widest = widths[len(widths) // 2]
+        widest = max(widths[len(widths) // 2], 1.0)  # ninguna página mide 0, pero dividir por ella pararía el visor
         avail_w = max(50, self.viewport().width() - 2 * MARGIN - (0 if self.verticalScrollBar().isVisible() else 12))
         avail_h = max(50, self.viewport().height() - 2 * MARGIN - self._top_inset)
         pages = 1

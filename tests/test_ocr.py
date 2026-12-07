@@ -55,3 +55,17 @@ def test_ocr_does_not_burn_notes_into_the_scan(tmp_path):
     page = pymupdf.open(output)[0]
     pix = page.get_pixmap(clip=pymupdf.Rect(365, 145, 395, 175), annots=False)
     assert sum(1 for value in pix.samples[::3] if value < 200) == 0, "el icono de la nota no queda en la imagen"
+
+
+@pytest.mark.skipif(not ocr_available(), reason="sin datos de idioma de Tesseract")
+def test_a_page_too_big_for_the_resolution_is_a_clear_error(tmp_path):
+    """Un plano de 5 m a 100 ppp son 20 000 × 20 000 píxeles: MuPDF se niega y antes salía su error en crudo."""
+    from blackpdf.core.errors import ImageTooLargeError
+
+    doc = pymupdf.open()
+    doc.new_page(width=14400, height=14400)
+    source = tmp_path / "plano.pdf"
+    doc.save(source)
+    with pytest.raises(ImageTooLargeError) as error:
+        ocr_pdf(source, tmp_path / "ocr.pdf", dpi=100, skip_text_pages=False)
+    assert error.value.params == {"page": 1, "dpi": 100}

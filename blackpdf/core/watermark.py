@@ -142,6 +142,9 @@ def _anchor_rect(page_rect: pymupdf.Rect, w: float, h: float, position: str, mar
     return pymupdf.Rect(x, y, x + w, y + h)
 
 
+MAX_TILES_PER_SIDE = 40
+
+
 def _placements(page: pymupdf.Page, stamp_rect: pymupdf.Rect, options: WatermarkOptions) -> list[pymupdf.Rect]:
     page_rect = page.rect
     if options.image_path and not options.text.strip():
@@ -157,6 +160,10 @@ def _placements(page: pymupdf.Page, stamp_rect: pymupdf.Rect, options: Watermark
         margin = min(options.margin, max(0.0, (page_rect.width - bw) / 2), max(0.0, (page_rect.height - bh) / 2))
         return [_anchor_rect(page_rect, bw, bh, options.position, margin)]
     step_x, step_y = bw * options.tile_gap, bh * options.tile_gap
+    # En una página enorme (un plano de 5 m) serían decenas de miles de marcas diminutas y minutos de espera:
+    # se agrandan para que no pasen de MAX_TILES_PER_SIDE por lado.
+    grow = max(1.0, page_rect.width / step_x / MAX_TILES_PER_SIDE, page_rect.height / step_y / MAX_TILES_PER_SIDE)
+    bw, bh, step_x, step_y = bw * grow, bh * grow, step_x * grow, step_y * grow
     rects = []
     columns = max(1, math.ceil(page_rect.width / step_x) + 1)
     rows = max(1, math.ceil(page_rect.height / step_y) + 1)

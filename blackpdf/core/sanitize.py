@@ -71,7 +71,7 @@ def inspect(doc: pymupdf.Document) -> Findings:
             elif kind in _COMMENT_TYPES and kind != pymupdf.PDF_ANNOT_POPUP:
                 found.comments += 1
         found.links += len(page.get_links())
-        found.form_fields += sum(1 for _ in page.widgets())
+        found.form_fields += sum(1 for _x, kind, _n in page.annot_xrefs() if kind == pymupdf.PDF_ANNOT_WIDGET)
     return found
 
 

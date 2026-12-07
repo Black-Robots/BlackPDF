@@ -61,3 +61,41 @@ def test_cancelling_removes_only_its_own_half_written_files(tmp_path):
     assert out in job._output_folders() and tmp_path in job._output_folders()
     assert remove_temporaries(job._output_folders(), 1234) == 1
     assert not mine.exists() and other.exists() and keep.exists()
+
+
+def test_a_worker_that_dies_leaves_no_half_written_file(tmp_path):
+    """El subproceso muere a medio trabajo (sin memoria, una caída de MuPDF): la interfaz recibe «crash» y el
+    temporal que estaba escribiendo no se queda en la carpeta del usuario (antes solo se limpiaba al cancelar)."""
+    import pymupdf
+
+    from blackpdf.core.files import temp_prefix
+
+    source = tmp_path / "largo.pdf"
+    doc = pymupdf.open()
+    for _ in range(300):
+        doc.new_page()
+    doc.save(source)
+    out = tmp_path / "imagenes"
+    out.mkdir()
+    job = ProcessJob("blackpdf.core.images:pdf_to_images", (str(source), str(out)), {"dpi": 600})
+    job.start()
+    try:
+        message = None
+        for _ in range(600):  # hasta que haya empezado a trabajar
+            message = job.next_message(0.1)
+            if message is not None:
+                break
+        assert message is not None and message.kind == "progress"
+        half_written = out / f"{temp_prefix(job._process.pid)}a_medias.pdf"
+        half_written.write_bytes(b"%PDF a medias")
+        job._process.kill()
+        kinds = []
+        for _ in range(600):
+            message = job.next_message(0.1)
+            if message is not None and message.kind != "progress":
+                kinds.append(message.kind)
+                break
+        assert kinds == ["crash"]
+        assert not half_written.exists()
+    finally:
+        job.close()

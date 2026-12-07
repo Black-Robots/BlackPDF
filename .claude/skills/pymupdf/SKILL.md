@@ -97,6 +97,8 @@ algo nuevo que haya costado, añádelo aquí en una línea.
   False): el cifrado se ve en `doc.metadata["encryption"]`.
 - `doc.save()` sin `encryption` guarda SIN cifrar aunque el original lo estuviera: para conservar sus dos
   contraseñas y permisos, `encryption=pymupdf.PDF_ENCRYPT_KEEP` (lo hace `save_pdf` vía `kept_protection`).
+- `doc.needs_pass` en un documento YA autenticado hace que MuPDF pruebe la contraseña vacía y lo deja sin poder
+  descifrar: el texto sale vacío y lo que se guarde, ilegible. Solo se pregunta antes de `authenticate`.
 - PyMuPDF es monohilo: nada de usarlo desde hilos. Lo largo va en un subproceso con
   `tasks.start("blackpdf.core.modulo:funcion", ...)`.
 - pyHanko marca como «OTHER» cualquier anotación añadida tras firmar; BlackPDF decide si solo son

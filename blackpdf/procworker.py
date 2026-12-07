@@ -96,6 +96,9 @@ class ProcessJob:
                     item = self._channel.get(timeout=0.5)
                 except queue_module.Empty:
                     code = self._process.exitcode
+                    # Murió sin avisar (sin memoria, una caída de MuPDF): si estaba guardando, su temporal a medias
+                    # no se queda en la carpeta del usuario.
+                    remove_temporaries(self._output_folders(), self._process.pid)
                     return Message("crash", f"el proceso terminó inesperadamente (código {code})")
             else:
                 return None

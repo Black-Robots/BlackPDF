@@ -340,3 +340,16 @@ def test_duplicating_a_page_ignores_annotation_entries_that_are_not_annotations(
     assert duplicate_pages(doc, [0]) == [1]
     assert page_labels(doc) == ["P1", "P1", "P2"]
     assert [len(list(page.annots())) for page in doc] == [1, 1, 0]
+
+
+def test_a_page_whose_contents_point_nowhere_can_be_duplicated_and_resized(tmp_path):
+    """/Contents con una referencia a un objeto que no existe: la página se ve en blanco, pero ni se podía
+    duplicar ni redimensionar («object is not a stream»)."""
+    from blackpdf.core.geometry import resize_document
+
+    doc = build_pdf(2)
+    doc.xref_set_key(doc[0].xref, "Contents", "999 0 R")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    assert page_labels(resize_document(doc, "A4")) == ["", "P2"]
+    assert duplicate_pages(doc, [0]) == [1]
+    assert page_labels(doc) == ["", "", "P2"]

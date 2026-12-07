@@ -14,7 +14,7 @@ import pymupdf
 
 from .comments import hidden_comments
 from .document import PdfSource, insert_pages, keep_protection, open_pdf, save_pdf
-from .errors import InvalidOptionError, OcrUnavailableError
+from .errors import ImageTooLargeError, InvalidOptionError, OcrUnavailableError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
 
@@ -103,8 +103,11 @@ def ocr_pdf(
             if index not in selected or (skip_text_pages and page_has_text(page)):
                 insert_pages(out, doc, from_page=index, to_page=index)
                 continue
-            with hidden_comments(page):  # los iconos de las notas no son parte de lo escaneado
-                pix = page.get_pixmap(dpi=dpi, alpha=False, annots=True)
+            try:
+                with hidden_comments(page):  # los iconos de las notas no son parte de lo escaneado
+                    pix = page.get_pixmap(dpi=dpi, alpha=False, annots=True)
+            except (pymupdf.mupdf.FzErrorLimit, MemoryError) as exc:
+                raise ImageTooLargeError(str(exc), page=index + 1, dpi=dpi) from exc
             ocr_doc = pymupdf.open("pdf", pix.pdfocr_tobytes(compress=True, language=language, tessdata=tessdata))
             try:
                 new_page = out.new_page(width=page.rect.width, height=page.rect.height)

@@ -77,3 +77,19 @@ def test_clean_leaves_no_traces_of_attachments_or_scripts(tmp_path):
     assert [w.field_name for w in clean[0].widgets()] == ["importe"], "el campo se queda, sin su script"
     for xref in range(1, clean.xref_length()):
         assert "JavaScript" not in clean.xref_object(xref) and "/JS" not in clean.xref_object(xref)
+
+
+def test_inspect_counts_the_fields_of_a_form_whose_tree_loops():
+    """Cargar los campos de un formulario con /Parent en círculo lanza «cycle in resources»: se cuentan sin
+    cargarlos (y Limpiar deja de fallar al abrir su panel)."""
+    from blackpdf.core.sanitize import inspect
+
+    doc = pymupdf.open()
+    doc.new_page()
+    a, b, w = doc.get_new_xref(), doc.get_new_xref(), doc.get_new_xref()
+    doc.update_object(a, f"<</T(a)/Parent {b} 0 R>>")
+    doc.update_object(b, f"<</T(b)/Parent {a} 0 R>>")
+    doc.update_object(w, f"<</Type/Annot/Subtype/Widget/Rect[72 600 300 630]/FT/Tx/Parent {a} 0 R>>")
+    doc.xref_set_key(doc[0].xref, "Annots", f"[{w} 0 R]")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    assert inspect(doc).form_fields == 1

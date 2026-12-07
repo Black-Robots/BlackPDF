@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import tempfile
@@ -89,6 +90,10 @@ def atomic_write(path: str | os.PathLike, writer: Callable[[str], None]) -> Path
     # A través de un enlace simbólico se escribe en el archivo real: sustituir el enlace lo convertiría en una
     # copia suelta y el archivo de verdad se quedaría sin los cambios.
     path = Path(os.path.realpath(given))
+    if path.is_file() and not os.access(path, os.W_OK):
+        # Sustituir el archivo solo pide permiso en la carpeta: sin esto, «Guardar» pisaba sin avisar un archivo
+        # que su dueño había protegido contra escritura (en Windows ya fallaba al sustituirlo).
+        raise PermissionError(errno.EACCES, "archivo de solo lectura", str(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else _default_mode()
     fd, tmp_name = tempfile.mkstemp(prefix=temp_prefix(), suffix=path.suffix, dir=path.parent)

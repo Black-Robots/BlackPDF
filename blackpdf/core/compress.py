@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-from .document import PdfSource, kept_protection, open_pdf, source_size, with_deep_stack
-from .errors import WriteError
+from .document import PdfSource, kept_protection, open_pdf, source_size, was_repaired, with_deep_stack
+from .errors import BlackPdfError, WriteError
 from .files import atomic_write
 from .progress import ProgressCallback, report
 
@@ -111,7 +111,8 @@ def compress_pdf(
     data = compress_bytes(source, level, password, progress)
     if original_size and len(data) >= original_size and password is None:
         original = _original_bytes(source)
-        if original is not None:
+        # De un archivo dañado (hubo que recomponerlo para abrirlo) vale más la copia rehecha, aunque no sea menor.
+        if original is not None and not _needs_repair(original):
             data = original
     try:
         path = atomic_write(output, lambda tmp: Path(tmp).write_bytes(data))
@@ -119,6 +120,14 @@ def compress_pdf(
         raise WriteError(str(exc), path=str(output)) from exc
     report(progress, 4, 4)
     return CompressionResult(path=path, original_size=original_size, compressed_size=len(data))
+
+
+def _needs_repair(data: bytes) -> bool:
+    try:
+        with open_pdf(data) as doc:
+            return was_repaired(doc)
+    except BlackPdfError:
+        return True  # ni siquiera se abre tal cual (pide contraseña, no tiene páginas): no se devuelve
 
 
 def _original_bytes(source: PdfSource) -> bytes | None:

@@ -9,7 +9,7 @@ from blackpdf.core.compress import CompressionLevel, compress_pdf
 from blackpdf.core.errors import EmptyInputError, InvalidOptionError
 from blackpdf.core.images import images_to_pdf, pdf_to_images
 
-from .conftest import build_image
+from .conftest import build_image, build_pdf
 
 
 def _photo_pdf(path, pages=2):
@@ -171,3 +171,15 @@ def _pdf_with_image(tmp_path):
     path = tmp_path / "con_imagen.pdf"
     doc.save(path)
     return path
+
+
+def test_compressing_a_damaged_pdf_gives_back_a_sound_file(tmp_path):
+    """«Si no queda menor, se conserva el original»: de un PDF dañado, eso era devolver el mismo archivo dañado."""
+    data = build_pdf(2).tobytes().replace(b"startxref", b"startxrfe")
+    assert pymupdf.open(stream=data, filetype="pdf").is_repaired
+    source = tmp_path / "roto.pdf"
+    source.write_bytes(data)
+    output = tmp_path / "comprimido.pdf"
+    compress_pdf(source, output, CompressionLevel.LOW)
+    result = pymupdf.open(output)
+    assert not result.is_repaired and result.page_count == 2 and "P1" in result[0].get_text()

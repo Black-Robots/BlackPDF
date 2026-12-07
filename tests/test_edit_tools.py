@@ -334,3 +334,22 @@ def test_crop_works_when_the_cropbox_of_the_pdf_is_not_inside_its_mediabox(tmp_p
     assert (round(page.rect.width), round(page.rect.height)) == (280, 822)
     assert "DENTRO" in page.get_text()
     assert page.get_pixmap().samples == expected.samples, "queda a la vista la zona que se pidió"
+
+
+def test_tiled_watermark_grows_on_huge_pages_instead_of_multiplying():
+    """En un plano de 5 m el mosaico eran más de 30 000 marcas diminutas (minutos de espera): se agrandan para
+    que no pasen de 40 por lado. En una página normal no cambia nada."""
+    from blackpdf.core import watermark
+
+    options = watermark.WatermarkOptions(text="X", font_size=14, position="tile")
+    stamp = watermark.build_stamp(options)
+    doc = pymupdf.open()
+    doc.new_page()
+    doc.new_page(width=14400, height=14400)
+    normal, huge = doc[0], doc[1]
+    small = watermark._placements(normal, stamp[0].rect, options)
+    big = watermark._placements(huge, stamp[0].rect, options)
+    assert 4 < len(small) < 2500 and len(big) <= (watermark.MAX_TILES_PER_SIDE + 2) ** 2
+    assert big[0].width > small[0].width * 5, "las marcas crecen con la página"
+    side = min(huge.rect.width / big[0].width, huge.rect.height / big[0].height)
+    assert side >= watermark.MAX_TILES_PER_SIDE / 2, "y siguen siendo un mosaico, no una sola marca"

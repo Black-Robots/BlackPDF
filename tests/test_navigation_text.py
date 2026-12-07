@@ -1,4 +1,5 @@
 import pymupdf
+import pytest
 
 from blackpdf.core.files import human_size, safe_filename, unique_path, with_suffix_name
 from blackpdf.core.navigation import get_outline, initial_panel, page_links, page_text, search_page
@@ -130,3 +131,16 @@ def test_search_options_case_and_whole_word_and_snippets():
     pix.clear_with(180)
     scan.new_page().insert_image(pymupdf.Rect(0, 0, 200, 200), pixmap=pix)
     assert looks_scanned(scan)
+
+
+def test_a_page_that_cannot_be_read_does_not_look_scanned():
+    """Con el contenido de una página dañado (aquí, 100 000 estados gráficos anidados) MuPDF se niega a leerla:
+    al buscar sin resultados, la comprobación de «parece escaneado» lanzaba la excepción hasta la ventana."""
+    from blackpdf.core.navigation import looks_scanned
+
+    doc = build_pdf(1)
+    doc.update_stream(doc[0].get_contents()[0], b"q " * 100000 + b"0 0 10 10 re f")
+    doc = pymupdf.open("pdf", doc.tobytes())
+    with pytest.raises(Exception):
+        doc[0].get_text("text")
+    assert looks_scanned(doc) is False

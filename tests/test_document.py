@@ -187,15 +187,6 @@ def test_deep_stack_returns_the_value_and_raises_in_the_caller():
         with_deep_stack(lambda: 1 / 0)
 
 
-def test_saving_from_the_window_skips_the_slow_deduplication_in_huge_documents(monkeypatch):
-    from blackpdf.core import document
-
-    doc = build_pdf(2)
-    assert document.interactive_garbage(doc) == 3
-    monkeypatch.setattr(document, "INTERACTIVE_DEDUP_OBJECTS", doc.xref_length() - 1)
-    assert document.interactive_garbage(doc) == 2, "comparar cada objeto con todos tarda minutos con 40 000"
-
-
 def test_a_pdf_without_extension_is_recognised(make_pdf, tmp_path):
     from blackpdf.core.document import is_pdf_file
 
@@ -424,3 +415,48 @@ def test_a_pdf_whose_only_page_cannot_be_loaded_is_a_clear_error():
     source.xref_set_key(pages_xref, "Kids", f"[{pages_xref} 0 R]")
     with pytest.raises(NotPdfError):
         open_pdf(source.tobytes())
+
+
+def test_a_page_with_user_unit_zero_keeps_its_size():
+    """«/UserUnit 0» dejaba la página en 0 × 0: el visor dividía por cero a cada repintado y las herramientas
+    fallaban («rect must be finite and not empty»). Sin ese valor (como si fuera 1), se ve con su tamaño."""
+    source = build_pdf(2)
+    source.xref_set_key(source[0].xref, "UserUnit", "0")
+    source.xref_set_key(source[1].xref, "UserUnit", "2")
+    data = source.tobytes()
+    assert pymupdf.open(stream=data, filetype="pdf")[0].rect.is_empty
+    doc = open_pdf(data)
+    assert (doc[0].rect.width, doc[0].rect.height) == (595, 842)
+    assert (doc[1].rect.width, doc[1].rect.height) == (1190, 1684), "un valor válido se respeta"
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0), reason="permisos POSIX")
+def test_saving_over_a_read_only_file_is_refused(make_pdf):
+    """Sustituir un archivo solo necesita permiso en su carpeta: «Guardar» pisaba sin avisar uno protegido contra
+    escritura. Ahora es un error de permiso (el aviso propone guardarlo en otro sitio) y el archivo no cambia."""
+    path = make_pdf(pages=1)
+    os.chmod(path, 0o444)
+    before = path.read_bytes()
+    try:
+        with pytest.raises(WriteError) as error:
+            save_pdf(build_pdf(3), path)
+        assert error.value.denied
+        assert path.read_bytes() == before and stat.S_IMODE(path.stat().st_mode) == 0o444
+        assert [p.name for p in path.parent.iterdir() if p.name.startswith(".blackpdf-")] == []
+    finally:
+        os.chmod(path, 0o644)
+
+
+def test_an_empty_branch_of_the_page_tree_is_not_a_page():
+    """Una rama /Pages sin /Kids no aporta páginas (MuPDF tampoco la cuenta): el documento se abre tal cual, sin
+    darlo por dañado ni inventarle una página que luego no se podría cargar."""
+    from blackpdf.core.document import was_repaired
+
+    source = build_pdf(2)
+    pages_xref = int(source.xref_get_key(source.pdf_catalog(), "Pages")[1].split()[0])
+    empty = source.get_new_xref()
+    source.update_object(empty, f"<</Type/Pages/Parent {pages_xref} 0 R>>")
+    source.xref_set_key(pages_xref, "Kids", f"[{source.page_xref(0)} 0 R {empty} 0 R {source.page_xref(1)} 0 R]")
+    doc = open_pdf(source.tobytes())
+    assert page_labels(doc) == ["P1", "P2"] and not was_repaired(doc)
+

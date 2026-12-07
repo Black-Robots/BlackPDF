@@ -192,8 +192,14 @@ def _walk_page_tree(doc: pymupdf.Document, repair: bool) -> int:
             below = mupdf.pdf_dict_gets(kid, "Kids")
             if mupdf.pdf_is_array(below):
                 frames.append([kid, below, 0, 0])
+            elif mupdf.pdf_to_name(mupdf.pdf_dict_gets(kid, "Type")) == "Pages":
+                pass  # una rama vacía (sin /Kids): no es una página y MuPDF tampoco la cuenta
             else:
                 frame[3] += 1
+                unit = mupdf.pdf_dict_gets(kid, "UserUnit")
+                if not mupdf.pdf_is_null(unit) and mupdf.pdf_to_real(unit) <= 0:
+                    # «/UserUnit 0» deja la página sin tamaño (0 × 0): no se puede pintar ni medir. Sin él vale 1.
+                    mupdf.pdf_dict_dels(kid, "UserUnit")
             continue
         frames.pop()
         if mupdf.pdf_to_int(mupdf.pdf_dict_gets(node, "Count")) != total:
@@ -571,6 +577,25 @@ def insert_pages(target: pymupdf.Document, source: pymupdf.Document, **options) 
             target.delete_pages(list(range(first, first + added)))
 
     retry_with_missing_objects(target, source, lambda: target.insert_pdf(source, **options), undo)
+
+
+def drop_broken_page_entries(doc: pymupdf.Document, index: int) -> None:
+    """Deja la página sin lo que impide copiarla: entradas de /Annots que no son anotaciones (nulos, textos,
+    referencias a objetos que no existen) y un /Contents que no lleva a ningún contenido. Nada de eso se veía."""
+    from pymupdf import mupdf
+
+    page = mupdf.pdf_load_object(pymupdf._as_pdf_document(doc), doc.page_xref(index))
+    annots = mupdf.pdf_dict_gets(page, "Annots")
+    if mupdf.pdf_is_array(annots):
+        for position in reversed(range(mupdf.pdf_array_len(annots))):
+            if not mupdf.pdf_is_dict(mupdf.pdf_array_get(annots, position)):
+                mupdf.pdf_array_delete(annots, position)
+    elif mupdf.pdf_is_indirect(annots) or not mupdf.pdf_is_null(annots):
+        mupdf.pdf_dict_dels(page, "Annots")
+    contents = mupdf.pdf_dict_gets(page, "Contents")
+    usable = mupdf.pdf_is_array(contents) or mupdf.pdf_is_stream(contents)
+    if not usable and (mupdf.pdf_is_indirect(contents) or not mupdf.pdf_is_null(contents)):
+        mupdf.pdf_dict_dels(page, "Contents")
 
 
 def page_copy(doc: pymupdf.Document, index: int) -> pymupdf.Document:

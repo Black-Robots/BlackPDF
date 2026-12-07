@@ -16,7 +16,14 @@ from pathlib import Path
 import pymupdf
 
 from .comments import put_notes, take_notes
-from .document import PdfSource, keep_protection, open_pdf, retry_with_missing_objects, save_pdf
+from .document import (
+    PdfSource,
+    drop_broken_page_entries,
+    keep_protection,
+    open_pdf,
+    retry_with_missing_objects,
+    save_pdf,
+)
 from .errors import InvalidOptionError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -206,6 +213,7 @@ def resize_document(
         sizes = [(page.rect.width, page.rect.height) for page in src]
         src.bake()
         for page in src:
+            drop_broken_page_entries(src, page.number)
             _write_shown_mediabox(page)
             if page.rotation:
                 page.remove_rotation()

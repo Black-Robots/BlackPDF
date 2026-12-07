@@ -424,18 +424,31 @@ def _format_time(value) -> str:
 
 def has_signatures(source: PdfSource) -> bool:
     """Comprobación rápida (sin validar) de si el PDF tiene firmas digitales."""
-    doc = source if isinstance(source, pymupdf.Document) else pymupdf.open(
-        stream=bytes(source) if isinstance(source, (bytes, bytearray)) else read_file(source), filetype="pdf"
-    )
-    try:
-        if doc.needs_pass and doc.is_encrypted:
+    if isinstance(source, pymupdf.Document):
+        doc = source
+    else:
+        data = bytes(source) if isinstance(source, (bytes, bytearray)) else read_file(source)
+        try:
+            doc = pymupdf.open(stream=data, filetype="pdf")
+        except Exception:
+            return False  # no es un PDF que se pueda abrir: no hay firmas que enseñar
+        # Solo en el que se acaba de abrir aquí: preguntar `needs_pass` a un documento ya autenticado le hace a MuPDF
+        # probar la contraseña vacía y lo deja sin poder descifrar nada más.
+        if doc.needs_pass:
+            doc.close()
             return False  # sin la contraseña no se puede mirar; quien la tiene pasa el documento ya abierto
-        if doc.get_sigflags() in (1, 3):
-            return True
-        for page in doc:
-            for widget in page.widgets() or []:
-                if widget.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE and widget.is_signed:
-                    return True
+    try:
+        try:
+            if doc.get_sigflags() in (1, 3):
+                return True
+            for page in doc:
+                for widget in page.widgets() or []:
+                    if widget.field_type == pymupdf.PDF_WIDGET_TYPE_SIGNATURE and widget.is_signed:
+                        return True
+        except Exception:
+            # Páginas o campos que MuPDF no puede leer (árbol de páginas o de campos dañado): una firma sobre eso
+            # no se podría comprobar; se trata como un documento sin firmar.
+            return False
         return False
     finally:
         if doc is not source:

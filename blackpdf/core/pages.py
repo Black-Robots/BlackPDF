@@ -14,7 +14,7 @@ from pathlib import Path
 import pymupdf
 
 from .comments import place_page_comments
-from .document import PdfSource, insert_pages, keep_protection, open_pdf, save_pdf
+from .document import PdfSource, drop_broken_page_entries, insert_pages, keep_protection, open_pdf, save_pdf
 from .errors import EmptyInputError, InvalidOptionError, LastPageError, NotPdfError
 from .progress import ProgressCallback, report
 from .ranges import parse_page_selection
@@ -62,25 +62,6 @@ def _drop_unreadable_outline(doc: pymupdf.Document) -> None:
         mupdf.pdf_dict_dels(mupdf.pdf_load_object(pymupdf._as_pdf_document(doc), catalog), "Outlines")
 
 
-def _drop_broken_page_entries(doc: pymupdf.Document, index: int) -> None:
-    """Deja la página sin lo que impide copiarla: entradas de /Annots que no son anotaciones (nulos, textos,
-    referencias a objetos que no existen) y un /Contents que no es contenido. Nada de eso se veía."""
-    from pymupdf import mupdf
-
-    pdf = pymupdf._as_pdf_document(doc)
-    page = mupdf.pdf_load_object(pdf, doc.page_xref(index))
-    annots = mupdf.pdf_dict_gets(page, "Annots")
-    if mupdf.pdf_is_array(annots):
-        for position in reversed(range(mupdf.pdf_array_len(annots))):
-            if not mupdf.pdf_is_dict(mupdf.pdf_array_get(annots, position)):
-                mupdf.pdf_array_delete(annots, position)
-    elif not mupdf.pdf_is_null(annots):
-        mupdf.pdf_dict_dels(page, "Annots")
-    contents = mupdf.pdf_dict_gets(page, "Contents")
-    if not (mupdf.pdf_is_null(contents) or mupdf.pdf_is_array(contents) or mupdf.pdf_is_stream(contents)):
-        mupdf.pdf_dict_dels(page, "Contents")
-
-
 def _detach_replies(doc: pymupdf.Document, page: pymupdf.Page) -> dict[int, int]:
     """Quita el /IRT a las respuestas de la página: MuPDF no copia las anotaciones que lo tienen.
 
@@ -121,7 +102,7 @@ def duplicate_pages(doc: pymupdf.Document, indices: Iterable[int]) -> list[int]:
     """
     targets = _normalize(doc, indices)
     for index in reversed(targets):
-        _drop_broken_page_entries(doc, index)
+        drop_broken_page_entries(doc, index)
         links = _detach_replies(doc, doc[index])
         source = _copied_annots(doc[index])
         doc.fullcopy_page(index, index + 1 if index + 1 < doc.page_count else -1)

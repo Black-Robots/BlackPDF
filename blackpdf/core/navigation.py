@@ -143,9 +143,12 @@ def search_snippet(page: pymupdf.Page, rect: pymupdf.Rect, width: int = 90, word
 def looks_scanned(doc: pymupdf.Document, sample: int = 8) -> bool:
     """Si el documento parece un escaneo sin texto (hay imágenes pero no se puede buscar en él): conviene OCR."""
     pages = range(min(sample, doc.page_count))
-    if any(doc[index].get_text("text").strip() for index in pages):
-        return False
-    return any(doc[index].get_images() for index in pages)
+    try:
+        if any(doc[index].get_text("text").strip() for index in pages):
+            return False
+        return any(doc[index].get_images() for index in pages)
+    except Exception:
+        return False  # una página que MuPDF no puede leer (contenido dañado): el OCR tampoco podría con ella
 
 
 @dataclass(frozen=True)
