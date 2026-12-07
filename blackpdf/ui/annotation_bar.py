@@ -20,6 +20,7 @@ SHAPE_ICONS = dict(SHAPES)
 
 TOOL_GROUPS = (
     (("select", "mouse-pointer-2"), ("hand", "hand")),
+    (("content", "file-pen-line"),),
     (("pen", "pencil"), ("highlight", "highlighter"), ("underline", "underline"), ("strikeout", "strikethrough")),
     (("shapes", "square"),),
     (("text", "type"), ("stamp", "stamp"), ("signature", "signature")),
@@ -36,6 +37,7 @@ def tool_labels() -> dict[str, str]:
     return {
         "select": _tr("Seleccionar texto (V o Esc)"),
         "hand": _tr("Mano (H)"),
+        "content": _tr("Editar el texto y las imágenes del PDF (D)"),
         "pen": _tr("Lápiz (P)"),
         "highlight": _tr("Resaltar (R)"),
         "underline": _tr("Subrayar (U)"),
@@ -58,7 +60,7 @@ def tool_labels() -> dict[str, str]:
 COMPACT_HIDDEN = ("underline", "strikeout")
 
 TOOL_SHORTCUTS = {
-    "select": "V", "hand": "H", "pen": "P", "highlight": "R", "underline": "U",
+    "select": "V", "hand": "H", "content": "D", "pen": "P", "highlight": "R", "underline": "U",
     "strikeout": "T", "text": "X", "note": "N", "stamp": "S", "signature": "F", "measure": "M", "eraser": "E", "redact": "C",
 }
 

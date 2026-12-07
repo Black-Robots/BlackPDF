@@ -93,6 +93,19 @@ def user_message(exc: BaseException) -> tuple[str, str]:
         return _tr("Página demasiado grande"), _tr(
             "La página {0} es demasiado grande para convertirla en imagen a {1} ppp. Elige una resolución menor."
         ).format(params.get("page", ""), params.get("dpi", ""))
+    if isinstance(exc, core_errors.ContentEditError):
+        reason = params.get("reason", "")
+        title = _tr("No se puede editar")
+        if reason == "stale":
+            return title, _tr("La página ha cambiado y eso ya no está donde estaba. Vuelve a elegirlo.")
+        if reason in ("font", "type3"):
+            return title, _tr("No se ha podido leer la fuente de este texto, así que no se puede reescribir.")
+        if reason in ("form", "inline"):
+            return title, _tr("Esta imagen forma parte de otro elemento del documento y no se puede tocar por separado.")
+        if reason == "failed":
+            return title, _tr("No se ha podido hacer el cambio sin alterar el resto de la página, así que se ha "
+                              "dejado como estaba.")
+        return title, _tr("Este contenido no se puede editar.")
     if isinstance(exc, core_errors.IncrementalSaveError):
         return _tr("No se pueden conservar las firmas"), _tr(
             "Este PDF no admite que se le añadan los cambios al final, así que habría que reescribirlo y sus "

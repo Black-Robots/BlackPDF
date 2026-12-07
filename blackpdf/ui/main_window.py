@@ -801,6 +801,8 @@ class MainWindow(QMainWindow):
                         keywords="rotar vista sin cambiar el archivo"),
                 Command(tr("Girar la vista a la izquierda"), tr("Vista"), "rotate-ccw", lambda: tab.rotate_view(-90),
                         keywords="rotar vista sin cambiar el archivo"),
+                Command(tr("Editar el texto y las imágenes del PDF"), doc, "file-pen-line",
+                        lambda: tab.set_tool("content"), keywords="editar pdf cambiar texto imagen contenido acrobat"),
             ]
             for name, icon_name, title in (
                 ("pen", "pencil", tr("Lápiz")), ("highlight", "highlighter", tr("Resaltar texto")),

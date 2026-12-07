@@ -57,6 +57,13 @@ tests/           → tests de core con PDFs generados en el propio test.
   con OpenAI, también modelos locales (`compatible.py`). La clave es del usuario y se guarda en un archivo aparte.
 - La red va en un hilo, un paso cada vez; las herramientas se ejecutan en el hilo de la interfaz.
 
+**Editar el texto y las imágenes del propio PDF**
+- Herramienta «Editar el texto y las imágenes» (tecla D): clic en un texto para reescribirlo en el sitio con su
+  misma letra, moverlo, borrarlo o cambiarle color, tamaño, negrita y cursiva; las imágenes se mueven, estiran,
+  giran, sustituyen, guardan y borran. `core/content_edit.py` (con `content_fonts.py`, `content_images.py` y
+  `content_stream.py`) quita el texto de verdad (redacción sin relleno glifo a glifo) y lo reescribe con la
+  fuente del documento; lo que no se puede editar bien (texto girado, Type3, capa de OCR) se rechaza con mensaje.
+
 **Anotar y pintar**
 - Lápiz libre (color, grosor), resaltador, subrayado, tachado.
 - Rectángulo, círculo, flecha, línea, cuadro de texto, nota.

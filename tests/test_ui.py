@@ -5666,3 +5666,360 @@ def test_hovering_an_internal_link_previews_its_destination(qapp, window, tmp_pa
     assert wait_until(qapp, lambda: preview.isVisible(), 5)
     viewer.verticalScrollBar().setValue(viewer.verticalScrollBar().value() + 40)
     assert preview.isHidden()
+
+
+# ======================================================================
+# Editar el texto y las imágenes del propio PDF
+# ======================================================================
+def _content_tab(qapp, window, tmp_path, rotated_text: bool = False):
+    """Una pestaña con un PDF de un párrafo, dos líneas sueltas y una imagen, con la herramienta de editar puesta."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_text((72, 100), "Informe de ventas", fontsize=18)
+    page.insert_text((72, 140), "Segunda línea que no se toca", fontsize=12)
+    page.insert_htmlbox(pymupdf.Rect(72, 180, 330, 400), '<p style="font-family:serif;font-size:12px">El presente '
+                        "informe recoge la evolución de las ventas durante el tercer trimestre del año, con especial "
+                        "atención a los mercados de España y Portugal.</p>")
+    picture = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 40, 30), False)
+    picture.set_rect(picture.irect, (40, 90, 160))
+    page.insert_image(pymupdf.Rect(72, 500, 272, 650), pixmap=picture)
+    if rotated_text:
+        page.insert_text((450, 400), "De lado", fontsize=12, rotate=90)
+    path = tmp_path / "contenido.pdf"
+    doc.save(path, garbage=3, deflate=True)
+    window.open_files([str(path)])
+    pump(qapp, 0.4)
+    tab = window.current_tab()
+    tab.viewer.set_fit_mode("page")  # la página entera a la vista
+    tab.set_tool("content")
+    pump(qapp, 0.2)
+    return tab, tab.viewer.tool
+
+
+def _texts(tab, page=0) -> list[str]:
+    from blackpdf.core import content_edit
+
+    return [item.text for item in content_edit.text_items(tab.document.doc[page])]
+
+
+def _text_named(tool, start: str, page=0):
+    return next(item for item in tool.items(page)[0] if item.text.startswith(start))
+
+
+def _type(widget, text: str) -> None:
+    """Teclea `text` (QTest.keyClicks no admite tildes)."""
+    for char in text:
+        for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
+            QApplication.sendEvent(widget, QKeyEvent(kind, 0, Qt.KeyboardModifier.NoModifier, char))
+
+
+def _click(viewer, point: QPointF, page=0) -> None:
+    from PySide6.QtTest import QTest
+
+    QTest.mouseClick(viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                     viewer.page_to_viewport(page, point).toPoint())
+
+
+def test_content_tool_edits_text_in_place(qapp, window, tmp_path):
+    from PySide6.QtGui import QInputMethodEvent
+    from PySide6.QtTest import QTest
+
+    tab, tool = _content_tab(qapp, window, tmp_path)
+    viewer = tab.viewer
+    assert tab.annotation_bar._buttons["content"].isChecked() and tool.name == "content"
+    title = _text_named(tool, "Informe")
+    # Un clic en el texto lo abre para escribir, con el cursor donde se pulsó.
+    _click(viewer, QPointF(title.rect.x1 - 1, (title.rect.y0 + title.rect.y1) / 2))
+    pump(qapp, 0.2)
+    editor = tool.text_editor
+    assert editor is not None and editor.isVisible() and QApplication.focusWidget() is editor
+    assert editor.text == "Informe de ventas" and editor.caret == len(editor.text)
+    # El campo está justo encima del texto: el cursor, al final de la última letra.
+    caret_x, top, bottom = editor.layout.caret(editor.caret)
+    assert abs(caret_x - title.rect.x1) < 0.6 and top < title.lines[0].y < bottom
+    assert editor.geometry().contains(viewer.page_to_viewport(0, QPointF(title.rect.x0 + 2, title.lines[0].y - 3)).toPoint())
+    assert editor.action_bar.isVisible() and tool.bar.isVisible() and not tool.bar.edit_button.isVisible()
+    QTest.keyClicks(editor, " de vinos")
+    assert editor.text == "Informe de ventas de vinos" and tool.name == "content", "la «v» es texto, no un atajo"
+    assert tab._tool_name == "content"
+    QTest.keyClick(editor, Qt.Key.Key_Tab)
+    assert tool.text_editor is editor and editor.text.endswith("vinos    "), "el tabulador escribe espacios, no sale del campo"
+    for _ in range(4):
+        QTest.keyClick(editor, Qt.Key.Key_Backspace)
+    QApplication.sendEvent(editor, QInputMethodEvent("", []))  # nada compuesto todavía
+    composed = QInputMethodEvent("", [])
+    composed.setCommitString("á")
+    QApplication.sendEvent(editor, composed)  # una tilde con tecla muerta llega así
+    assert editor.text.endswith("vinosá")
+    QTest.keyClick(editor, Qt.Key.Key_Backspace)
+    QTest.keyClick(editor, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)  # deshacer dentro del campo
+    assert editor.text == "Informe de ventas"
+    QTest.keyClick(editor, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert editor.text == "Informe de ventas de vinos"
+    # Seleccionar una palabra con doble clic y cambiarla.
+    start = editor.text.index("ventas")
+    spot = editor._to_page().map(QPointF((editor.layout.caret(start + 2)[0]), title.lines[0].y - 4))
+    QTest.mouseDClick(editor, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot.toPoint())
+    assert editor.selected_text() == "ventas"
+    QTest.keyClicks(editor, "compras")
+    QTest.keyClick(editor, Qt.Key.Key_Home)
+    QTest.keyClick(editor, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    assert editor.selected_text() == "Informe"
+    assert not tab.document.is_modified, "hasta terminar, el documento no cambia"
+    QTest.keyClick(editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    pump(qapp, 0.1)
+    assert tool.text_editor is None and tab.document.is_modified
+    assert _texts(tab)[:2] == ["Segunda línea que no se toca", "Informe de compras de vinos"] or \
+        "Informe de compras de vinos" in _texts(tab)
+    assert "ventas" not in tab.document.doc[0].get_text().split("\n")[0]
+    assert tool.item is not None and tool.item.text == "Informe de compras de vinos", "queda elegido lo escrito"
+    assert tool.bar.isVisible() and tool.bar.edit_button.isVisible()
+    # Esc cancela lo escrito; Intro vuelve a abrirlo; un clic fuera lo termina.
+    QTest.keyClick(viewer, Qt.Key.Key_Return)
+    pump(qapp, 0.1)
+    editor = tool.text_editor
+    assert editor is not None and editor.selected_text() == editor.text, "con Intro, todo elegido para reescribirlo"
+    QTest.keyClicks(editor, "Otra cosa")
+    QTest.keyClick(editor, Qt.Key.Key_Escape)
+    assert tool.text_editor is None and "Informe de compras de vinos" in _texts(tab) and tool.item is not None
+    tab.undo()
+    assert "Informe de ventas" in _texts(tab) and "Informe de compras de vinos" not in _texts(tab)
+    assert tool.item is not None and tool.item.text == "Informe de ventas", "al deshacer sigue elegido el mismo texto"
+    tab.redo()
+    assert "Informe de compras de vinos" in _texts(tab)
+    QTest.keyClick(viewer, Qt.Key.Key_Return)
+    pump(qapp, 0.1)
+    _type(tool.text_editor, "Título nuevo")
+    _click(viewer, QPointF(450, 700))
+    pump(qapp, 0.1)
+    assert tool.text_editor is None and "Título nuevo" in _texts(tab)
+    # Vaciarlo es borrarlo.
+    _click(viewer, QPointF(80, 96))
+    pump(qapp, 0.1)
+    QTest.keyClick(tool.text_editor, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(tool.text_editor, Qt.Key.Key_Delete)
+    QTest.keyClick(tool.text_editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert "Título nuevo" not in _texts(tab) and tool.item is None
+    tab.set_tool("select")
+
+
+def test_content_tool_keeps_what_was_typed_if_it_cannot_be_saved(qapp, window, tmp_path, monkeypatch):
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import content_edit
+    from blackpdf.core.errors import ContentEditError
+
+    tab, tool = _content_tab(qapp, window, tmp_path)
+    viewer = tab.viewer
+    title = _text_named(tool, "Informe")
+    _click(viewer, QPointF(title.rect.x1 - 1, (title.rect.y0 + title.rect.y1) / 2))
+    pump(qapp, 0.2)
+    editor = tool.text_editor
+    QTest.keyClicks(editor, " de vinos")
+    real = content_edit.replace_text
+
+    def broken(*args, **kwargs):
+        raise ContentEditError("no", reason="failed")
+
+    monkeypatch.setattr(content_edit, "replace_text", broken)
+    QTest.keyClick(editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    pump(qapp, 0.1)
+    assert tool.text_editor is editor and editor.isVisible() and editor.text == "Informe de ventas de vinos"
+    assert "Informe de ventas" in _texts(tab) and not tab.document.is_modified, "el documento, como estaba"
+    monkeypatch.setattr(content_edit, "replace_text", real)
+    QTest.keyClick(editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    pump(qapp, 0.1)
+    assert tool.text_editor is None and "Informe de ventas de vinos" in _texts(tab)
+    # Al cambiar de herramienta el campo se cierra pase lo que pase.
+    QTest.keyClick(viewer, Qt.Key.Key_Return)
+    pump(qapp, 0.1)
+    QTest.keyClicks(tool.text_editor, "X")
+    monkeypatch.setattr(content_edit, "replace_text", broken)
+    tab.set_tool("select")
+    assert tool.text_editor is None
+
+
+def test_content_tool_reflows_a_paragraph_while_typing(qapp, window, tmp_path):
+    from PySide6.QtTest import QTest
+
+    tab, tool = _content_tab(qapp, window, tmp_path)
+    viewer = tab.viewer
+    paragraph = _text_named(tool, "El presente")
+    lines = len(paragraph.lines)
+    assert lines >= 3
+    _click(viewer, QPointF(paragraph.lines[0].x + 40, paragraph.lines[0].y - 3))
+    pump(qapp, 0.2)
+    editor = tool.text_editor
+    assert "\n" not in editor.text, "un párrafo: sus líneas se reparten solas"
+    height = editor.geometry().height()
+    QTest.keyClick(editor, Qt.Key.Key_End, Qt.KeyboardModifier.ControlModifier)
+    _type(editor, " Y una frase más que hace que el párrafo necesite otra línea entera.")
+    pump(qapp, 0.1)
+    assert len(editor.layout.lines) > lines and editor.geometry().height() > height, "crece hacia abajo"
+    assert editor.layout.rect.x1 <= paragraph.rect.x1 + 1.5, "sin salirse de su ancho"
+    # Subir y bajar de línea con las flechas, y fin de línea.
+    QTest.keyClick(editor, Qt.Key.Key_Home, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(editor, Qt.Key.Key_Down)
+    assert editor.layout.line_at(editor.caret) == 1
+    QTest.keyClick(editor, Qt.Key.Key_End)
+    assert editor.caret == editor.layout.lines[1].end
+    QTest.keyClick(editor, Qt.Key.Key_Up)
+    assert editor.layout.line_at(editor.caret) == 0
+    # El zoom no descoloca el campo: sigue encima del texto.
+    tab.viewer.set_zoom(viewer.zoom * 1.5)
+    pump(qapp, 0.2)
+    corner = viewer.page_to_viewport(0, QPointF(paragraph.rect.x0, paragraph.rect.y0))
+    assert abs(editor.geometry().left() - corner.x()) < 12 and abs(editor.geometry().top() - corner.y()) < 12
+    QTest.keyClick(editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    pump(qapp, 0.1)
+    new = _text_named(tool, "El presente")
+    assert len(new.lines) > lines and "otra línea entera." in new.lines[-1].text
+    assert new.lines[0].text == paragraph.lines[0].text
+    tab.set_tool("select")
+
+
+def test_content_tool_moves_restyles_and_deletes_text(qapp, window, tmp_path):
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import content_edit
+
+    tab, tool = _content_tab(qapp, window, tmp_path)
+    viewer = tab.viewer
+    title = _text_named(tool, "Informe")
+    grab = QPointF(title.rect.x0 + 30, (title.rect.y0 + title.rect.y1) / 2)
+    drag(viewer, 0, grab, grab + QPointF(100, 300))
+    pump(qapp, 0.1)
+    moved = _text_named(tool, "Informe")
+    assert abs(moved.rect.x0 - title.rect.x0 - 100) < 1 and abs(moved.rect.y0 - title.rect.y0 - 300) < 1
+    assert tool.text_editor is None and tool.item is not None and tool.item.text == "Informe de ventas", "arrastrar no abre el texto"
+    assert tool.bar.isVisible()
+    assert _text_named(tool, "Segunda").rect.y0 < 150, "lo demás, en su sitio"
+    # Flechas: de punto en punto (con Mayús, de diez en diez), y se deshacen de una vez.
+    for _ in range(3):
+        QTest.keyClick(viewer, Qt.Key.Key_Right)
+    QTest.keyClick(viewer, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+    nudged = _text_named(tool, "Informe")
+    assert abs(nudged.rect.x0 - moved.rect.x0 - 3) < 0.05 and abs(nudged.rect.y0 - moved.rect.y0 - 10) < 0.05
+    tab.undo()
+    assert abs(_text_named(tool, "Informe").rect.x0 - moved.rect.x0) < 0.05
+    # Estilo desde la barra: color, tamaño, negrita.
+    tool.restyle(color=(0.0, 0.0, 1.0))
+    tool.restyle(size=24)
+    styled = _text_named(tool, "Informe")
+    assert styled.style.color == (0.0, 0.0, 1.0) and abs(styled.style.size - 24) < 0.01
+    assert tool.item is not None and tool.item.text == "Informe de ventas"
+    tool.bar.bold.click()
+    assert _text_named(tool, "Informe").style.bold and tool.bar.bold.isChecked()
+    # Mientras se escribe, el estilo se ve al momento y se guarda al terminar.
+    QTest.keyClick(viewer, Qt.Key.Key_Return)
+    pump(qapp, 0.1)
+    before = tool.text_editor.layout.rect.width
+    tool.restyle(size=12)
+    assert tool.text_editor is not None and tool.text_editor.layout.rect.width < before * 0.6
+    QTest.keyClick(tool.text_editor, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
+    assert abs(_text_named(tool, "Informe").style.size - 12) < 0.01
+    # Supr lo borra; Esc suelta lo elegido antes de dejar la herramienta.
+    QTest.keyClick(viewer, Qt.Key.Key_Delete)
+    assert not any(text.startswith("Informe") for text in _texts(tab)) and tool.item is None
+    assert b"Informe de ventas" not in tab.document.doc.tobytes(garbage=3, deflate=False)
+    tab.undo()
+    assert any(text.startswith("Informe") for text in _texts(tab))
+    line = _text_named(tool, "Segunda")
+    drag(viewer, 0, QPointF(line.rect.x0 + 20, line.rect.y0 + 5), QPointF(line.rect.x0 + 25, line.rect.y0 + 30))
+    assert tool.item is not None
+    tab._escape()
+    assert tool.item is None and tab._tool_name == "content"
+    tab._escape()
+    assert tab._tool_name == "select"
+    assert content_edit.text_items(tab.document.doc[0])
+
+
+def test_content_tool_edits_images(qapp, window, tmp_path):
+    from PySide6.QtTest import QTest
+
+    from blackpdf.core import content_images
+
+    tab, tool = _content_tab(qapp, window, tmp_path)
+    viewer = tab.viewer
+
+    def picture():
+        return content_images.image_items(tab.document.doc[0])[0]
+
+    assert tuple(round(v) for v in picture().rect) == (72, 500, 272, 650)
+    _click(viewer, QPointF(170, 570))
+    assert tool.item is not None and not tool.is_text and tool.text_editor is None
+    assert tool.bar.isVisible() and tool.bar.replace_button.isVisible() and not tool.bar.color.isVisible()
+    drag(viewer, 0, QPointF(170, 570), QPointF(270, 520))
+    assert tuple(round(v) for v in picture().rect) == (172, 450, 372, 600)
+    assert tool.item is not None and tuple(round(v) for v in tool.item.rect) == (172, 450, 372, 600), "sigue elegida"
+    # Una esquina guarda la proporción.
+    drag(viewer, 0, QPointF(372, 600), QPointF(472, 620))
+    rect = picture().rect
+    assert abs(rect.width - 300) < 1.5 and abs(rect.height - 225) < 1.5 and abs(rect.x0 - 172) < 0.5
+    # Un lado, no: estira.
+    drag(viewer, 0, QPointF(472, (rect.y0 + rect.y1) / 2), QPointF(372, (rect.y0 + rect.y1) / 2))
+    rect = picture().rect
+    assert abs(rect.width - 200) < 1.5 and abs(rect.height - 225) < 1.5
+    tab.undo()
+    tab.undo()
+    assert tuple(round(v) for v in picture().rect) == (172, 450, 372, 600)
+    tool.bar.rotate_button.click()
+    assert tuple(round(v) for v in picture().rect) == (197, 425, 347, 625) and tool.item is not None
+    tab.undo()
+    QTest.keyClick(viewer, Qt.Key.Key_Left, Qt.KeyboardModifier.ShiftModifier)
+    assert round(picture().rect.x0) == 162
+    # Guardarla y cambiarla por otra.
+    saved = tmp_path / "foto"
+    tool.save_image(str(saved))
+    assert pymupdf.Pixmap(str(saved) + ".png").width == 40, "sin extensión, la suya"
+    other = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 20, 20), False)
+    other.set_rect(other.irect, (48, 164, 108))
+    other.save(tmp_path / "otra.png")
+    xref = picture().xref
+    tool.replace_image(str(tmp_path / "otra.png"))
+    replaced = picture()
+    assert replaced.xref != xref and abs(replaced.rect.width - replaced.rect.height) < 1, "cuadrada, sin deformar"
+    tool.replace_image(str(tmp_path / "no-existe.png"))  # avisa, sin romper nada
+    assert picture().xref == replaced.xref
+    QTest.keyClick(viewer, Qt.Key.Key_Delete)
+    assert content_images.image_items(tab.document.doc[0]) == [] and tool.item is None
+    tab.undo()
+    assert len(content_images.image_items(tab.document.doc[0])) == 1
+    tab.set_tool("select")
+
+
+def test_content_tool_marks_what_it_cannot_edit_and_is_in_the_palette(qapp, window, tmp_path):
+    from PySide6.QtTest import QTest
+
+    tab, tool = _content_tab(qapp, window, tmp_path, rotated_text=True)
+    viewer = tab.viewer
+    rotated = _text_named(tool, "De lado")
+    assert not rotated.editable and not rotated.movable
+    spot = viewer.page_to_viewport(0, QPointF((rotated.rect.x0 + rotated.rect.x1) / 2, (rotated.rect.y0 + rotated.rect.y1) / 2))
+    mouse(viewer.viewport(), "move", spot, buttons=Qt.MouseButton.NoButton)
+    assert "girado" in viewer.viewport().toolTip()
+    QTest.mouseClick(viewer.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, spot.toPoint())
+    assert tool.item is None and tool.text_editor is None and not tab.document.is_modified
+    # Un cuadro de texto es una anotación: aquí no cuenta.
+    from blackpdf.core import annotations as core_annots
+
+    tab.document.edit("x", lambda doc: core_annots.add_text_box(doc[0], pymupdf.Rect(300, 700, 420, 730), "Anotado", 14,
+                                                                  (0, 0, 0)))
+    assert not any(item.text == "Anotado" for item in tool.items(0)[0])
+    # La tecla y la paleta.
+    tab.set_tool("select")
+    QTest.keyClick(viewer, Qt.Key.Key_D)
+    assert tab._tool_name == "content"
+    QTest.keyClick(viewer, Qt.Key.Key_D)
+    assert tab._tool_name == "select"
+    window_ = tab.window()
+    command = next(c for c in window_._commands() if "texto y las imágenes" in c.title)
+    command.run()
+    assert tab._tool_name == "content"
+    # Cambiar de herramienta termina lo que se estaba escribiendo.
+    title = _text_named(tab.viewer.tool, "Informe")
+    _click(viewer, QPointF(title.rect.x0 + 20, (title.rect.y0 + title.rect.y1) / 2))
+    pump(qapp, 0.1)
+    QTest.keyClicks(tab.viewer.tool.text_editor, "X")
+    tab.set_tool("select")
+    assert any("X" in text and text.startswith("Inf") for text in _texts(tab))

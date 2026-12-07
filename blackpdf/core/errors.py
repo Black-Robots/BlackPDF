@@ -74,6 +74,14 @@ class ImageTooLargeError(BlackPdfError):
     """La página es demasiado grande para convertirla en imagen a esa resolución (params: page, dpi)."""
 
 
+class ContentEditError(BlackPdfError):
+    """No se puede cambiar ese texto o esa imagen de la página (params: reason).
+
+    reason: «stale» (la página ha cambiado), «font» (no hay fuente con la que escribirlo), «rotated», «hidden»,
+    «type3», «layer», «overprint» o «stroke» (texto que no se sabe rehacer), «form» o «inline» (imagen que no se
+    puede tocar por separado) o «failed» (no se ha podido hacer sin tocar el resto de la página)."""
+
+
 class IncrementalSaveError(BlackPdfError):
     """No se puede añadir una revisión al original (estaba dañado): hay que guardarlo entero."""
 

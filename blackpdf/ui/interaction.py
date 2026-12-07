@@ -1772,5 +1772,9 @@ WIDTH_TOOLS = ("pen", "rect", "ellipse", "line", "arrow", "polygon", "signature"
 
 
 def create_tool(name: str, viewer: PdfViewer) -> ViewerTool:
+    if name == "content":  # editar el texto y las imágenes del PDF: en su módulo (que importa este)
+        from .content_edit import ContentEditTool
+
+        return ContentEditTool(viewer)
     return TOOL_CLASSES[name](viewer)
 

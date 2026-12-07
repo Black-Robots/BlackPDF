@@ -28,6 +28,11 @@ Available for **Windows 10/11** and **Linux**, in English, Spanish, Portuguese a
 - Layers panel for drawings: show or hide each layer and choose which ones are visible when the PDF opens.
 - Page labels (i, ii, iii or A-101...) in the page box and the thumbnails, with an editor and live preview.
 
+**Edit the PDF itself**
+- Click any text to rewrite it in place with its own font, move it, delete it or change its color, size, bold and italic; paragraphs re-wrap as you type.
+- Move, resize, rotate, replace, save or delete the images on the page.
+- The original content is really changed, not covered with a white box, and every edit can be undone.
+
 **AI assistant (optional, bring your own)**
 - A chat panel (Ctrl+I) next to the document: ask for something and it does it on the open PDF: summarize, highlight the key ideas, bookmark every chapter, fill a form, or mark an exam in red like a teacher (ticks, crosses, corrections and the grade).
 - You connect your own service and key: Claude, or any OpenAI-compatible API, including local models such as Ollama, with which nothing leaves your computer. BlackPDF stays fully offline unless you turn this on.
