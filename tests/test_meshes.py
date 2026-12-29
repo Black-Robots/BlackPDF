@@ -147,3 +147,37 @@ def test_step_solids_become_parts(tmp_path):
     assert steps[-1] == 3
     scene = meshes.parts_scene(parts)
     assert scene.triangle_count == sum(len(p.triangles) for p in parts) and len(scene.parts) == 2
+
+
+@pytest.mark.skipif(not meshes.cad_available(), reason="gmsh no está instalado")
+def test_a_cad_file_is_only_ever_read_as_geometry(tmp_path):
+    """Un STEP o IGES no puede hacer que se ejecute nada: ni su contenido ni el «.opt» de al lado."""
+    import gmsh
+
+    good = tmp_path / "pieza.step"
+    gmsh.initialize(interruptible=False)
+    gmsh.option.setNumber("General.Terminal", 0)
+    gmsh.model.occ.addBox(0, 0, 0, 40, 20, 10)
+    gmsh.model.occ.synchronize()
+    gmsh.write(str(good))
+    gmsh.finalize()
+    marks = [tmp_path / f"marca{i}" for i in range(4)]
+
+    def order(mark) -> str:
+        return f'SystemCall "touch {mark}";\nPrintf("x") > "{mark}";\n'
+
+    # gmsh trata como guion suyo lo que no reconoce por la extensión: «.Step» no es «.step» para él.
+    for name, mark in (("mal.Step", marks[0]), ("mal.step", marks[1]), ("mal.igs", marks[2])):
+        path = tmp_path / name
+        path.write_text(order(mark))
+        with pytest.raises((Model3DError, Model3DEmptyError)):
+            meshes.read_parts(str(path))
+    # Las opciones «nombre.step.opt» que gmsh carga solas al abrir un archivo.
+    (tmp_path / "pieza.step.opt").write_text(order(marks[3]))
+    assert len(meshes.read_parts(str(good))) == 1
+    assert not [mark.name for mark in marks if mark.exists()]
+    # La extensión en mayúsculas es la misma pieza.
+    capital = tmp_path / "otra.Step"
+    capital.write_bytes(good.read_bytes())
+    parts = meshes.read_parts(str(capital))
+    assert len(parts) == 1 and len(parts[0].exact_faces) == 6

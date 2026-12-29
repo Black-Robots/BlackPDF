@@ -424,15 +424,23 @@ def read_cad(path: str, progress=None) -> list[MeshPart]:
         raise CadUnavailableError("falta gmsh", path=path) from exc
     if progress:
         progress(0, 4)
-    gmsh.initialize(interruptible=False)
+    # Sin los archivos de configuración del usuario: no son parte de la pieza.
+    gmsh.initialize(readConfigFiles=False, interruptible=False)
     try:
         gmsh.option.setNumber("General.Terminal", 0)
         gmsh.option.setNumber("General.Verbosity", 0)
         gmsh.option.setNumber("Geometry.OCCImportLabels", 1)
+        # Nunca gmsh.open() ni gmsh.merge(): tratan como guion de gmsh (que puede ejecutar órdenes del
+        # sistema con SystemCall) cualquier archivo cuya extensión no reconocen, y además ejecutan el
+        # «nombre.step.opt» que haya al lado. importShapes solo lee la geometría, con el formato dicho aquí.
+        iges = Path(path).suffix.lower() in (".iges", ".igs")
         try:
-            gmsh.open(path)
+            shapes = gmsh.model.occ.importShapes(path, highestDimOnly=False, format="iges" if iges else "step")
+            gmsh.model.occ.synchronize()
         except Exception as exc:
             raise Model3DError(str(exc), path=path) from exc
+        if not shapes:
+            raise Model3DEmptyError("sin geometría", path=path)
         if progress:
             progress(1, 4)
         lo, hi = gmsh.model.getBoundingBox(-1, -1)[:3], gmsh.model.getBoundingBox(-1, -1)[3:]
