@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import pages as core_pages
+from ..core import recovery as core_recovery
 from ..core.errors import BlackPdfError, WrongPasswordError
 from ..core.document import document_info, is_pdf_file, needs_password, open_pdf
 from ..core.ranges import format_page_ranges
@@ -101,13 +102,18 @@ BUSY_PAGES = 20
 """Con una selección de más páginas, copiarla o marcarla enseña el cursor de espera."""
 
 MIN_LIVE_VIEW = 520
+"""Ancho mínimo para las páginas con el panel de una herramienta en directo abierto."""
+MIN_SIDE_VIEW = 420
+"""Ancho mínimo que debe quedarle a las páginas con el panel de la derecha abierto; si no, se aparta el izquierdo."""
 RECOVERY_CHECK_MS = 15000
 """Cada cuánto se mira si hay cambios nuevos que copiar para recuperarlos tras un cierre inesperado."""
 RECOVERY_IDLE = 8.0
 """Segundos sin editar antes de hacer esa copia (copiar el documento detiene la ventana un instante)."""
-MIN_SIDE_VIEW = 420
-"""Ancho mínimo que debe quedarle a las páginas con el panel de la derecha abierto; si no, se aparta el izquierdo."""
-"""Ancho mínimo para las páginas con el panel de una herramienta en directo abierto."""
+RECOVERY_MAX_WAIT = 60.0
+"""Pero nunca más de esto con cambios sin copiar: quien trabaja sin pausas (corrigiendo un examen, por ejemplo)
+no dejaba ninguna copia."""
+RECOVERY_RETRY = 120.0
+"""Tras una copia que no se ha podido escribir (disco lleno), cuánto se espera para volver a intentarlo."""
 
 ZOOM_PRESETS = (50, 75, 100, 125, 150, 200, 300, 400, 800, 1600)
 
@@ -329,6 +335,7 @@ class DocumentTab(QWidget):
         self._closing_live = False
         self._sidebar_hidden_for_live = False
         self._sidebar_hidden_for_right = False
+        self._room_checked = False
         self._comments_hidden_for_live = False
         self.splitter.addWidget(self.live_frame)
         self.splitter.setStretchFactor(0, 0)
@@ -409,9 +416,17 @@ class DocumentTab(QWidget):
         # Copia de recuperación: con cambios sin guardar y un rato sin editar, queda una copia por si la
         # aplicación se cierra de golpe; al guardar (o deshacer hasta lo guardado) o cerrar, se borra.
         self._recovery_key = uuid.uuid4().hex[:12]
-        self._recovery_position: int | None = None
+        # Qué versión del documento tiene ya su copia. Se cuenta cada cambio, no el paso de deshacer: varios
+        # cambios seguidos se funden en un mismo paso (todo lo que hace el asistente en una petición, un
+        # deslizador), y deshacer y hacer otra cosa deja el mismo número de pasos con otro contenido.
+        self._revision = 0
+        self._recovery_revision: int | None = None
+        self._recovered_from = None  # la copia de la que viene, si aún no hay una nueva que la sustituya
         self._last_edit = 0.0
-        document.changed.connect(lambda _pages: setattr(self, "_last_edit", time.monotonic()))
+        self._uncopied_since: float | None = None  # desde cuándo hay cambios que aún no están en la copia
+        self._recovery_retry = 0.0  # no reintentar antes de este momento una copia que ha fallado
+        document.changed.connect(self._note_change)
+        document.historyChanged.connect(self._note_change)
         document.modifiedChanged.connect(lambda modified: None if modified else self._drop_recovery())
         self._recovery_timer = QTimer(self)
         self._recovery_timer.setInterval(RECOVERY_CHECK_MS)
@@ -961,22 +976,25 @@ class DocumentTab(QWidget):
             # Lo que se recuerda entre sesiones es si estaban abiertos los comentarios.
             settings().comments_visible = visible and self._right_mode == "comments"
         self._check_right_buttons()
-        sizes = self.splitter.sizes()
         if visible:
-            # En una ventana estrecha, con los dos paneles la página quedaba en una franja: el izquierdo se
-            # aparta mientras dure (sin cambiar la preferencia) y vuelve al cerrar este.
-            left = sizes[0] if self._sidebar_open() else 0
-            room = sum(sizes) - left - self._comments_width - (sizes[3] if len(sizes) > 3 else 0)
-            if left and room < MIN_SIDE_VIEW and not self._organizing:
-                self._sidebar_hidden_for_right = True
-                self._slide_sidebar(False)
+            self._make_room_for_right()
         elif self._sidebar_hidden_for_right:
             self._sidebar_hidden_for_right = False
             if (not self._sidebar_open() and not self._organizing and not self._sidebar_hidden_for_live
                     and settings().sidebar_visible):
                 self._slide_sidebar(True)
-        self._animate_panel(self._comments_anim, self.comments_frame, sizes[2],
+        self._animate_panel(self._comments_anim, self.comments_frame, self.splitter.sizes()[2],
                             self._comments_width if visible else 0)
+
+    def _make_room_for_right(self) -> None:
+        """En una ventana estrecha, con los dos paneles la página quedaba en una franja: el izquierdo se aparta
+        mientras dure el de la derecha (sin cambiar la preferencia) y vuelve al cerrarlo."""
+        sizes = self.splitter.sizes()
+        left = sizes[0] if self._sidebar_open() else 0
+        room = sum(sizes) - left - self._comments_width - (sizes[3] if len(sizes) > 3 else 0)
+        if left and room < MIN_SIDE_VIEW and not self._organizing:
+            self._sidebar_hidden_for_right = True
+            self._slide_sidebar(False)
 
     def _sidebar_view_changed(self, key: str) -> None:
         pages = key == "pages"
@@ -990,6 +1008,20 @@ class DocumentTab(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._adapt_toolbar()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._room_checked:
+            QTimer.singleShot(0, self._check_room_once)  # cuando los paneles ya tienen su ancho
+
+    def _check_room_once(self) -> None:
+        """Recién abierto, con el panel de la derecha recordado como abierto: la misma regla que al abrirlo a
+        mano. Solo una vez: después manda lo que el usuario abra y cierre."""
+        if self._room_checked or not self.isVisible() or sum(self.splitter.sizes()) <= 0:
+            return
+        self._room_checked = True
+        if self._comments_shown:
+            self._make_room_for_right()
 
     def _adapt_toolbar(self) -> None:
         """Con poco ancho se ocultan primero los controles menos usados (siguen en menús y atajos)."""
@@ -1079,11 +1111,13 @@ class DocumentTab(QWidget):
         if on == self._organizing:
             self.organize_button.setChecked(on)
             return
+        if on and self.live_panel is not None:
+            # Antes de marcar el modo: al cerrarse, la herramienta devuelve los paneles que había apartado, y
+            # organizando no los devolvía (se quedaban cerrados al volver).
+            self.cancel_live_tool(animate=False)
         self._organizing = on
         self.organize_button.setChecked(on)
         if on:
-            if self.live_panel is not None:
-                self.cancel_live_tool(animate=False)
             if self.viewer.tool is not None:
                 self.viewer.tool.cancel()
             if self.search_bar.isVisible():
@@ -1521,6 +1555,11 @@ class DocumentTab(QWidget):
             room += sizes[0]
         if self._comments_shown and room < MIN_LIVE_VIEW:
             self._comments_hidden_for_live = True
+            if self._sidebar_hidden_for_right:
+                # El izquierdo ya estaba apartado por el panel de la derecha: sigue apartado mientras dure la
+                # herramienta (cerrar ese panel lo devolvía, y las páginas se quedaban en una franja).
+                self._sidebar_hidden_for_right = False
+                self._sidebar_hidden_for_live = True
             self.set_comments_visible(False, remember=False)
         self._animate_panel(self._live_anim, self.live_frame, sizes[3], width)
         panel.apply_button.setFocus()
@@ -1574,16 +1613,22 @@ class DocumentTab(QWidget):
         self.renderer.set_preview(None)
         self.viewer.viewport().update()
         self._closing_live = True
-        if self._sidebar_hidden_for_live:
-            self._sidebar_hidden_for_live = False
-            # Si mientras tanto se cerró a mano (F4), se respeta.
-            if not self._sidebar_open() and not self._organizing and settings().sidebar_visible:
-                self._slide_sidebar(True)
+        # Primero el panel de la derecha y luego el izquierdo, que solo vuelve si caben los dos.
         if self._comments_hidden_for_live:
             self._comments_hidden_for_live = False
             reopen = settings().comments_visible or self._right_mode == "assistant"
             if not self._comments_shown and not self._organizing and reopen:
                 self.set_comments_visible(True)
+        if self._sidebar_hidden_for_live:
+            self._sidebar_hidden_for_live = False
+            # Si mientras tanto se cerró a mano (F4), se respeta.
+            if not self._sidebar_open() and not self._organizing and settings().sidebar_visible:
+                sizes = self.splitter.sizes()
+                room = sum(sizes) - self._sidebar_width - self._comments_width
+                if self._comments_shown and room < MIN_SIDE_VIEW:
+                    self._sidebar_hidden_for_right = True  # volverá al cerrar el panel de la derecha
+                else:
+                    self._slide_sidebar(True)
         if animate:
             self._animate_panel(self._live_anim, self.live_frame, self.splitter.sizes()[3], 0)
         else:
@@ -1678,12 +1723,12 @@ class DocumentTab(QWidget):
     def _sidebar_resized(self, pos: int, index: int) -> None:
         sizes = self.splitter.sizes()
         left, right = sizes[0], sizes[2]
-        if left >= 160:
+        # Mientras el panel se abre o se cierra solo, su ancho de paso no es el que eligió el usuario.
+        if left >= 160 and self._sidebar_anim.state() != QAbstractAnimation.State.Running:
             self._sidebar_width = left
             settings().sidebar_width = left
         if index == 1 and (left > 20) != settings().sidebar_visible:
             settings().sidebar_visible = left > 20  # abierto o cerrado arrastrando el divisor, como con F4
-        self.sidebar_button.setChecked(left > 20)
         if index == 2:
             if right >= 240:
                 self._comments_width = right
@@ -1691,7 +1736,15 @@ class DocumentTab(QWidget):
             if (right > 20) != self._comments_shown:
                 self._comments_shown = right > 20
                 settings().comments_visible = self._comments_shown and self._right_mode == "comments"
+                if not self._comments_shown and self._sidebar_hidden_for_right:
+                    # Cerrado arrastrando su divisor: el izquierdo, que se había apartado por él, vuelve
+                    # igual que al cerrarlo con su botón.
+                    self._sidebar_hidden_for_right = False
+                    if (not self._sidebar_open() and not self._organizing and not self._sidebar_hidden_for_live
+                            and settings().sidebar_visible):
+                        self._slide_sidebar(True)
             self._check_right_buttons()
+        self.sidebar_button.setChecked(self._sidebar_open())  # abierto o abriéndose
 
     def set_sidebar_visible(self, visible: bool) -> None:
         self.toolbar.setVisible(visible)
@@ -2365,24 +2418,57 @@ class DocumentTab(QWidget):
         """Renueva la copia de recuperación si hay cambios nuevos y no se está editando ahora mismo."""
         document = self.document
         if not document.is_modified:
+            self._uncopied_since = None  # deshacer hasta lo guardado deja avisos de cambio, pero nada que copiar
             return False
-        position = document.history.position
-        if position == self._recovery_position:
+        revision = self._revision
+        if revision == self._recovery_revision:
             return False
-        if not force and time.monotonic() - self._last_edit < RECOVERY_IDLE:
-            return False  # a media edición no se para la ventana: ya se hará al parar un momento
-        self._recovery_position = position
+        now = time.monotonic()
+        if not force:
+            waited = now - (self._uncopied_since if self._uncopied_since is not None else now)
+            if now - self._last_edit < RECOVERY_IDLE and waited < RECOVERY_MAX_WAIT:
+                return False  # a media edición no se para la ventana: ya se hará al parar un momento
+            if now < self._recovery_retry:
+                return False
         try:
-            data = document.recovery_bytes()
+            data = document.recovery_bytes(core_recovery.MAX_BYTES)
         except Exception:
+            self._recovery_retry = now + RECOVERY_RETRY
+            return False  # se vuelve a intentar más adelante
+        if data is None or len(data) > core_recovery.MAX_BYTES:
+            # Cifrado o demasiado grande: no deja copia, y no se vuelve a mirar hasta el siguiente cambio.
+            self._recovery_revision = revision
+            self._uncopied_since = None
+            recovery().discard(self._recovery_key)
             return False
-        if data is None:
-            return False
-        return recovery().store(self._recovery_key, data, document.display_name, document.path)
+        if not recovery().store(self._recovery_key, data, document.display_name, document.path):
+            self._recovery_retry = now + RECOVERY_RETRY
+            return False  # disco lleno o sin permiso: la copia anterior sigue ahí y se reintenta luego
+        self._recovery_revision = revision  # solo cuando la copia está escrita de verdad
+        self._uncopied_since = None
+        self._recovery_retry = 0.0
+        self._settle_recovered()
+        return True
+
+    def _note_change(self, *_args) -> None:
+        self._revision += 1
+        self._last_edit = time.monotonic()
+        if self._uncopied_since is None:
+            self._uncopied_since = self._last_edit
+
+    def _settle_recovered(self) -> None:
+        """La copia de la que se recuperó este documento ya no hace falta: hay una nueva, se ha guardado o se
+        ha cerrado a sabiendas."""
+        entry, self._recovered_from = self._recovered_from, None
+        if entry is not None:
+            recovery().finish([entry])
 
     def _drop_recovery(self) -> None:
-        self._recovery_position = None
+        self._recovery_revision = None
+        self._uncopied_since = None
+        self._recovery_retry = 0.0
         recovery().discard(self._recovery_key)
+        self._settle_recovered()
 
     def _confirm_overwrite_changed(self) -> str:
         """El archivo ha cambiado fuera desde que se abrió: «replace» (pisarlo), «save_as» o «cancel»."""

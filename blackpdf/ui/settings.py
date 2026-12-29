@@ -240,7 +240,8 @@ class Settings:
         return [path for path in self._json("session/paths", []) if isinstance(path, str) and Path(path).exists()]
 
     def set_session_paths(self, paths: list[str]) -> None:
-        self._set_json("session/paths", list(paths))
+        # Un adjunto abierto es una copia temporal: no es un documento del usuario al que volver.
+        self._set_json("session/paths", [path for path in paths if not is_attachment_copy(path)])
 
     # ---------- asistente de IA ----------
     @property
@@ -369,6 +370,9 @@ class Settings:
 
     def clear_recents(self) -> None:
         self._set_json("files/recent", [])
+        # Quien borra la lista no quiere que quede rastro de qué abrió: tampoco la última sesión, que se
+        # ofrece en el inicio y se reabre sola si así se ha pedido.
+        self._set_json("session/paths", [])
 
     @property
     def last_directory(self) -> str:

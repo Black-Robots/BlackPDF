@@ -727,3 +727,24 @@ def test_edit_text_rewrites_the_page_content():
         run_tool(doc, "edit_text", {"page": 1, "find": "no existe", "replace": "x"})
     assert not twice.value.touched and not missing.value.touched
     assert tools.BY_NAME["edit_text"].rewrite and tools.BY_NAME["edit_text"].changes
+
+
+def test_edit_text_accepts_a_phrase_copied_with_its_line_breaks():
+    """read_page parte las líneas y el texto que se edita las une con espacios: lo copiado tal cual debe valer."""
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.insert_textbox(pymupdf.Rect(72, 80, 260, 200), "El contrato se firma el 3 de marzo de 2024 en la ciudad de Madrid.",
+                        fontsize=12)
+    doc = pymupdf.open("pdf", doc.tobytes())
+    read = run_tool(doc, "read_page", {"page": 1}).text
+    broken = next(line for line in read.splitlines() if "marzo" in line or "firma" in line)
+    lines = [line for line in doc[0].get_text().splitlines() if line.strip()]
+    assert len(lines) > 1, "el párrafo ocupa varias líneas"
+    copied = lines[0].split()[-1] + "\n" + lines[1].split()[0]  # la última palabra de una línea y la primera de la otra
+    assert broken and copied.replace("\n", " ") in " ".join(doc[0].get_text().split())
+    run_tool(doc, "edit_text", {"page": 1, "find": copied, "replace": "CAMBIO\nHECHO"})
+    doc = pymupdf.open("pdf", doc.tobytes())
+    text = " ".join(doc[0].get_text().split())
+    assert "CAMBIO HECHO" in text, "un salto de línea en lo nuevo es un espacio, no palabras pegadas"
+    run_tool(doc, "edit_text", {"page": 1, "find": "CAMBIO   HECHO", "replace": "listo"})
+    assert "listo" in doc[0].get_text() and "CAMBIO" not in doc[0].get_text()

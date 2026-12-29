@@ -314,9 +314,11 @@ class SelectTool(ViewerTool):
         if self.editor is not None and self.editor.hover(event):
             if self.filler is not None:
                 self.filler.leave()
+            self.viewer.set_hover_link(None)  # ya no está sobre el enlace: su vista previa no debe salir
             return
         if self.filler is not None and self.filler.hover(event):
             self.viewer.set_hover_model(None)
+            self.viewer.set_hover_link(None)
             return
         super().hover(event)
 

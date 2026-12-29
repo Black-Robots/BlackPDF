@@ -542,21 +542,31 @@ class MainWindow(QMainWindow):
         answer = answer or ask_to_recover(self, entries)
         if answer == "later":
             return 0
+        if answer != "recover":
+            recovery().finish(entries)
+            return 0
         opened = 0
-        if answer == "recover":
-            last = None
-            for entry in entries:
-                try:
-                    model = PdfDocument.from_bytes(core_recovery.read(entry), recovered_name(entry.name))
-                except Exception:
-                    continue  # una copia ilegible no impide abrir las demás
-                last = self._add_document_tab(model)
-                last._autosave(force=True)  # sigue protegida hasta que se guarde
-                opened += 1
-            if last is not None:
-                self.header.layout().activate()
-                self.tab_bar.setCurrentIndex(self._tabs.index(last))
-        recovery().finish(entries)
+        last = None
+        unreadable = []
+        for entry in entries:
+            try:
+                model = PdfDocument.from_bytes(core_recovery.read(entry), recovered_name(entry.name))
+            except Exception:
+                unreadable.append(entry)  # no impide abrir las demás, y no se borra: se volverá a ofrecer
+                continue
+            last = self._add_document_tab(model)
+            # Sigue protegida hasta que se guarde. La copia vieja solo se borra cuando la nueva está escrita:
+            # si ahora no se puede (disco lleno), se queda hasta que la pestaña consiga la suya o se guarde.
+            last._recovered_from = entry
+            last._autosave(force=True)
+            opened += 1
+        if last is not None:
+            self.header.layout().activate()
+            self.tab_bar.setCurrentIndex(self._tabs.index(last))
+        if unreadable:
+            names = ", ".join(f"«{entry.name}»" for entry in unreadable[:3]) + ("…" if len(unreadable) > 3 else "")
+            Toast.show_message(self, self.tr("No se ha podido abrir la copia de {0}. Sigue guardada en {1}").format(
+                names, str(unreadable[0].folder)), kind="warning", duration=12000)
         return opened
 
     def open_markdown(self, path: str) -> MarkdownTab | None:

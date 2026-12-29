@@ -34,17 +34,17 @@ class Recovery:
     def _hold(self) -> None:
         """La carpeta de esta ejecución, con su cerrojo: mientras viva, nadie más la da por abandonada."""
         if self._lock is None:
-            self.folder.mkdir(parents=True, exist_ok=True)
+            core_recovery._private_folder(self.folder)
             self._lock = QLockFile(str(self.folder / LOCK_NAME))
             self._lock.setStaleLockTime(0)  # no caduca con el tiempo: solo si el proceso ya no existe
             self._lock.tryLock(0)
 
     def store(self, key: str, data: bytes, name: str, path: str) -> bool:
-        self._hold()
         try:
+            self._hold()
             return core_recovery.store(self.folder, key, data, name, path)
-        except OSError:
-            return False  # disco lleno o carpeta sin permiso: se sigue trabajando sin copia
+        except Exception:
+            return False  # disco lleno, carpeta sin permiso...: se sigue trabajando sin copia, nunca con un aviso
 
     def discard(self, key: str) -> None:
         if self._lock is not None:
@@ -110,7 +110,10 @@ def recovery() -> Recovery:
 def recovered_name(name: str) -> str:
     """«informe.pdf» pasa a «informe (recuperado).pdf»: se abre sin título, para guardarlo donde se quiera."""
     path = Path(name)
-    return _tr("{0} (recuperado)").format(path.stem) + (path.suffix or ".pdf")
+    mark = _tr("{0} (recuperado)")
+    if path.stem.endswith(mark.format("")):
+        return path.stem + (path.suffix or ".pdf")  # recuperado por segunda vez: la marca no se apila
+    return mark.format(path.stem) + (path.suffix or ".pdf")
 
 
 def ask_to_recover(parent: QWidget | None, entries: list[Recovered]) -> str:
@@ -123,6 +126,10 @@ def ask_to_recover(parent: QWidget | None, entries: list[Recovered]) -> str:
     box.setInformativeText(_tr("Quedó una copia de:\n{0}\n\n¿Abrirla para seguir donde lo dejaste?").format(names))
     recover = box.addButton(_tr("Recuperar"), QMessageBox.ButtonRole.AcceptRole)
     discard = box.addButton(_tr("Descartar"), QMessageBox.ButtonRole.DestructiveRole)
+    # Sin un botón que sirva de «cancelar», ni Esc ni cerrar la ventana hacían nada: había que elegir entre
+    # abrirlo todo ya o perderlo para siempre.
+    later = box.addButton(_tr("Más tarde"), QMessageBox.ButtonRole.RejectRole)
+    box.setEscapeButton(later)
     box.setDefaultButton(recover)
     box.exec()
     clicked = box.clickedButton()

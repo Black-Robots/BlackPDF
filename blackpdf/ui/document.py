@@ -196,10 +196,13 @@ class PdfDocument(QObject):
         """Contenido actual (incluye cambios sin guardar), para herramientas."""
         return self._copy()
 
-    def recovery_bytes(self) -> bytes | None:
+    def recovery_bytes(self, limit: int = 0) -> bytes | None:
         """El documento con sus cambios, para la copia de recuperación; None si no se debe dejar una (uno cifrado:
-        su copia pediría la contraseña al recuperarla, y sin cifrar no debe quedar en el disco)."""
+        su copia pediría la contraseña al recuperarla, y sin cifrar no debe quedar en el disco) o si la última
+        copia que se hizo de él ya pasaba de `limit` bytes (copiarlo entero para tirarlo paraba la ventana)."""
         if self._encrypted or self._doc.is_closed or self._doc.page_count < 1:
+            return None
+        if limit and self._copy_size > limit:
             return None
         return self._copy()
 
@@ -318,6 +321,7 @@ class PdfDocument(QObject):
             return
         data = self._history.undo(self._history_bytes())
         self._replace(self._from_history(data))
+        self._copy_size = len(data)  # el tamaño de lo que hay ahora: lo usa la copia de recuperación
         # Deshacer hasta lo que hay en el archivo lo deja como sin cambios.
         self._set_modified(self._history.position != self._clean_position)
         self.historyChanged.emit()
@@ -328,6 +332,7 @@ class PdfDocument(QObject):
             return
         data = self._history.redo(self._history_bytes())
         self._replace(self._from_history(data))
+        self._copy_size = len(data)
         self._set_modified(self._history.position != self._clean_position)
         self.historyChanged.emit()
         self.changed.emit(None)

@@ -208,6 +208,51 @@ def test_outline_top_of_named_destination():
     assert item.page == 1 and outline_top(doc, item) == pytest.approx(expected.y, abs=0.5)
 
 
+def test_heavy_pages_are_not_drawn_for_a_link_preview(monkeypatch):
+    """Un escaneo enorme o un plano con muchísimos trazos tardan segundos: no se pintan por pasar el ratón."""
+    from blackpdf.core import navigation
+
+    doc = build_pdf(1)
+    assert not navigation.heavy_to_preview(doc[0])
+    scan = pymupdf.open()
+    page = scan.new_page()
+    page.insert_image(page.rect, pixmap=pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 5200, 4000), False))
+    scan = pymupdf.open("pdf", scan.tobytes())
+    assert navigation.heavy_to_preview(scan[0]), "20,8 millones de píxeles"
+    # Una imagen repetida en la página cuenta una vez: 6 x 4 millones de píxeles no la hacen pesada.
+    tiled = pymupdf.open()
+    page = tiled.new_page()
+    xref = page.insert_image(pymupdf.Rect(0, 0, 100, 100), pixmap=pymupdf.Pixmap(pymupdf.csGRAY, pymupdf.IRect(0, 0, 2000, 2000), False))
+    for i in range(1, 6):
+        page.insert_image(pymupdf.Rect(i * 90, 0, i * 90 + 100, 100), xref=xref)
+    tiled = pymupdf.open("pdf", tiled.tobytes())
+    assert len(tiled[0].get_images()) >= 1 and not navigation.heavy_to_preview(tiled[0])
+
+    monkeypatch.setattr(navigation, "PREVIEW_MAX_CONTENT", 20)
+    assert navigation.heavy_to_preview(pymupdf.open("pdf", doc.tobytes())[0]), "y por lo que ocupa su dibujo"
+
+    # «/Length 5 0 R» (lo que escribe Ghostscript): el tamaño se lee siguiendo la referencia. MuPDF al guardar
+    # lo deja siempre directo, así que el PDF se escribe a mano, con su tabla de referencias.
+    drawing = b"0 0 m 100 100 l S\n" * 10
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+        b"<< /Length 5 0 R >>\nstream\n" + drawing + b"\nendstream",
+        str(len(drawing)).encode(),
+    ]
+    raw, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(raw))
+        raw += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    start = len(raw)
+    raw += b"xref\n0 6\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    raw += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % start
+    indirect = pymupdf.open("pdf", raw)
+    assert indirect.xref_get_key(indirect[0].get_contents()[0], "Length")[0] == "xref", "la prueba vale: sigue indirecto"
+    assert navigation.heavy_to_preview(indirect[0])
+
+
 def test_preview_area_starts_at_the_text_it_points_to():
     from blackpdf.core.navigation import preview_area
 

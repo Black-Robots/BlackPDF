@@ -207,6 +207,7 @@ class PdfViewer(QAbstractScrollArea):
             self.viewport().update()
 
     def set_tool(self, tool) -> None:
+        self.set_hover_link(None)  # la vista previa de un enlace es de la herramienta que se deja
         if self._tool is not None:
             self._tool.deactivate()
         self._tool = tool
@@ -741,6 +742,8 @@ class PdfViewer(QAbstractScrollArea):
             return
         try:
             page = self.model.doc[link.page]
+            if navigation.heavy_to_preview(page):
+                return  # pintarla de una vez pararía la ventana solo por dejar el ratón quieto
             area = navigation.preview_area(page, link.top)
             ratio = self.devicePixelRatioF()
             scale = LINK_PREVIEW_SCALE * ratio
@@ -899,6 +902,7 @@ class PdfViewer(QAbstractScrollArea):
     # Eventos del modelo
     # ======================================================================
     def _on_model_changed(self, pages) -> None:
+        self.set_hover_link(None)  # la vista previa de un enlace enseñaría la página de antes del cambio
         if pages is None:
             self._back.clear()
             self._forward.clear()

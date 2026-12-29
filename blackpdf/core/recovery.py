@@ -39,11 +39,29 @@ class Recovered:
 def _replace(target: Path, data: bytes) -> None:
     """Escribe aparte y sustituye de una vez: un corte a medias no deja una copia rota."""
     draft = target.with_name(target.name + ".tmp")
-    with open(draft, "wb") as handle:
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    os.replace(draft, target)
+    # Solo para su dueño: es el documento entero, aunque el original no lo pudiera leer nadie más.
+    try:
+        with open(os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(draft, target)
+    except OSError:
+        try:
+            draft.unlink()  # con el disco lleno no se deja además el trozo a medias
+        except OSError:
+            pass
+        raise
+
+
+def _private_folder(folder: Path) -> None:
+    """La carpeta de la sesión, sin acceso para los demás usuarios del equipo."""
+    if not folder.is_dir():
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(folder, 0o700)
+        except OSError:
+            pass
 
 
 def store(folder: str | os.PathLike, key: str, data: bytes, name: str, path: str = "") -> bool:
@@ -52,11 +70,13 @@ def store(folder: str | os.PathLike, key: str, data: bytes, name: str, path: str
         discard(folder, key)
         return False
     folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
+    _private_folder(folder)
     _replace(folder / f"{key}.pdf", data)
     # La ficha, después: una copia sin ficha no se ofrece (está a medio escribir).
     info = {"name": name, "path": path, "saved": time.time()}
-    _replace(folder / f"{key}.json", json.dumps(info, ensure_ascii=False).encode("utf-8"))
+    # En ASCII: un nombre de archivo antiguo que no es UTF-8 (Linux lo entrega con bytes sueltos) no se puede
+    # escribir como UTF-8, y la copia se quedaba sin ficha.
+    _replace(folder / f"{key}.json", json.dumps(info).encode("ascii"))
     return True
 
 

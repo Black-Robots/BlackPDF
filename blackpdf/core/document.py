@@ -170,6 +170,10 @@ def _walk_page_tree(doc: pymupdf.Document, repair: bool) -> int:
     root = mupdf.pdf_dict_gets(mupdf.pdf_dict_gets(mupdf.pdf_trailer(pdf), "Root"), "Pages")
     if not mupdf.pdf_is_dict(root):
         return 0
+    turn = mupdf.pdf_dict_gets(root, "Rotate")
+    if not mupdf.pdf_is_null(turn) and mupdf.pdf_to_int(turn) % 90:
+        # El giro también se hereda desde la raíz: mismo arreglo que en cada nodo (ver más abajo).
+        mupdf.pdf_dict_puts(root, "Rotate", mupdf.pdf_new_int((mupdf.pdf_to_int(turn) + 45) // 90 * 90 % 360))
     seen = {mupdf.pdf_to_num(root)}
     budget = _PAGE_TREE_NODES
     frames = [[root, mupdf.pdf_dict_gets(root, "Kids"), 0, 0]]  # nodo, sus /Kids, hijo siguiente, páginas contadas

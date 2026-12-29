@@ -1,6 +1,10 @@
 """Copias de recuperación de documentos con cambios sin guardar."""
 
 import json
+import os
+import stat
+
+import pytest
 
 from blackpdf.core import recovery
 
@@ -45,3 +49,37 @@ def test_documents_too_large_leave_no_copy(tmp_path, monkeypatch):
     monkeypatch.setattr(recovery, "MAX_BYTES", 10)
     assert recovery.store(folder, "doc", b"x" * 11, "a.pdf") is False
     assert recovery.entries(folder) == [], "y la copia vieja, que ya no vale, se quita"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="permisos de POSIX")
+def test_copies_are_private_to_their_owner(tmp_path):
+    """La copia es el documento entero: nadie más del equipo debe poder leerla, fuera como fuera el original."""
+    folder = tmp_path / "base" / "sesion"
+    recovery.store(folder, "doc", b"%PDF-contenido", "privado.pdf")
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o700
+    for name in ("doc.pdf", "doc.json"):
+        assert stat.S_IMODE((folder / name).stat().st_mode) == 0o600
+    recovery.store(folder, "doc", b"%PDF-otra", "privado.pdf")
+    assert stat.S_IMODE((folder / "doc.pdf").stat().st_mode) == 0o600, "al renovarla, igual"
+
+
+def test_a_file_name_that_is_not_utf8_still_gets_its_copy(tmp_path):
+    """Un nombre antiguo en Latin-1 llega con bytes sueltos: la ficha se escribía en UTF-8 y fallaba."""
+    folder = tmp_path / "sesion"
+    name = "a\udcf1o.pdf"
+    assert recovery.store(folder, "doc", b"%PDF-x", name, "/carpeta/" + name) is True
+    assert [(e.name, e.path) for e in recovery.entries(folder)] == [(name, "/carpeta/" + name)]
+
+
+def test_a_failed_write_leaves_no_half_written_piece(tmp_path, monkeypatch):
+    folder = tmp_path / "sesion"
+    recovery.store(folder, "doc", b"%PDF-vieja", "a.pdf")
+
+    def no_room(_descriptor):
+        raise OSError(28, "No queda espacio")
+
+    monkeypatch.setattr(recovery.os, "fsync", no_room)
+    with pytest.raises(OSError):
+        recovery.store(folder, "doc", b"%PDF-nueva", "a.pdf")
+    assert sorted(path.name for path in folder.iterdir()) == ["doc.json", "doc.pdf"], "sin restos .tmp"
+    assert recovery.read(recovery.entries(folder)[0]) == b"%PDF-vieja", "y la copia anterior sigue entera"

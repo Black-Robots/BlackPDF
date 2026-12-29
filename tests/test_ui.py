@@ -5591,7 +5591,11 @@ def test_narrow_window_makes_room_for_the_right_panel(qapp, window, tmp_path):
 
     path = tmp_path / "doc.pdf"
     build_pdf(3).save(path)
-    window.resize(940, 640)
+    # 880 y no 940: con los anchos de serie de los dos paneles, a 940 cabían por cuatro píxeles y la prueba
+    # solo pasaba si otra anterior había dejado un panel más ancho.
+    window.resize(880, 640)
+    settings().comments_visible = False  # se parte con el panel derecho cerrado, lo deje como lo deje otra prueba
+    settings().sidebar_visible = True
     window.open_files([str(path)])
     pump(qapp, 0.5)
     tab = window.current_tab()
@@ -6195,6 +6199,45 @@ def test_unsaved_changes_survive_an_unexpected_close(qapp, window, tmp_path, mon
     assert [(c.name, c.path) for c in copies] == [("informe.pdf", str(path))]
     assert tab._autosave() is False, "sin cambios nuevos no se vuelve a escribir"
 
+    # Quien edita sin parar no tiene nunca ocho segundos de calma: pasado un minuto, la copia se hace igual.
+    tab.rotate_pages(90, [1])
+    assert tab._autosave() is False, "recién editado, todavía no"
+    tab._uncopied_since -= 61
+    assert tab._autosave() is True, "pero no se queda sin copia por no parar"
+    tab.rotate_pages(270, [1])
+
+    # Un cambio que se funde con el paso anterior (lo que hace el asistente, un deslizador) no añade un paso
+    # de deshacer, pero es otro contenido: la copia se renueva.
+    position = tab.document.history.position
+    tab.document.edit("Girar", lambda doc: doc[2].set_rotation(180), [2], merge=("prueba", 1))
+    tab.document.edit("Girar", lambda doc: doc[2].set_rotation(270), [2], merge=("prueba", 1))
+    assert tab.document.history.position == position + 1
+    tab._last_edit -= 60
+    assert tab._autosave() is True
+    tab.document.edit("Girar", lambda doc: doc[2].set_rotation(0), [2], merge=("prueba", 1))
+    assert tab.document.history.position == position + 1, "mismo paso de deshacer"
+    tab._last_edit -= 60
+    assert tab._autosave() is True, "pero la copia no puede quedarse con lo de antes"
+    stored = pymupdf.open("pdf", core_recovery.read(core_recovery.entries(mine.folder)[0]))
+    assert [stored[i].rotation for i in range(3)] == [90, 0, 0]
+
+    # Si la copia no se puede escribir (disco lleno), no se da por hecha: se vuelve a intentar al cabo de un rato.
+    def full_disk(*_args, **_kwargs):
+        raise OSError(28, "sin sitio")
+
+    real_store = core_recovery.store
+    tab.rotate_pages(90, [2])
+    tab._last_edit -= 60
+    monkeypatch.setattr(core_recovery, "store", full_disk)
+    assert tab._autosave() is False
+    monkeypatch.setattr(core_recovery, "store", real_store)
+    assert tab._autosave() is False, "no enseguida: con el disco lleno sería copiar el documento cada 15 segundos"
+    tab._recovery_retry = 0.0
+    assert tab._autosave() is True, "pasado un rato, con sitio, la copia se pone al día"
+    stored = pymupdf.open("pdf", core_recovery.read(core_recovery.entries(mine.folder)[0]))
+    assert [stored[i].rotation for i in range(3)] == [90, 0, 90]
+    tab.rotate_pages(270, [2])
+
     # Al guardar, la copia sobra.
     assert tab.save()
     assert core_recovery.entries(mine.folder) == []
@@ -6220,6 +6263,36 @@ def test_unsaved_changes_survive_an_unexpected_close(qapp, window, tmp_path, mon
     assert later.abandoned() == [] and not mine.folder.exists(), "la copia vieja ya no se ofrece"
     assert len(core_recovery.entries(later.folder)) == 1, "y lo recuperado sigue protegido hasta que se guarde"
 
+    # Una copia que no se puede abrir no se borra (se vuelve a ofrecer), y no impide recuperar las demás.
+    crashed = Recovery(base)
+    crashed.store("buena", build_pdf(2).tobytes(), "buena.pdf", "")
+    crashed.store("rota", b"esto no es un PDF", "rota.pdf", "")
+    crashed._lock.unlock()
+    count = len(window.document_tabs())
+    assert window.recover_unsaved(answer="recover") == 1
+    pump(qapp, 0.3)
+    assert len(window.document_tabs()) == count + 1
+    assert [entry.name for entry in core_recovery.entries(crashed.folder)] == ["rota.pdf"], "la ilegible sigue ahí"
+    window.current_tab().document._modified = False
+    window.close_current_tab()
+    pump(qapp, 0.2)
+
+    # Si lo recuperado no consigue su copia nueva, la vieja no se borra hasta que la consiga o se guarde.
+    again = Recovery(base)
+    again.store("doc", build_pdf(2).tobytes(), "pendiente.pdf", "")
+    again._lock.unlock()
+    monkeypatch.setattr(core_recovery, "store", full_disk)
+    assert window.recover_unsaved(answer="recover") == 1
+    pump(qapp, 0.3)
+    pending = window.current_tab()
+    assert "pendiente.pdf" in [entry.name for entry in core_recovery.entries(again.folder)], "sin copia nueva, no se pierde la vieja"
+    monkeypatch.setattr(core_recovery, "store", real_store)
+    assert pending._autosave(force=True) is True
+    assert not again.folder.exists() or core_recovery.entries(again.folder) == [], "ya tiene la suya: la vieja sobra"
+    pending.document._modified = False
+    window.close_current_tab()
+    pump(qapp, 0.2)
+
     # Descartar borra las copias; cerrar una pestaña a sabiendas, la suya.
     stale = Recovery(base)
     stale.store("x1", build_pdf(1).tobytes(), "otro.pdf", "")
@@ -6230,6 +6303,152 @@ def test_unsaved_changes_survive_an_unexpected_close(qapp, window, tmp_path, mon
     pump(qapp, 0.2)
     assert core_recovery.entries(later.folder) == []
     tab.document._modified = False
+
+
+def test_a_document_opened_in_a_narrow_window_keeps_readable_pages(qapp, window, tmp_path):
+    """Con los comentarios recordados como abiertos y poca ventana, al abrir no se quedan los dos paneles."""
+    from blackpdf.ui.document_tab import MIN_SIDE_VIEW
+    from blackpdf.ui.settings import settings
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(3).save(path)
+    window.resize(900, 640)
+    settings().comments_visible = True
+    settings().sidebar_visible = True
+    try:
+        window.open_files([str(path)])
+        pump(qapp, 0.9)
+        tab = window.current_tab()
+        left, view, right = tab.splitter.sizes()[:3]
+        assert right > 200 and left == 0 and view >= MIN_SIDE_VIEW, (left, view, right)
+        assert settings().sidebar_visible, "la preferencia no cambia: el izquierdo vuelve al cerrar el derecho"
+        tab.set_comments_visible(False)
+        pump(qapp, 0.7)
+        assert tab.splitter.sizes()[0] > 150
+    finally:
+        settings().comments_visible = False
+        settings().sidebar_visible = True
+
+
+def test_panels_come_back_after_organizing_or_dragging_the_divider(qapp, window, tmp_path):
+    """El panel izquierdo que se apartó vuelve también por estos dos caminos, no solo con los botones."""
+    from blackpdf.ui.settings import settings
+
+    path = tmp_path / "doc.pdf"
+    build_pdf(3).save(path)
+    settings().comments_visible = True
+    settings().sidebar_visible = True
+    try:
+        # Cerrar el panel de la derecha arrastrando su divisor.
+        window.resize(900, 640)
+        window.open_files([str(path)])
+        pump(qapp, 0.9)
+        tab = window.current_tab()
+        assert tab.splitter.sizes()[0] == 0 and tab._sidebar_hidden_for_right
+        sizes = tab.splitter.sizes()
+        tab.splitter.setSizes([0, sum(sizes), 0, 0])
+        tab._sidebar_resized(0, 2)  # lo que avisa el divisor al soltarlo plegado
+        pump(qapp, 0.7)
+        assert tab.splitter.sizes()[0] > 150 and tab.sidebar_button.isChecked() and not tab._comments_shown
+
+        # Entrar y salir de Organizar con una herramienta con vista previa abierta.
+        window.resize(1320, 700)
+        pump(qapp, 0.3)
+        tab.set_comments_visible(True)
+        pump(qapp, 0.7)
+        if not tab._sidebar_open():
+            tab.toggle_sidebar()
+            pump(qapp, 0.6)
+        tab.start_live_tool("watermark")
+        pump(qapp, 0.8)
+        assert tab.splitter.sizes()[0] == 0, "la herramienta aparta las miniaturas para dejar sitio"
+        tab.set_organize_mode(True)
+        pump(qapp, 0.5)
+        tab.set_organize_mode(False)
+        pump(qapp, 0.8)
+        assert tab.live_panel is None and tab.splitter.sizes()[0] > 150, "al volver, las miniaturas están"
+    finally:
+        settings().comments_visible = False
+        settings().sidebar_visible = True
+
+
+def test_a_document_that_fits_again_after_undo_gets_its_copy(qapp, opened):
+    """El tamaño que decide si un documento deja copia es el de lo que hay ahora, también tras deshacer."""
+    _, tab, _ = opened
+    doc = tab.document
+    limit = len(doc.recovery_bytes()) * 4
+
+    def grow(pdf):
+        page = pdf.new_page()
+        page.insert_image(page.rect, pixmap=pymupdf.Pixmap(pymupdf.csGRAY, 300, 300, os.urandom(300 * 300), False))
+
+    doc.edit("Crecer", grow, None)
+    assert len(doc.recovery_bytes(limit)) > limit, "la primera vez se copia: aún no se sabe lo que ocupa"
+    assert doc.recovery_bytes(limit) is None, "demasiado grande: ya ni se copia"
+    doc.undo()
+    assert doc.recovery_bytes(limit) is not None, "vuelve a caber: vuelve a tener copia"
+    doc.redo()
+    assert doc.recovery_bytes(limit) is None
+    doc.undo()
+    doc._modified = False
+
+
+def test_the_recovery_names_and_folder_problems(qapp, tmp_path):
+    from blackpdf.ui.recovery import Recovery, recovered_name
+
+    once = recovered_name("informe.pdf")
+    assert once == "informe (recuperado).pdf" and recovered_name(once) == once, "la marca no se apila"
+    blocked = tmp_path / "ocupado"
+    blocked.write_text("no es una carpeta", encoding="utf-8")
+    assert Recovery(blocked).store("doc", b"%PDF-x", "a.pdf", "") is False, "sin carpeta no hay copia, pero tampoco un fallo"
+
+
+def test_the_recovery_question_can_be_left_for_later(qapp, window, tmp_path):
+    """Esc o cerrar el aviso lo deja para otro momento: antes había que elegir entre abrirlo todo o perderlo."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QMessageBox
+
+    from blackpdf.core.recovery import Recovered
+    from blackpdf.ui.recovery import ask_to_recover
+
+    entry = Recovered(tmp_path, "doc", "informe.pdf", "", 0.0)
+    seen = {}
+
+    def press_escape():
+        boxes = [widget for widget in QApplication.topLevelWidgets() if isinstance(widget, QMessageBox) and widget.isVisible()]
+        try:
+            seen["escape"] = boxes[0].escapeButton() is not None
+            seen["buttons"] = len(boxes[0].buttons())
+            QTest.keyClick(boxes[0], Qt.Key.Key_Escape)
+        finally:
+            for box in boxes:
+                if box.isVisible():
+                    seen["stuck"] = True
+                    box.done(0)  # que la prueba no se quede esperando si Esc no ha hecho nada
+
+    QTimer.singleShot(200, press_escape)
+    assert ask_to_recover(window, [entry]) == "later"
+    assert seen == {"escape": True, "buttons": 3}
+
+
+def test_clearing_recents_forgets_the_last_session_too(qapp, tmp_path):
+    from blackpdf.ui import settings as settings_module
+    from blackpdf.ui.settings import settings
+
+    kept = tmp_path / "informe.pdf"
+    build_pdf(1).save(kept)
+    attachment = settings_module.attachments_folder() / "adjunto-de-prueba.pdf"
+    attachment.parent.mkdir(parents=True, exist_ok=True)
+    build_pdf(1).save(attachment)
+    try:
+        settings().set_session_paths([str(kept), str(attachment)])
+        assert settings().session_paths() == [str(kept)], "la copia temporal de un adjunto no es parte de la sesión"
+        settings().clear_recents()
+        assert settings().session_paths() == [], "borrar la lista no deja la última sesión a la vista"
+    finally:
+        settings().set_session_paths([])
+        attachment.unlink(missing_ok=True)
 
 
 def test_suggested_output_name_follows_the_interface_language(qapp):

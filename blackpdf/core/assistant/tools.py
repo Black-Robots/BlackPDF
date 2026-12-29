@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -477,23 +478,29 @@ REASONS = {
 def _edit_text(doc: pymupdf.Document, args: dict) -> ToolResult:
     page = _page(doc, args["page"])
     find = _text(args["find"], "find").strip()
-    replacement = "".join(ch for ch in str(args["replace"])[:MAX_WRITTEN] if ch >= " " and not "\ud800" <= ch <= "\udfff")
+    # Un salto de línea en lo nuevo es un espacio: quitarlo sin más pegaba dos palabras («abril\nde» → «abrilde»).
+    replacement = "".join(ch for ch in re.sub(r"\s*[\r\n]+\s*", " ", str(args["replace"])[:MAX_WRITTEN])
+                          if ch >= " " and not "\ud800" <= ch <= "\udfff")
+    # read_page parte las líneas con saltos y el texto que se edita las une con espacios: lo copiado de allí
+    # tal cual no aparecía aquí. Se busca con los espacios flexibles y se sustituye lo que haya de verdad.
+    pattern = re.compile(r"\s+".join(re.escape(word) for word in find.split()))
     found = []
     for item in content_edit.text_items(page):
         text, attrs = content_edit.editing_text(page, item)
-        if find in text:
-            found.append((item, text, attrs))
+        matches = pattern.findall(text)
+        if matches:
+            found.append((item, text, attrs, matches))
     if not found:
         raise ToolError(f"the text {find!r} is not in this page's own content in one piece (it may be an annotation, a "
                         "scan, or split between two paragraphs); copy a shorter phrase exactly from read_page")
-    if len(found) > 1 or found[0][1].count(find) > 1:
-        times = sum(text.count(find) for _item, text, _attrs in found)
+    if len(found) > 1 or len(found[0][3]) > 1:
+        times = sum(len(matches) for _item, _text, _attrs, matches in found)
         raise ToolError(f"the text {find!r} appears {times} times on this page; include a few more words around it "
                         "so that it is unique")
-    item, text, attrs = found[0]
+    item, text, attrs, _matches = found[0]
     if not item.editable:
         raise ToolError(f"that text cannot be rewritten: {REASONS.get(item.reason, item.reason or 'unsupported')}")
-    changed = text.replace(find, replacement, 1)
+    changed = pattern.sub(lambda _match: replacement, text, count=1)
     layout = content_edit.replace_text(page, item, changed, content_edit.spread_attrs(text, attrs, changed))
     note = " A similar font was used because the original one lacks some of the new characters." if layout.substituted else ""
     return _done(f"Text rewritten on page {page.number + 1}.{note}", page)

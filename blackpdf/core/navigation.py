@@ -194,6 +194,32 @@ def preview_area(page: pymupdf.Page, top: float, width: float = 460.0, height: f
     return pymupdf.Rect(x0, y0, x0 + width, y0 + height)
 
 
+PREVIEW_MAX_CONTENT = 600_000
+"""Bytes de dibujo (comprimidos) a partir de los cuales una página no se pinta para una vista previa."""
+PREVIEW_MAX_PIXELS = 20_000_000
+"""Lo mismo en píxeles de imagen: un escaneo a 600 ppp pasa de 30 millones."""
+
+
+def heavy_to_preview(page: pymupdf.Page) -> bool:
+    """Si pintar la página costaría demasiado para algo tan pasajero como la vista previa de un enlace: un
+    plano con cientos de miles de trazos o un escaneo enorme tardan segundos, y la vista previa se pinta de una
+    vez. Se mira sin leer el contenido: lo que ocupa su dibujo y el tamaño de sus imágenes."""
+    doc = page.parent
+    try:
+        content = 0
+        for xref in page.get_contents():
+            kind, value = doc.xref_get_key(xref, "Length")
+            if kind == "xref":  # «/Length 5 0 R»: lo que escribe Ghostscript, entre otros
+                value = doc.xref_object(int(value.split()[0])).strip()
+                kind = "int" if value.isdigit() else ""
+            content += int(value) if kind == "int" else 0
+        # Cada imagen una vez, aunque la página la use con varios nombres.
+        pixels = sum({image[0]: int(image[2]) * int(image[3]) for image in page.get_images()}.values())
+    except Exception:
+        return False
+    return content > PREVIEW_MAX_CONTENT or pixels > PREVIEW_MAX_PIXELS
+
+
 def page_text(page: pymupdf.Page, clip: pymupdf.Rect | None = None) -> str:
     """Texto de la página o de una zona visible."""
     if clip is not None:

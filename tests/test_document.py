@@ -479,6 +479,17 @@ def test_an_empty_branch_of_the_page_tree_is_not_a_page():
 
 
 
+def test_an_odd_rotation_inherited_from_the_root_is_read_as_it_is_drawn():
+    """El giro raro también puede venir heredado de la raíz del árbol de páginas, no solo de la página."""
+    doc = pymupdf.open()
+    doc.new_page(width=600, height=800)
+    root = doc.xref_get_key(doc.pdf_catalog(), "Pages")[1].split()[0]
+    doc.xref_set_key(int(root), "Rotate", "100")
+    doc.xref_set_key(doc[0].xref, "Rotate", "null")
+    opened = open_pdf(doc.tobytes())
+    assert opened[0].rotation == 90 and (opened[0].rect.width, opened[0].rect.height) == (800, 600)
+
+
 @pytest.mark.parametrize("written, seen", [(45, 90), (100, 90), (135, 180), (30, 0), (315, 0), (225, 270)])
 def test_a_rotation_that_is_not_a_right_angle_is_read_as_it_is_drawn(written, seen):
     """/Rotate 45: MuPDF pinta la página girada 90 y PyMuPDF decía 0; lo que se ponía encima caía en otro sitio."""
