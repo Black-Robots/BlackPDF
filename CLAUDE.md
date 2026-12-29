@@ -31,6 +31,8 @@ tests/           → tests de core con PDFs generados en el propio test.
 - Scroll continuo con render perezoso (solo páginas visibles) y caché.
 - Zoom (Ctrl+rueda, ajustar a ancho/página), modo noche, pantalla completa.
 - Panel de miniaturas, índice (marcadores), búsqueda de texto con resaltado.
+- Vista previa de cada PDF en el Explorador de Windows: `native/thumb/blackthumb.c` es la extensión que carga
+  Windows (la registra el instalador) y le pide la imagen a `BlackPDF.exe --thumbnail` (`core/thumbnail.py`, sin Qt).
 
 **Organizar (en el panel de miniaturas)**
 - Reordenar arrastrando, rotar, eliminar, duplicar, insertar páginas en blanco o de otro PDF.

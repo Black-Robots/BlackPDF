@@ -139,6 +139,20 @@ def _assistant_check() -> bool:
         doc.close()
 
 
+def _thumbnail_check(folder: Path, source: Path) -> bool:
+    """La vista previa para el explorador de archivos: la imagen de la primera página y, en el programa de
+    Windows, la biblioteca que el Explorador carga para pedirla (el instalador registra esa ruta)."""
+    import sys
+
+    from .core.thumbnail import save_thumbnail
+
+    output = folder / "vista-previa.bmp"
+    save_thumbnail(source, output, 256)
+    library = Path(sys.executable).parent / "_internal" / "blackthumb.dll"
+    packaged_for_windows = sys.platform == "win32" and getattr(sys, "frozen", False)
+    return output.read_bytes()[:2] == b"BM" and (not packaged_for_windows or library.is_file())
+
+
 def _translations_check() -> bool:
     """Las traducciones compiladas viajan con la aplicación y se pueden leer."""
     from PySide6.QtCore import QTranslator
@@ -260,6 +274,7 @@ def run(target: str | None = None) -> int:
             attempt("Markdown", lambda: _markdown_check(Path(folder)))
             attempt("PDF a Word", lambda: _word_check(Path(folder), source))
             attempt("asistente de IA", _assistant_check)
+            attempt("vista previa para el explorador", lambda: _thumbnail_check(Path(folder), source))
     except Exception as exc:  # cualquier fallo debe quedar en el informe
         check("ejecución", False, repr(exc))
     if skip_qt:

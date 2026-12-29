@@ -21,11 +21,23 @@ Disponible para **Windows 10/11** y **Linux**, en español, inglés, portugués 
 - Pestañas para varios documentos, archivos recientes y vuelta a la última página leída.
 - Scroll continuo con render por teselas (solo se dibuja lo visible), zoom con Ctrl+rueda, ajuste al ancho o a la página.
 - Modo noche que conserva los colores, pantalla completa, miniaturas, índice y búsqueda con resaltado.
+- En Windows, el Explorador de archivos muestra una vista previa de la primera página de cada PDF en vez de un icono.
 - Historial de navegación (Alt+Izquierda o botón Atrás del ratón) y enlaces internos y externos.
 - Vista dividida (Ctrl+\\): el mismo documento en dos puntos, otro PDF abierto o cualquier PDF del disco, con desplazamiento sincronizado opcional para comparar versiones.
 - Abre también imágenes, XPS y EPUB convirtiéndolos a PDF.
+- Lee Markdown (.md) como la vista previa de un editor: con formato, sin páginas, en el tema claro u oscuro, con enlaces e imágenes; se actualiza al guardar el archivo y se puede exportar a PDF.
 - Panel de capas para planos: mostrar u ocultar cada capa y elegir cuáles se ven al abrir el PDF.
 - Etiquetas de página (i, ii, iii o A-101...) en el cuadro de página y las miniaturas, con editor y vista previa.
+
+**Editar el propio PDF**
+- Haz clic en cualquier texto para reescribirlo en el sitio con su misma letra, moverlo, borrarlo o cambiarle el color, el tamaño, la negrita y la cursiva; los párrafos se recolocan mientras escribes.
+- Mueve, estira, gira, sustituye, guarda o borra las imágenes de la página.
+- Se cambia el contenido de verdad, no se tapa con un recuadro blanco, y cada cambio se puede deshacer.
+
+**Asistente de IA (opcional, con tu propio servicio)**
+- Un panel de chat (Ctrl+I) junto al documento: le pides algo y lo hace sobre el PDF abierto: resumir, resaltar las ideas clave, poner un marcador en cada capítulo, rellenar un formulario o corregir un examen en rojo como un profesor (vistos, cruces, correcciones y la nota).
+- Conectas tu propio servicio con tu clave: Claude o cualquier API compatible con OpenAI, también modelos locales como Ollama, con los que nada sale de tu equipo. BlackPDF sigue funcionando sin conexión salvo que actives esto.
+- El asistente solo llega al documento abierto a través de un conjunto cerrado de herramientas, nunca ejecuta código, y cada cambio que hace es un paso de deshacer.
 
 **Organizar**
 - Arrastrar miniaturas para reordenar, en el panel lateral o en el modo Organizar a pantalla completa (Ctrl+G).
@@ -84,7 +96,7 @@ Paleta de comandos con Ctrl+K y atajos de teclado estándar (lista completa en M
 | Linux (cualquier distribución con glibc 2.35+) | `BlackPDF-<versión>-x86_64.AppImage` | `chmod +x BlackPDF-*.AppImage` y ejecutarlo. |
 | Debian, Ubuntu, Mint... | `blackpdf_<versión>_amd64.deb` | `sudo apt install ./blackpdf_*_amd64.deb`. Aparece en el menú de aplicaciones y en «Abrir con». |
 
-**Actualizaciones.** Comprobar si hay versiones nuevas es lo único que BlackPDF hace por internet, y lo decides al abrirlo por primera vez (Menú > Avisar de versiones nuevas). Consulta GitHub como mucho una vez al mes y no envía ningún dato tuyo; los avisos se pueden quitar desde el propio aviso. Cada descarga se compara con las sumas SHA-256 publicadas. La instalación de Windows y el AppImage se actualizan solos y vuelven a abrir tus documentos; con el `.deb` se abre el instalador del sistema. También puedes comprobarlo cuando quieras en Menú > Buscar actualizaciones.
+**Actualizaciones.** Comprobar si hay versiones nuevas es lo único que BlackPDF hace por internet por su cuenta (el asistente de IA, si conectas uno, habla con el servicio que tú elijas), y lo decides al abrirlo por primera vez (Menú > Avisar de versiones nuevas). Consulta GitHub como mucho una vez al mes y no envía ningún dato tuyo; los avisos se pueden quitar desde el propio aviso. Cada descarga se compara con las sumas SHA-256 publicadas. La instalación de Windows y el AppImage se actualizan solos y vuelven a abrir tus documentos; con el `.deb` se abre el instalador del sistema. También puedes comprobarlo cuando quieras en Menú > Buscar actualizaciones.
 
 ## Desarrollo
 

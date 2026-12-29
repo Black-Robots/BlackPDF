@@ -1,0 +1,4 @@
+LIBRARY blackthumb
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

@@ -34,6 +34,14 @@ if not NATIVE.is_file():
     raise SystemExit(f"Falta {NATIVE}: compílala con «python native/prc/build.py»")
 binaries = [(str(NATIVE), "blackpdf/native")]
 
+# Vista previa de los PDF en el Explorador de Windows (native/thumb/build.py). Va en la raíz de _internal:
+# desde ahí busca BlackPDF.exe una carpeta más arriba, y es la ruta que registra el instalador.
+if IS_WINDOWS:
+    THUMB = ROOT / "blackpdf" / "native" / "blackthumb.dll"
+    if not THUMB.is_file():
+        raise SystemExit(f"Falta {THUMB}: compílala con «python native/thumb/build.py»")
+    binaries.append((str(THUMB), "."))
+
 # STEP e IGES: gmsh (con OpenCASCADE). Su módulo busca la biblioteca junto a él, en _internal.
 try:
     import gmsh

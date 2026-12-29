@@ -27,6 +27,13 @@ def main() -> int:
     # arrancan con este mismo ejecutable.
     multiprocessing.freeze_support()
 
+    if len(sys.argv) > 1 and sys.argv[1] == "--thumbnail":
+        # Vista previa de un archivo para el explorador (`--thumbnail ENTRADA SALIDA [TAMAÑO]`): sin ventana,
+        # sin Qt y sin avisar a la aplicación que esté abierta. Tiene que ser rápido: se llama una vez por archivo.
+        from .core.thumbnail import main as thumbnail_main
+
+        return thumbnail_main(sys.argv[2:])
+
     for arg in sys.argv[1:]:
         if arg == "--self-test" or arg.startswith("--self-test="):
             from .selftest import run

@@ -15,11 +15,16 @@ if (-not (Test-Path ".venv-win")) {
 }
 $Py = ".venv-win\Scripts\python.exe"
 & $Py -m pip install --disable-pip-version-check -q --upgrade pip
-& $Py -m pip install --disable-pip-version-check -q PySide6-Essentials pymupdf pyhanko gmsh markdown-it-py pyinstaller
+& $Py -m pip install --disable-pip-version-check -q PySide6-Essentials pymupdf pyhanko gmsh markdown-it-py anthropic pyinstaller
 
 Write-Host "==> Biblioteca nativa PRC"
 & $Py native\prc\build.py
 if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar la biblioteca nativa PRC" }
+
+Write-Host "==> Vista previa en el Explorador"
+& $Py native\thumb\build.py --test --output build\thumb-win
+if ($LASTEXITCODE -ne 0) { throw "No se pudo compilar la vista previa para el Explorador" }
+Copy-Item build\thumb-win\blackthumb.dll blackpdf\native\blackthumb.dll -Force
 
 Write-Host "==> PyInstaller"
 & $Py -m PyInstaller --noconfirm --clean --distpath build\dist-win --workpath build\work-win packaging\blackpdf.spec
@@ -30,6 +35,12 @@ Get-Content build\selftest-win.txt
 if (-not (Select-String -Path build\selftest-win.txt -Pattern "RESULTADO: OK" -Quiet)) {
     throw "La autocomprobación ha fallado"
 }
+
+Write-Host "==> Vista previa en el Explorador: prueba"
+# Lo mismo que hace el Explorador: carga la biblioteca ya empaquetada, le da un PDF y espera la imagen.
+& $Py -c "import pymupdf; d = pymupdf.open(); d.new_page().insert_text((72, 96), 'BlackPDF', fontsize=40); d.save(r'build\thumb-win\prueba.pdf')"
+& build\thumb-win\thumbtest.exe build\dist-win\BlackPDF\_internal\blackthumb.dll build\thumb-win\prueba.pdf build\thumb-win\prueba.bmp 256
+if ($LASTEXITCODE -ne 0) { throw "La vista previa para el Explorador no funciona" }
 
 Write-Host "==> Instalador"
 $Iscc = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source

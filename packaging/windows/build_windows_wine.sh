@@ -48,10 +48,14 @@ if ! $WINE 'C:\Python\python.exe' -m pip --version >/dev/null 2>&1; then
     $WINE 'C:\Python\python.exe' -m ensurepip --upgrade
 fi
 $WINE 'C:\Python\python.exe' -m pip install --disable-pip-version-check -q --upgrade pip
-$WINE 'C:\Python\python.exe' -m pip install --disable-pip-version-check -q PySide6-Essentials pymupdf pyhanko gmsh markdown-it-py pyinstaller
+$WINE 'C:\Python\python.exe' -m pip install --disable-pip-version-check -q PySide6-Essentials pymupdf pyhanko gmsh markdown-it-py anthropic pyinstaller
 
 echo "==> Biblioteca nativa PRC (mingw-w64)"
 python3 native/prc/build.py --windows
+
+echo "==> Vista previa en el Explorador (mingw-w64)"
+python3 native/thumb/build.py --test --output build/thumb-win
+cp build/thumb-win/blackthumb.dll blackpdf/native/blackthumb.dll
 
 echo "==> PyInstaller"
 if [ -n "${SKIP_PYINSTALLER:-}" ] && [ -f build/dist-win/BlackPDF/BlackPDF.exe ]; then
@@ -71,6 +75,13 @@ $WINE 'build\dist-win\BlackPDF\BlackPDF.exe' --self-test='build\selftest-win.txt
 wineserver -w
 cat build/selftest-win.txt
 grep -q "RESULTADO: OK" build/selftest-win.txt
+
+echo "==> Vista previa en el Explorador: prueba"
+# Lo mismo que hace el Explorador: carga la biblioteca ya empaquetada, le da un PDF y espera la imagen.
+python3 -c 'import pymupdf; d = pymupdf.open(); d.new_page().insert_text((72, 96), "BlackPDF", fontsize=40); d.save("build/thumb-win/prueba.pdf")' \
+    || .venv/bin/python -c 'import pymupdf; d = pymupdf.open(); d.new_page().insert_text((72, 96), "BlackPDF", fontsize=40); d.save("build/thumb-win/prueba.pdf")'
+$WINE 'build\thumb-win\thumbtest.exe' 'build\dist-win\BlackPDF\_internal\blackthumb.dll' 'build\thumb-win\prueba.pdf' 'build\thumb-win\prueba.bmp' 256
+wineserver -w
 
 ISCC="$WINEPREFIX/drive_c/InnoSetup/ISCC.exe"
 if [ ! -f "$ISCC" ]; then

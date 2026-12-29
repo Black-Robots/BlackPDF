@@ -21,6 +21,7 @@ Available for **Windows 10/11** and **Linux**, in English, Spanish, Portuguese a
 - Tabs for several documents, recent files and reopening at the last page read.
 - Continuous scrolling with tiled rendering (only what is visible is drawn), Ctrl+wheel zoom, fit to width or page.
 - Night mode that keeps colors, full screen, thumbnails, outline and search with highlighting.
+- On Windows, File Explorer shows a preview of the first page of each PDF instead of an icon.
 - Navigation history (Alt+Left or the mouse Back button) and internal and external links.
 - Split view (Ctrl+\\): the same document at two places, another open PDF or any PDF on disk, with optional synchronized scrolling to compare versions.
 - Also opens images, XPS and EPUB by converting them to PDF.
@@ -98,7 +99,7 @@ Command palette with Ctrl+K and standard keyboard shortcuts (full list in Menu >
 
 The Windows installer is not code-signed yet, so Windows SmartScreen may show a warning the first time ("More info" > "Run anyway").
 
-**Updates.** Checking for new versions is the only thing BlackPDF does online, and you decide on first launch (Menu > Notify me of new versions). It asks GitHub at most once a month and sends none of your data; you can also turn the notices off from the notice itself. Each download is checked against the published SHA-256 sums. The Windows installation and the AppImage update themselves and reopen your documents; with the `.deb` the system installer opens. You can also check at any time in Menu > Check for updates.
+**Updates.** Checking for new versions is the only thing BlackPDF does online on its own (the AI assistant, if you connect one, talks to the service you chose), and you decide on first launch (Menu > Notify me of new versions). It asks GitHub at most once a month and sends none of your data; you can also turn the notices off from the notice itself. Each download is checked against the published SHA-256 sums. The Windows installation and the AppImage update themselves and reopen your documents; with the `.deb` the system installer opens. You can also check at any time in Menu > Check for updates.
 
 ## Development
 

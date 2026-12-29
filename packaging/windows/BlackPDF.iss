@@ -1,5 +1,5 @@
 ; Instalador de BlackPDF para Windows (Inno Setup 6.7).
-; Compilar: ISCC.exe /DMyAppVersion=1.4.0 /DSourceDir=..\..\build\dist-win\BlackPDF BlackPDF.iss
+; Compilar: ISCC.exe /DMyAppVersion=1.6.0 /DSourceDir=..\..\build\dist-win\BlackPDF BlackPDF.iss
 ; Firmar (cuando haya certificado): ISCC.exe /Ssigntool="signtool.exe sign /fd sha256 ... $f" /DSignTool=signtool ...
 ;
 ; Actualizar: el mismo AppId instala encima de la versión anterior (misma carpeta, mismas opciones)
@@ -8,7 +8,7 @@
 ; cierra BlackPDF si está abierto, actualiza y lo vuelve a abrir.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "1.4.0"
+  #define MyAppVersion "1.6.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\build\dist-win\BlackPDF"
@@ -23,6 +23,10 @@
 #define MyAppURL "https://blackrobots.org/blackpdf"
 #define MyRepoURL "https://github.com/Black-Robots/BlackPDF"
 #define MyProgId "BlackPDF.Document"
+; Vista previa de los PDF en el Explorador (native/thumb/blackthumb.c): la clase de la biblioteca y la
+; interfaz de miniaturas de Windows (IThumbnailProvider). La llave doble es una llave literal para Inno.
+#define ThumbClsid "{{6B1F4E9A-52C7-4F0B-9C0E-3D8A2B7F51A4}"
+#define ThumbShellEx "ShellEx\{{e357fccd-a995-4576-b01f-234630154e96}"
 
 [Setup]
 AppId={{6C3B2E1A-8F4D-4B7E-9A51-2D7F0C9B4E21}
@@ -166,6 +170,11 @@ spanish.DefaultTask=Abrir la configuración para elegir BlackPDF como lector de 
 brazilianportuguese.DefaultTask=Abrir as configurações para escolher o BlackPDF como leitor de PDF padrão
 portuguese.DefaultTask=Abrir as definições para escolher o BlackPDF como leitor de PDF predefinido
 french.DefaultTask=Ouvrir les paramètres pour choisir BlackPDF comme lecteur PDF par défaut
+english.ThumbTask=Show a preview of each PDF in File Explorer
+spanish.ThumbTask=Mostrar una vista previa de cada PDF en el Explorador de archivos
+brazilianportuguese.ThumbTask=Mostrar uma prévia de cada PDF no Explorador de Arquivos
+portuguese.ThumbTask=Mostrar uma pré-visualização de cada PDF no Explorador de Ficheiros
+french.ThumbTask=Afficher un aperçu de chaque PDF dans l'Explorateur de fichiers
 english.DocName=PDF document
 spanish.DocName=Documento PDF
 brazilianportuguese.DocName=Documento PDF
@@ -190,6 +199,7 @@ french.LaunchApp=Lancer BlackPDF
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "associate"; Description: "{cm:AssocTask}"; GroupDescription: "{cm:AssocGroup}"
+Name: "thumbnails"; Description: "{cm:ThumbTask}"; GroupDescription: "{cm:AssocGroup}"
 Name: "makedefault"; Description: "{cm:DefaultTask}"; GroupDescription: "{cm:AssocGroup}"; Flags: unchecked
 
 [InstallDelete]
@@ -213,6 +223,15 @@ Root: HKA; Subkey: "Software\Classes\{#MyProgId}\shell\open"; ValueType: string;
 Root: HKA; Subkey: "Software\Classes\{#MyProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExe}"" ""%1"""; Tasks: associate
 ; Aparecer en «Abrir con» de los PDF.
 Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "{#MyProgId}"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associate
+; Vista previa en el Explorador: la primera página en vez del icono, como hace Adobe. Windows busca quién
+; pinta la miniatura en el programa elegido para los PDF y, si ese no tiene, en el propio tipo: se apunta
+; en los dos sitios para que salga tanto con BlackPDF de programa predeterminado como con uno que no
+; ofrezca vista previa. Si el programa predeterminado ya tiene la suya, se queda la suya.
+Root: HKA; Subkey: "Software\Classes\CLSID\{#ThumbClsid}"; ValueType: string; ValueName: ""; ValueData: "BlackPDF PDF preview"; Flags: uninsdeletekey; Tasks: thumbnails
+Root: HKA; Subkey: "Software\Classes\CLSID\{#ThumbClsid}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\_internal\blackthumb.dll"; Tasks: thumbnails
+Root: HKA; Subkey: "Software\Classes\CLSID\{#ThumbClsid}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Tasks: thumbnails
+Root: HKA; Subkey: "Software\Classes\{#MyProgId}\{#ThumbShellEx}"; ValueType: string; ValueName: ""; ValueData: "{#ThumbClsid}"; Flags: uninsdeletekey; Tasks: associate and thumbnails
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations\.pdf\{#ThumbShellEx}"; ValueType: string; ValueName: ""; ValueData: "{#ThumbClsid}"; Flags: uninsdeletevalue uninsdeletekeyifempty; Tasks: thumbnails
 ; Registro de la aplicación (nombre visible y tipos admitidos).
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExe}"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#MyAppName}"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExe}\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""
@@ -244,4 +263,20 @@ Type: filesandordirs; Name: "{localappdata}\BlackPDF\BlackPDF\cache"
 function RelaunchAfterUpdate: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
+// La vista previa del Explorador puede tener cargada blackthumb.dll (en un proceso de Windows, dllhost).
+// Una biblioteca en uso no se puede sustituir ni borrar, pero sí cambiar de nombre: se aparta antes de
+// instalar y la nueva ocupa su sitio. La apartada se borra aquí mismo si nadie la usa, o en la siguiente
+// actualización.
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Old: String;
+begin
+  if CurStep = ssInstall then
+  begin
+    Old := ExpandConstant('{app}\_internal\blackthumb.dll');
+    if FileExists(Old) then
+      RenameFile(Old, ExpandConstant('{app}\_internal\blackthumb-') + GetDateTimeString('yyyymmddhhnnss', #0, #0) + '.old');
+  end;
 end;
