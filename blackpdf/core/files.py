@@ -9,6 +9,8 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
+from .errors import ReadOnlyFile
+
 _INVALID_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -93,7 +95,7 @@ def atomic_write(path: str | os.PathLike, writer: Callable[[str], None]) -> Path
     if path.is_file() and not os.access(path, os.W_OK):
         # Sustituir el archivo solo pide permiso en la carpeta: sin esto, «Guardar» pisaba sin avisar un archivo
         # que su dueño había protegido contra escritura (en Windows ya fallaba al sustituirlo).
-        raise PermissionError(errno.EACCES, "archivo de solo lectura", str(path))
+        raise ReadOnlyFile(errno.EACCES, "archivo de solo lectura", str(path))
     path.parent.mkdir(parents=True, exist_ok=True)
     mode = path.stat().st_mode & 0o777 if path.exists() else _default_mode()
     fd, tmp_name = tempfile.mkstemp(prefix=temp_prefix(), suffix=path.suffix, dir=path.parent)

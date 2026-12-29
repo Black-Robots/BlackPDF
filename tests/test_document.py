@@ -451,7 +451,13 @@ def test_saving_over_a_read_only_file_is_refused(make_pdf):
     try:
         with pytest.raises(WriteError) as error:
             save_pdf(build_pdf(3), path)
-        assert error.value.denied
+        assert error.value.denied and error.value.read_only, "es el archivo, no la carpeta, lo protegido"
+        import pickle
+
+        assert pickle.loads(pickle.dumps(error.value)).read_only, "también cuando viene del subproceso de una herramienta"
+        from blackpdf.ui.errors import user_message
+
+        assert "protegido contra escritura" in user_message(error.value)[1]
         assert path.read_bytes() == before and stat.S_IMODE(path.stat().st_mode) == 0o444
         assert [p.name for p in path.parent.iterdir() if p.name.startswith(".blackpdf-")] == []
     finally:

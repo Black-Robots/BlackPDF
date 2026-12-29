@@ -52,17 +52,28 @@ class LastPageError(BlackPdfError):
     """Se intentó eliminar todas las páginas de un documento."""
 
 
+class ReadOnlyFile(PermissionError):
+    """El archivo que se iba a sustituir está protegido contra escritura (la carpeta sí deja escribir)."""
+
+
 class WriteError(BlackPdfError):
-    """No se pudo escribir el archivo de salida (params: path; denied si fue por falta de permiso)."""
+    """No se pudo escribir el archivo de salida (params: path; denied si fue por falta de permiso; read_only si
+    lo protegido es el propio archivo)."""
 
     @property
     def denied(self) -> bool:
         return bool(self.params.get("denied")) or isinstance(self.__cause__, PermissionError)
 
+    @property
+    def read_only(self) -> bool:
+        return bool(self.params.get("read_only")) or isinstance(self.__cause__, ReadOnlyFile)
+
     def __reduce__(self):
         # La causa no viaja con pickle (del subproceso de una herramienta a la ventana): se anota antes.
         if isinstance(self.__cause__, PermissionError):
             self.params["denied"] = True
+        if isinstance(self.__cause__, ReadOnlyFile):
+            self.params["read_only"] = True
         return super().__reduce__()
 
 

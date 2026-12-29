@@ -3274,8 +3274,8 @@ Salvar mesmo assim? Com “Salvar como” o original mantém as assinaturas.</tr
         </message>
         <message>
             <location filename="../blackpdf/ui/errors.py" line="59" />
-            <location filename="../blackpdf/ui/errors.py" line="174" />
-            <location filename="../blackpdf/ui/errors.py" line="175" />
+            <location filename="../blackpdf/ui/errors.py" line="179" />
+            <location filename="../blackpdf/ui/errors.py" line="180" />
             <source>Contraseña incorrecta</source>
             <translation>Senha incorreta</translation>
         </message>
@@ -3346,318 +3346,324 @@ Salvar mesmo assim? Com “Salvar como” o original mantém as assinaturas.</tr
         </message>
         <message>
             <location filename="../blackpdf/ui/errors.py" line="81" />
-            <location filename="../blackpdf/ui/errors.py" line="85" />
+            <location filename="../blackpdf/ui/errors.py" line="86" />
+            <location filename="../blackpdf/ui/errors.py" line="90" />
             <source>No se puede guardar</source>
             <translation>Não é possível salvar</translation>
         </message>
         <message>
             <location filename="../blackpdf/ui/errors.py" line="81" />
+            <source>«{0}» está protegido contra escritura. Guárdalo con otro nombre, o quítale la protección en sus propiedades.</source>
+            <translation>“{0}” está protegido contra gravação. Salve com outro nome ou remova a proteção nas propriedades dele.</translation>
+        </message>
+        <message>
+            <location filename="../blackpdf/ui/errors.py" line="86" />
             <source>No tienes permiso para escribir en la carpeta de «{0}». Guárdalo en otra, por ejemplo en Documentos.</source>
             <translation>Você não tem permissão para gravar na pasta de “{0}”. Salve em outra, por exemplo em Documentos.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="85" />
+            <location filename="../blackpdf/ui/errors.py" line="90" />
             <source>No se ha podido escribir «{0}». Comprueba que la carpeta existe, que hay espacio libre y que el archivo no está abierto en otro programa.</source>
             <translation>Não foi possível gravar “{0}”. Verifique se a pasta existe, se há espaço livre e se o arquivo não está aberto em outro programa.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="90" />
+            <location filename="../blackpdf/ui/errors.py" line="95" />
             <source>No se puede leer la imagen</source>
             <translation>Não é possível ler a imagem</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="90" />
+            <location filename="../blackpdf/ui/errors.py" line="95" />
             <source>«{0}» está dañada o no es una imagen en un formato compatible (PNG, JPG, TIFF, BMP, GIF...).</source>
             <translation>“{0}” está danificada ou não é uma imagem em um formato compatível (PNG, JPG, TIFF, BMP, GIF...).</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="94" />
+            <location filename="../blackpdf/ui/errors.py" line="99" />
             <source>Página demasiado grande</source>
             <translation>Página grande demais</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="94" />
+            <location filename="../blackpdf/ui/errors.py" line="99" />
             <source>La página {0} es demasiado grande para convertirla en imagen a {1} ppp. Elige una resolución menor.</source>
             <translation>A página {0} é grande demais para ser convertida em imagem a {1} dpi. Escolha uma resolução menor.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="99" />
+            <location filename="../blackpdf/ui/errors.py" line="104" />
             <source>No se puede editar</source>
             <translation>Não é possível editar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="101" />
+            <location filename="../blackpdf/ui/errors.py" line="106" />
             <source>La página ha cambiado y eso ya no está donde estaba. Vuelve a elegirlo.</source>
             <translation>A página mudou e isso já não está onde estava. Selecione de novo.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="103" />
+            <location filename="../blackpdf/ui/errors.py" line="108" />
             <source>No se ha podido leer la fuente de este texto, así que no se puede reescribir.</source>
             <translation>Não foi possível ler a fonte deste texto, então ele não pode ser reescrito.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="105" />
+            <location filename="../blackpdf/ui/errors.py" line="110" />
             <source>Esta imagen forma parte de otro elemento del documento y no se puede tocar por separado.</source>
             <translation>Esta imagem faz parte de outro elemento do documento e não pode ser alterada separadamente.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="107" />
+            <location filename="../blackpdf/ui/errors.py" line="112" />
             <source>No se ha podido hacer el cambio sin alterar el resto de la página, así que se ha dejado como estaba.</source>
             <translation>Não foi possível fazer a alteração sem mexer no resto da página, então ela ficou como estava.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="109" />
+            <location filename="../blackpdf/ui/errors.py" line="114" />
             <source>Este contenido no se puede editar.</source>
             <translation>Este conteúdo não pode ser editado.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="111" />
+            <location filename="../blackpdf/ui/errors.py" line="116" />
             <source>No se pueden conservar las firmas</source>
             <translation>Não é possível manter as assinaturas</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="111" />
+            <location filename="../blackpdf/ui/errors.py" line="116" />
             <source>Este PDF no admite que se le añadan los cambios al final, así que habría que reescribirlo y sus firmas digitales dejarían de ser válidas. Vuelve a guardar si quieres hacerlo de todos modos.</source>
             <translation>Este PDF não permite acrescentar as alterações ao final, então seria preciso reescrevê-lo e suas assinaturas digitais deixariam de ser válidas. Salve novamente se quiser fazer isso mesmo assim.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="116" />
+            <location filename="../blackpdf/ui/errors.py" line="121" />
             <source>Reconocimiento de texto no disponible</source>
             <translation>Reconhecimento de texto indisponível</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="116" />
+            <location filename="../blackpdf/ui/errors.py" line="121" />
             <source>Faltan los datos de idioma del reconocimiento de texto. Reinstala BlackPDF para recuperarlos.</source>
             <translation>Faltam os dados de idioma do reconhecimento de texto. Reinstale o BlackPDF para recuperá-los.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="120" />
+            <location filename="../blackpdf/ui/errors.py" line="125" />
             <source>No se puede leer el archivo de CAD</source>
             <translation>Não é possível ler o arquivo CAD</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="120" />
+            <location filename="../blackpdf/ui/errors.py" line="125" />
             <source>Para leer STEP e IGES hace falta el componente de CAD de BlackPDF, que viene en los instaladores. Reinstala BlackPDF o exporta la pieza como STL u OBJ.</source>
             <translation>Para ler STEP e IGES é preciso o componente CAD do BlackPDF, que vem com os instaladores. Reinstale o BlackPDF ou exporte a peça como STL ou OBJ.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="125" />
+            <location filename="../blackpdf/ui/errors.py" line="130" />
             <source>Modelo 3D vacío</source>
             <translation>Modelo 3D vazio</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="125" />
+            <location filename="../blackpdf/ui/errors.py" line="130" />
             <source>El modelo 3D no contiene piezas visibles.</source>
             <translation>O modelo 3D não contém peças visíveis.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="127" />
+            <location filename="../blackpdf/ui/errors.py" line="132" />
             <source>No se puede abrir el modelo 3D</source>
             <translation>Não é possível abrir o modelo 3D</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="127" />
+            <location filename="../blackpdf/ui/errors.py" line="132" />
             <source>El modelo 3D está dañado o usa una variante del formato que BlackPDF todavía no puede mostrar.</source>
             <translation>O modelo 3D está danificado ou usa uma variante do formato que o BlackPDF ainda não consegue exibir.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="131" />
+            <location filename="../blackpdf/ui/errors.py" line="136" />
             <source>No se puede comprobar</source>
             <translation>Não é possível verificar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="131" />
+            <location filename="../blackpdf/ui/errors.py" line="136" />
             <source>No se ha podido consultar si hay una versión nueva. Comprueba tu conexión a internet e inténtalo más tarde.</source>
             <translation>Não foi possível verificar se há uma nova versão. Verifique sua conexão com a internet e tente mais tarde.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="136" />
+            <location filename="../blackpdf/ui/errors.py" line="141" />
             <source>Descarga descartada</source>
             <translation>Download descartado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="136" />
+            <location filename="../blackpdf/ui/errors.py" line="141" />
             <source>El archivo descargado no coincide con el publicado y se ha borrado por seguridad. Inténtalo de nuevo más tarde.</source>
             <translation>O arquivo baixado não corresponde ao publicado e foi apagado por segurança. Tente novamente mais tarde.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="141" />
+            <location filename="../blackpdf/ui/errors.py" line="146" />
             <source>No se ha podido descargar</source>
             <translation>Não foi possível baixar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="141" />
+            <location filename="../blackpdf/ui/errors.py" line="146" />
             <source>La descarga de la versión nueva se ha interrumpido. Comprueba tu conexión e inténtalo de nuevo.</source>
             <translation>O download da nova versão foi interrompido. Verifique sua conexão e tente novamente.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="148" />
+            <location filename="../blackpdf/ui/errors.py" line="153" />
             <source>Contraseña demasiado larga</source>
             <translation>Senha muito longa</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="148" />
+            <location filename="../blackpdf/ui/errors.py" line="153" />
             <source>Las contraseñas pueden tener como máximo {0} caracteres.</source>
             <translation>As senhas podem ter no máximo {0} caracteres.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="151" />
+            <location filename="../blackpdf/ui/errors.py" line="156" />
             <source>Opción no válida</source>
             <translation>Opção inválida</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="151" />
+            <location filename="../blackpdf/ui/errors.py" line="156" />
             <source>Revisa las opciones marcadas e inténtalo de nuevo.</source>
             <translation>Revise as opções marcadas e tente novamente.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="153" />
+            <location filename="../blackpdf/ui/errors.py" line="158" />
             <source>No se ha podido completar</source>
             <translation>Não foi possível concluir</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="153" />
+            <location filename="../blackpdf/ui/errors.py" line="158" />
             <source>La operación no se ha podido completar.</source>
             <translation>Não foi possível concluir a operação.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="155" />
+            <location filename="../blackpdf/ui/errors.py" line="160" />
             <source>Memoria insuficiente</source>
             <translation>Memória insuficiente</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="155" />
+            <location filename="../blackpdf/ui/errors.py" line="160" />
             <source>El documento es demasiado grande para la memoria disponible.</source>
             <translation>O documento é grande demais para a memória disponível.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="157" />
+            <location filename="../blackpdf/ui/errors.py" line="162" />
             <source>Permiso denegado</source>
             <translation>Permissão negada</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="157" />
+            <location filename="../blackpdf/ui/errors.py" line="162" />
             <source>No tienes permiso para acceder a ese archivo o carpeta.</source>
             <translation>Você não tem permissão para acessar esse arquivo ou pasta.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="159" />
+            <location filename="../blackpdf/ui/errors.py" line="164" />
             <source>Error de archivo</source>
             <translation>Erro de arquivo</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="159" />
+            <location filename="../blackpdf/ui/errors.py" line="164" />
             <source>No se ha podido acceder al archivo. Comprueba la ruta y los permisos.</source>
             <translation>Não foi possível acessar o arquivo. Verifique o caminho e as permissões.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="160" />
-            <location filename="../blackpdf/ui/errors.py" line="220" />
+            <location filename="../blackpdf/ui/errors.py" line="165" />
+            <location filename="../blackpdf/ui/errors.py" line="225" />
             <source>Error inesperado</source>
             <translation>Erro inesperado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="160" />
+            <location filename="../blackpdf/ui/errors.py" line="165" />
             <source>Ha ocurrido un error inesperado. Los detalles se han guardado en el registro de la aplicación.</source>
             <translation>Ocorreu um erro inesperado. Os detalhes foram salvos no registro do aplicativo.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="171" />
+            <location filename="../blackpdf/ui/errors.py" line="176" />
             <source>PIN incorrecto</source>
             <translation>PIN incorreto</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="171" />
+            <location filename="../blackpdf/ui/errors.py" line="176" />
             <source>El PIN de la tarjeta no es correcto. Cuidado: tras varios intentos fallidos, la tarjeta se bloquea.</source>
             <translation>O PIN do cartão não está correto. Cuidado: depois de várias tentativas erradas, o cartão é bloqueado.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="174" />
+            <location filename="../blackpdf/ui/errors.py" line="179" />
             <source>La contraseña principal del navegador no es correcta.</source>
             <translation>A senha principal do navegador não está correta.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="175" />
+            <location filename="../blackpdf/ui/errors.py" line="180" />
             <source>La contraseña del certificado no es correcta.</source>
             <translation>A senha do certificado não está correta.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="179" />
+            <location filename="../blackpdf/ui/errors.py" line="184" />
             <source>Firma cancelada</source>
             <translation>Assinatura cancelada</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="179" />
+            <location filename="../blackpdf/ui/errors.py" line="184" />
             <source>Se ha cancelado la petición del PIN: el documento no se ha firmado.</source>
             <translation>O pedido do PIN foi cancelado: o documento não foi assinado.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="181" />
+            <location filename="../blackpdf/ui/errors.py" line="186" />
             <source>Tarjeta bloqueada</source>
             <translation>Cartão bloqueado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="181" />
+            <location filename="../blackpdf/ui/errors.py" line="186" />
             <source>El PIN está bloqueado por demasiados intentos fallidos. Para desbloquearlo, acude a quien te dio la tarjeta (el DNIe, en un punto de actualización de una comisaría).</source>
             <translation>O PIN está bloqueado por excesso de tentativas erradas. Para desbloqueá-lo, procure quem emitiu o cartão.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="185" />
+            <location filename="../blackpdf/ui/errors.py" line="190" />
             <source>No se encuentra la tarjeta</source>
             <translation>Cartão não encontrado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="185" />
+            <location filename="../blackpdf/ui/errors.py" line="190" />
             <source>Conecta el lector, mete la tarjeta y vuelve a intentarlo.</source>
             <translation>Conecte a leitora, insira o cartão e tente novamente.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="187" />
+            <location filename="../blackpdf/ui/errors.py" line="192" />
             <source>No se puede usar el certificado</source>
             <translation>Não é possível usar o certificado</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="187" />
+            <location filename="../blackpdf/ui/errors.py" line="192" />
             <source>No se ha podido usar la clave privada del certificado. Comprueba que sigue instalado.</source>
             <translation>Não foi possível usar a chave privada do certificado. Verifique se ele continua instalado.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="190" />
+            <location filename="../blackpdf/ui/errors.py" line="195" />
             <source>Certificado no válido</source>
             <translation>Certificado inválido</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="190" />
+            <location filename="../blackpdf/ui/errors.py" line="195" />
             <source>El certificado está caducado, aún no es válido o no tiene su clave privada.</source>
             <translation>O certificado expirou, ainda não é válido ou não tem a chave privada.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="193" />
+            <location filename="../blackpdf/ui/errors.py" line="198" />
             <source>Sin sello de tiempo</source>
             <translation>Sem carimbo de tempo</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="193" />
+            <location filename="../blackpdf/ui/errors.py" line="198" />
             <source>No se ha podido conectar con el servidor del sello de tiempo. Comprueba tu conexión o firma sin él.</source>
             <translation>Não foi possível conectar ao servidor de carimbo de tempo. Verifique sua conexão ou assine sem ele.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="196" />
+            <location filename="../blackpdf/ui/errors.py" line="201" />
             <source>No se ha podido firmar</source>
             <translation>Não foi possível assinar</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="196" />
+            <location filename="../blackpdf/ui/errors.py" line="201" />
             <source>No se ha podido añadir la firma a este documento. Puede que esté dañado o use una variante del formato que no admite firmas; prueba a guardar una copia y firmar esa.</source>
             <translation>Não foi possível adicionar a assinatura a este documento. Ele pode estar danificado ou usar uma variante do formato que não aceita assinaturas; tente salvar uma cópia e assinar essa.</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="221" />
+            <location filename="../blackpdf/ui/errors.py" line="226" />
             <source>No se ha podido completar la operación</source>
             <translation>Não foi possível concluir a operação</translation>
         </message>
         <message>
-            <location filename="../blackpdf/ui/errors.py" line="223" />
+            <location filename="../blackpdf/ui/errors.py" line="228" />
             <source>Puede que el archivo esté dañado o use una característica no compatible. Los detalles se han guardado en el registro.</source>
             <translation>O arquivo pode estar danificado ou usar um recurso não compatível. Os detalhes foram salvos no registro.</translation>
         </message>

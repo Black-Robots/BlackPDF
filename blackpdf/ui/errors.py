@@ -77,6 +77,11 @@ def user_message(exc: BaseException) -> tuple[str, str]:
         return _tr("No se puede eliminar"), _tr("Un PDF debe conservar al menos una página.")
     if isinstance(exc, core_errors.EmptyInputError):
         return _tr("Falta información"), _tr("Selecciona al menos un archivo o una página para continuar.")
+    if isinstance(exc, core_errors.WriteError) and exc.read_only:
+        return _tr("No se puede guardar"), _tr(
+            "«{0}» está protegido contra escritura. Guárdalo con otro nombre, o quítale la protección en sus "
+            "propiedades."
+        ).format(_name(path))
     if isinstance(exc, core_errors.WriteError) and exc.denied:
         return _tr("No se puede guardar"), _tr(
             "No tienes permiso para escribir en la carpeta de «{0}». Guárdalo en otra, por ejemplo en Documentos."
